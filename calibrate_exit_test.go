@@ -235,9 +235,6 @@ func calSetting(p Profile) calib.Setting {
 	return calib.Setting{Rate: p.FPS, Cell: p.Cell, Mode: uint8(p.Modulation), Inner: uint8(p.Protection)}
 }
 
-// calMatrix are the presets that run only with QRVT_CAL_MATRIX=1 besides QRVT_LONG_TESTS=1 (M6's
-// nightly job): about 35 minutes each (designer's ruling, M4).
-var calMatrix = map[string]bool{"ideal": true, "tripod": true, "iphone-hdr": true}
 
 // TestCalibrationRecommends (long only) films the 1920 x 1080 calibration video, made by
 // CalibrationVideo with the embedded engine, with each preset's own camera through one whole
@@ -247,14 +244,19 @@ var calMatrix = map[string]bool{"ideal": true, "tripod": true, "iphone-hdr": tru
 // (calib.Distance) of the literal of calExpected; the primary recommendation, Measured or not,
 // passed (with margin when Measured), and a transfer encoded at it and filmed for 2 passes decodes
 // to identical files; and the preset degraded (sensor noise doubled) never gets a higher planning
-// rate. For budget-android the expected step passes and no step of higher planning rate does.
-// harsh is logged only. ideal, tripod and iphone-hdr need QRVT_CAL_MATRIX=1 as well (calMatrix).
+// rate. For budget-android the expected step passes and no established, feasible step of higher
+// planning rate does. harsh is logged only. The whole matrix runs only with QRVT_CAL_MATRIX=1
+// besides QRVT_LONG_TESTS=1, at milestone exits and in M6's nightly job (about 30 to 60 minutes a
+// preset; designer's ruling, M4), or one preset with QRVT_CAL_PRESET.
 func TestCalibrationRecommends(t *testing.T) {
 	if os.Getenv("QRVT_LONG_TESTS") != "1" {
 		t.Skip("long test: QRVT_LONG_TESTS=1")
 	}
 	if raceEnabled {
 		t.Skip("too slow under the race detector")
+	}
+	if os.Getenv("QRVT_CAL_MATRIX") != "1" && os.Getenv("QRVT_CAL_PRESET") == "" {
+		t.Skip("about 30 to 60 minutes a preset: QRVT_CAL_MATRIX=1 (milestone exits, M6's nightly job) or QRVT_CAL_PRESET")
 	}
 	video1 := filepath.Join(t.TempDir(), "cal.mp4")
 	t0 := time.Now()
@@ -266,12 +268,8 @@ func TestCalibrationRecommends(t *testing.T) {
 	if only := os.Getenv("QRVT_CAL_PRESET"); only != "" {
 		presets = []string{only}
 	}
-	matrix := os.Getenv("QRVT_CAL_MATRIX") == "1"
 	for _, name := range presets {
 		t.Run(name, func(t *testing.T) {
-			if calMatrix[name] && !matrix && os.Getenv("QRVT_CAL_PRESET") != name {
-				t.Skip("about 35 minutes: QRVT_CAL_MATRIX=1 (M6's nightly job)")
-			}
 			c, err := channel.Preset(name)
 			if err != nil {
 				t.Fatal(err)
@@ -318,7 +316,7 @@ func TestCalibrationRecommends(t *testing.T) {
 				t.Errorf("%s: step %+v is not established and feasible, nor measured with margin (Measured %v)", name, step, rec.Measured)
 			}
 			if name == "budget-android" {
-				budgetAgrees(t, rec, w)
+				budgetAgrees(t, rec, w, c.Timing.FPS)
 			}
 			r := matrixRow{preset: name, w: 1920, h: 1080, fps: rec.Profile.FPS, mod: rec.Profile.Modulation, protection: rec.Profile.Protection}
 			if err := roundTripCell(t, r, rec.Profile.Cell, true, calX264[name]); err != nil {
@@ -339,9 +337,12 @@ func TestCalibrationRecommends(t *testing.T) {
 	}
 }
 
-// budgetAgrees: for budget-android the simulator agrees with the literal: its step passes, and
-// no step whose planning rate (calib.PlanningRate, unscaled) is higher passes.
-func budgetAgrees(t *testing.T, rec *Recommendation, want calib.Setting) {
+// budgetAgrees: for budget-android the simulator agrees with the literal (designer's ruling, option
+// a): its step passes, and no step that is established and feasible (condition 1 for a camera at
+// fps; the plan keeps conditions 3 and 4 within the recorder's 17 Mbit/s and the cap) whose
+// planning rate (calib.PlanningRate, unscaled) is higher passes. The other steps that decode are
+// G1 evidence (DESIGN.md section 19).
+func budgetAgrees(t *testing.T, rec *Recommendation, want calib.Setting, fps int) {
 	t.Helper()
 	var base float64
 	found := false
@@ -359,7 +360,7 @@ func budgetAgrees(t *testing.T, rec *Recommendation, want calib.Setting) {
 	}
 	for _, s := range rec.Steps {
 		st := calib.Setting{Rate: s.FPS, Cell: s.Cell, Mode: uint8(s.Modulation), Inner: uint8(s.Protection)}
-		if calib.PlanningRate(st, s.GridX, s.GridY, 1) > base && s.Passed {
+		if calib.PlanningRate(st, s.GridX, s.GridY, 1) > base && s.Passed && s.Established && fps >= 2*s.FPS {
 			t.Errorf("budget-android: step %+v, of a higher planning rate, passes", s)
 		}
 	}

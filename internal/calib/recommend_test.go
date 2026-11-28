@@ -173,3 +173,58 @@ func TestRecommendEstablished(t *testing.T) {
 		t.Error("a measured setting chosen as established")
 	}
 }
+
+// The geometry floor is a hard limit for a measured recommendation (designer's ruling, M4's exit):
+// a step below the camera's floor that passes with margin is never recommended, though it stays a
+// step of the analysis. budget-android's case: black and white `robust` on 4-pixel cells at 3.06
+// camera pixels per cell (floor 3.6) passed with margin at 29,184 bytes per second, above four
+// greys `normal` on 8-pixel cells at 6.1 (28,416).
+func TestRecommendFloor(t *testing.T) {
+	cam := Camera{FPS: 30, Bitrate: 17e6, Floor: FloorBudget}
+	sub := meas(12, 4, ModeBW, Robust, 3.06, 1, 1)
+	ok := meas(12, 8, ModeGray4, Normal, 6.1, 1, 1)
+	if r, found := Recommend(cam, []Measurement{sub, ok}); !found || r.Setting != ok.Setting || r.Measured {
+		t.Errorf("recommended %+v", r)
+	}
+	if _, found := Recommend(cam, []Measurement{sub}); found {
+		t.Error("a sub-floor step recommended alone")
+	}
+	// At the floor, a measured setting is still recommended: black and white `fast`, not established.
+	at := meas(12, 4, ModeBW, Fast, FloorBudget, 1, 1)
+	if r, _ := Recommend(cam, []Measurement{at, ok}); r.Setting != at.Setting || !r.Measured {
+		t.Errorf("at the floor: %+v", r)
+	}
+}
+
+// The floor only removes sub-floor candidates: for any set, the recommendation equals that of the
+// set without its sub-floor steps, on which the floor never acts. The four presets filmed at or
+// above the floor (ideal, tripod, handheld and iphone-hdr, colour `fast` measured at about 6.2 camera pixels
+// per cell against the floors of 4.0 and 4.4) therefore keep their results.
+func TestRecommendFloorOnlyRemoves(t *testing.T) {
+	rng := rand.New(rand.NewPCG(5, 6))
+	p, _ := NewPlan(1920, 1080)
+	for trial := range 40 {
+		cam := Camera{FPS: []float64{30, 60}[trial%2], Bitrate: 50e6, Floor: []float64{FloorHandheld, FloorBudget, FloorHLG}[trial%3]}
+		var all, above []Measurement
+		for _, s := range p.Segments {
+			for _, in := range Protections {
+				px := 1920 * 0.8 / float64(s.GridX) * (0.5 + rng.Float64())
+				m := meas(s.Rate, s.Cell, s.Mode, in, px, 0.9+0.1*rng.Float64(), 0.9+0.1*rng.Float64())
+				all = append(all, m)
+				if px >= cam.Floor {
+					above = append(above, m)
+				}
+			}
+		}
+		r1, ok1 := Recommend(cam, all)
+		r2, ok2 := Recommend(cam, above)
+		if ok1 != ok2 || r1.Setting != r2.Setting {
+			t.Fatalf("trial %d: %+v (%v) with sub-floor steps, %+v (%v) without", trial, r1.Setting, ok1, r2.Setting, ok2)
+		}
+	}
+	// handheld's recorded steps: colour fast at 6.2 stays the measured recommendation.
+	hand := []Measurement{meas(30, 4, ModeGray4, Normal, 6.2, 1, 1), meas(30, 4, ModeColor, Fast, 6.2, 1, 1)}
+	if r, _ := Recommend(cam4K60, hand); r.Setting != hand[1].Setting || !r.Measured {
+		t.Errorf("handheld: %+v", r)
+	}
+}
