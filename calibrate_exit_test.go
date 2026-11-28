@@ -235,7 +235,6 @@ func calSetting(p Profile) calib.Setting {
 	return calib.Setting{Rate: p.FPS, Cell: p.Cell, Mode: uint8(p.Modulation), Inner: uint8(p.Protection)}
 }
 
-
 // TestCalibrationRecommends (long only) films the 1920 x 1080 calibration video, made by
 // CalibrationVideo with the embedded engine, with each preset's own camera through one whole
 // loop, segment by segment (x264 at the preset's bitrate for budget-android, the stand-in
