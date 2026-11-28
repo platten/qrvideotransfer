@@ -1020,6 +1020,12 @@ indicative**:
 | 4K60 | 1440p at 30 fps, four greys, `normal` | 5.4 | about 500 KB/s | about 20 s | about 32 min |
 | 4K120 | 1440p at 30-60 fps, four greys, `normal` | 5.4 | 0.6-1.0 MB/s | 10-16 s | 16-26 min |
 
+**As built (M4).** `calibrate read` applies these conditions and this rule to what a recording
+measures (section 13): the rows above are what the rule gives from the camera's figures, and a
+user's own recording replaces them for that user, a setting not established being recommended only
+when its step passed with margin ("measured on your device"), never below the camera's geometry
+floor, and shown beside the fastest setting established in general.
+
 Assumed recording bitrates: 1080p30 at 8 Mbit/s HEVC or 17 H.264; 4K30 at 23; 4K60 at 53; 4K120 at about
 110. For comparison, libcimbar reports about 106 KB/s.
 
@@ -1530,6 +1536,22 @@ qrvt profiles | version | completion | man
     nothing it returns a `CalibrationError`: no code (film the whole screen) or no header read (film
     closer), exit 3; a transfer, or headers of more than one size (decode it with `qrvt decode`),
     exit 1; no step passed (film again or, if it is a transfer, decode it), exit 3.
+  - **The best established step.** Beside the recommendation, read reports the fastest step
+    established in general that passed and is feasible (`Recommendation.BestEstablished`); when
+    the recommendation is measured on the user's device, `calibrate read` prints both ("fastest
+    setting established in general: ..."). Whether a first calibration should recommend a
+    measured setting such as colour `fast` from one recording is the owner's question, settled
+    at G1; until then the output shows both.
+  - **The geometry floor is a hard limit** (designer's ruling, M4's exit). "Measured on your
+    device" may lift a setting past the mode-and-code minimum, or past "not established", but
+    never below the camera's geometry floor (4.0 handheld, 3.6 on `budget-android`, 4.4 under
+    10-bit HLG), nor past conditions 1, 3 or 4: the floor is about locating the code under hand
+    movement, which one 4-second segment cannot establish. A sub-floor step that passes with
+    margin is still listed among the steps, never recommended (on `budget-android` it would have
+    gained 3%: black and white `robust` on 4-pixel cells at 3.06 camera pixels per cell).
+  - **M4's exit criterion** (`TestCalibrationRecommends`): on each simulated device filming the
+    1920 x 1080 video, the best established step is within one step of section 11's setting for
+    that camera, and the recommendation, measured or not, decodes a transfer end to end.
   - **`decode` given the calibration video**, or a recording of it, falls short as any
     recording without a descriptor does (exit 3); `NotEnoughDataError.Calibration` is set when
     the headers it read (the first of up to 16 captures, `pipeline.ShortError.Headers`) all
@@ -1769,6 +1791,17 @@ passes results through channels to a single goroutine that owns the accumulators
 - **Golden vectors** freeze the format; see FORMAT.md section 13.
 - **Fuzzing and hostile inputs**: SECURITY.md.
 - **Real recordings**: `QRVT_RECORDINGS=<dir> go test -tags realdevice ./...`, on the owner's machine only.
+- **Calibration (M4).** `TestCalibrationRecommends` (root, long only) makes the 1920 x 1080
+  calibration video with the embedded engine and films it with each preset's own camera, segment
+  by segment through one loop, through a test video backend that simulates each capture as the
+  read asks for it (no 4K recording is stored; the stand-in recorder's bitrate is the preset's,
+  given by a sparse placeholder file; budget-android records with x264 at its 17 Mbit/s). Its
+  literals are section 11's settings, written by hand: 30 fps, 4-pixel cells, four greys
+  `normal` for `ideal`, `tripod`, `handheld` and `iphone-hdr`; 12 fps, 8-pixel cells, four greys
+  `normal` for `budget-android` (note b); `harsh` logged only. The whole matrix runs only with
+  `QRVT_CAL_MATRIX=1` (section 17). Failure guidance is asserted end
+  to end by `internal/cli`'s `TestFailureGuidanceEndToEnd` (long only), one recording per class
+  decoded through the command line and the root API.
 
 ### Simulated camera
 
@@ -2047,7 +2080,8 @@ section 13).
   **Step limits** (designer's ruling, 2026-11-19). Each step of the `check` job has a limit of
   the larger of twice its median on the runner where that median is largest and 1.3 times the
   largest passing time on any runner, rounded up to a whole minute, and never below 5 minutes.
-  The sample is the six passing runs of 2026-11-19 (UTC, 06:48 to 22:50): 44474815418,
+  **A step whose time depends on a build cache is sized from its cold case** (designer's ruling,
+  M4's exit). The sample is the six passing runs of 2026-11-19 (UTC, 06:48 to 22:50): 44474815418,
   44479932125, 44581210423 (attempt 2), 44595183829, 44619325521 and 44627182924, each on all
   six runners; the two coverage parts are timed from the job logs of the step they were then
   together in. Minutes:
@@ -2060,8 +2094,8 @@ section 13).
   | HEVC fast path | 3.62 (macos-26-intel) | 4.48 | 7.25 | 5.83 | 8 |
   | Race, other packages | 7.47 (macos-26-intel) | 8.95 | 14.95 | 11.63 | 15 |
   | Race, isolated packages | 10.20 (macos-26-intel) | 14.58 | 20.40 | 18.96 | 21 |
-  | Static build | 1.76 (ubuntu-24.04) | 2.53 (windows-2025) | 3.52 | 3.29 | 5 |
-  | Lint | 1.05 (macos-26-intel) | 1.35 | 2.10 | 1.75 | 5 |
+  | Static build | 1.76 (ubuntu-24.04) | 2.53 (windows-2025) | 3.52 | 3.29 | 10 (cold cache, below) |
+  | Lint | 1.05 (macos-26-intel) | 1.35 | 2.10 | 1.75 | 10 (cold cache, below) |
   | Vulnerability scan | 1.08 (windows-2025) | 1.20 | 2.17 | 1.56 | 5 |
   | Hostile-cost ratios | 0.63 (macos-26-intel) | 0.78 | 1.27 | 1.02 | 5 |
   | Install the linter, import rule | under 0.1 | 0.63 | | | 5 |
@@ -2075,20 +2109,35 @@ section 13).
   runs' 8.53, unchanged. **When a new largest passing time would raise a step's limit a second time, the
   step is trimmed or split instead, and the matter goes to the designer** (designer's ruling,
   2026-11-20); this step's limit has now been raised once.
-  The lint and static-build figures come from runs whose build and module caches setup-go
-  restored warm; a cold cache, as after a `go.sum` change such as a Dependabot update, is
-  unmeasured on the runners (locally, pinned to 4 cores, a cold `build -all` took 61 s and a cold
-  lint 39 s). The coverage step's 20 minutes, which one slow host passed in attempt 1 of run
+  The lint and static-build figures above come from runs whose build and module caches setup-go
+  restored warm. A cold cache, as after a `go.sum` change such as a Dependabot update, failed main
+  at 39f440f: on macos-26-intel the static build of the six targets took 40 to 63 s each and 5.1
+  minutes in all, its last binary written 40 ms before the 5-minute limit. Both limits are now
+  sized for a cold cache: about 6.3 minutes for the static build on the slowest runner, times 1.3,
+  rounded up, 10 minutes, on Unix and Windows; lint, never measured cold on the runners (locally,
+  pinned to 4 cores, a cold `build -all` took 61 s and a cold lint 39 s), 10 minutes as well. The
+  coverage step's 20 minutes, which one slow host passed in attempt 1 of run
   44581210423 (every package about twice its usual time, section 19), became 18 + 7; that host's
-  other packages took 16.3 minutes. **The job's limit** is 85 minutes: the two race steps a runner
-  runs, 15 + 21, plus 48 for every other step (`tools/dev` `fixedStepsBudget`, checked by a test
-  against all four race steps) make 84, rounded up to a multiple of 5. The 48 follows the same
-  rule as the steps: twice the largest median of the non-race steps on any runner, ubuntu-24.04's
-  23.6 minutes (47.2, rounded up); macos-26-intel's is 21.2 (17.8 to 28.0). The whole job on
-  macos-26-intel took 38.9 minutes (median; 32.8 to 51.5), and 85 is above twice that, so it is
-  about 2.2 times the median job. **Not covered, by design:** a host more than about 2.2 times as
-  slow as the median job, on every step at once, can stay inside each step's limit and still fail
-  at the job's 85 minutes (twice the slowest run, 51.5, would be 103).
+  other packages took 16.3 minutes. **The job's limit** is 95 minutes: the two race steps a runner
+  runs, 15 + 21, plus 58 for every other step (`tools/dev` `fixedStepsBudget`, checked by a test
+  against all four race steps) make 94, rounded up to a multiple of 5. The 58 is the 48 of the
+  steps' rule, twice the largest median of the non-race steps on any runner, ubuntu-24.04's 23.6
+  minutes (47.2, rounded up; macos-26-intel's is 21.2, 17.8 to 28.0), plus the 5 + 5 minutes the
+  lint and static-build limits gained for a cold cache. The whole job on macos-26-intel took 38.9
+  minutes (median; 32.8 to 51.5), and 95 is about 2.4 times that. **Not covered, by design:** a
+  host more than about 2.4 times as slow as the median job, on every step at once, can stay inside
+  each step's limit and still fail at the job's 95 minutes. The 95 is a sum of step limits sized
+  for cold caches, not an expected run time; the next rise of the job's limit goes to the designer
+  (designer's ruling, M4's exit).
+  **The vulnerability scan** installs the pinned govulncheck (`tools/dev` `install-tools -only
+  govulncheck`, v1.9.0, on the manual-update list of `tools.go`) and runs it over the default
+  build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
+  installs govulncheck at @latest and has no input for its version; a rerun of main at 39f440f
+  failed when that install timed out resolving proxy.golang.org. The workflow policy now refuses
+  any run line, or any action known to do so, that installs a tool at @latest. Pinning removes the
+  unpinned tool, not the network: the step still downloads the pinned module (checked by the
+  module checksum database) and the vulnerability database, which stays current, as the scan
+  needs. Its limit stays 5 minutes (locally 3.2 s warm).
   The detector's hostile-cost tests (`TestDetectThreeHostile` 16 times, `TestDetectThreeHostile4K`
   and `TestDetectHostileGrid4K` 6, `TestDetectHostileGrid` 2; SECURITY.md section 9.1) bound a
   ratio to a real code's Detect in the same process and run serially. The ratio is the median, over
@@ -2135,6 +2184,13 @@ section 13).
     `x264Sessions` sessions; `TestSigningEndToEnd`, the unsigned recording (PR #49);
     `TestCalibrationVideoEmbedded`, the whole 848 x 480 calibration video made with the embedded
     engine and read back (M4's sixth pull request).
+  - root package, M4's exit: `TestCalibrationRecommends` is not in the per-pull-request long
+    suite. The whole matrix needs `QRVT_CAL_MATRIX=1` besides `QRVT_LONG_TESTS=1` (or one preset
+    with `QRVT_CAL_PRESET`) and runs at milestone exits and in M6's nightly job: at M4's exit
+    `ideal` 28.5 minutes, `tripod` 34, `handheld` 37, `iphone-hdr` 36, `budget-android` 51 (x264
+    recorder) and `harsh` 11, about 3.5 hours on 16 threads with the video made once (1 minute).
+  - `internal/cli`: `TestFailureGuidanceEndToEnd`, each failure class end to end through the
+    command line and the root API (M4's exit).
   - `internal/calib`: `TestAnalyzeFilmedLong`, the larger filmed run (a 1280 x 720 monitor's 30 fps
     steps of 4- and 8-pixel cells, 4 code frames each, 34 captures by `ideal` at 1920 x 1080;
     always: `TestAnalyzeFilmed`, an 848 x 480 monitor's cell-4 steps, 2 code frames each, 10
@@ -2560,6 +2616,30 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   18,018 (the 29.98 fps camera beating against the display). RGB8 at 4-pixel cells decoded
   nothing with `normal` anywhere. Laptop recordings 3 to 5 are limited by location (the corners
   issue above). No margin recordings exist yet.
+- **Colour on simulated handheld (M4's exit; for G1 and M5).** At 12 and 30 fps on 4-pixel cells
+  (about 6.2 camera pixels per cell), colour decodes every codeword with `fast`, `normal` and
+  `robust`, while four greys `fast` decodes 13%; colour is not established (never re-derived
+  under linear-light blur, section 11), so `calibrate read` recommends colour `fast` as measured
+  on the device, beside four greys `normal`, the best established step. To be checked against
+  the G1 recordings.
+- **Decode exits 1 without guidance when codeword 0 decodes but the descriptor's CRC fails (for
+  M5).** Reproduction: 3 frames of a 212 x 120 transfer whose every codeword is a valid codeword
+  of random shards (codeword 0 included): `qrvt decode` stops with "invalid stream descriptor:
+  CRC mismatch", exit 1, no guidance. Making it a guided shortfall changes Decode's error class.
+- **`TestCalibrationRecommends`'s cost (M4, performance).** Analysing the 1920 x 1080 video filmed
+  by `handheld` (6,240 captures at 3840 x 2160) took about 18 minutes on 16 threads; with the
+  noise-doubled variant and the round trip a preset takes 28.5 to 37 minutes on the 4K presets,
+  51 minutes on `budget-android` (x264 recording) and 11 on `harsh`; the matrix, about 3.5 hours,
+  runs at milestone exits and nightly only (section 17).
+- **Steps that decode on simulated `budget-android` beyond the expected one (M4's exit; G1
+  evidence).** Its best established, feasible step is the expected 12 fps, 8-pixel cells, four
+  greys `normal`, but steps of a higher planning rate also decode, in three groups: not
+  established, black and white on 4-pixel cells at about 3.06 camera pixels per cell, below the
+  floor of 3.6 (`robust` with margin, `normal` without), and colour on 8-pixel cells at 12 fps;
+  established but infeasible by condition 1, the 30 fps steps of four greys `normal` and `robust`
+  on 8- and 12-pixel cells and black and white on 8-pixel cells, which decode though the camera
+  runs only at the display rate; and not established at 30 fps, `fast` and colour on 12-pixel
+  cells. To be compared with the G1 recordings.
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.

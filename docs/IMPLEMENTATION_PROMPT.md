@@ -355,7 +355,10 @@ None of these is a reason to stop.
 
 **G1: calibration and sample transfers** (after M4)
 
-- Film `calibration.mp4` with each phone, handheld.
+- Film `calibration.mp4` with each phone, handheld, and once on a tripod, with a margin of
+  background around the screen in every take.
+- Note both settings `calibrate read` prints when its recommendation is measured on the device
+  (and the fastest setting established in general), and film a sample at each.
 - Run the command `calibrate read` recommends for a 1 MB, a 10 MB and a 50 MB sample, and film each.
 - One take starting mid-loop; one deliberately shaky; one stopped halfway and restarted as a second file.
 - Put the files in `recordings/g1/`.

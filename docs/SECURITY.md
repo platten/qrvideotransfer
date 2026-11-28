@@ -189,8 +189,10 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
 
 - Dependencies are pinned in `go.mod` with checksums in `go.sum`; the embedded ffmpeg module is pinned
   by version and its WebAssembly binary by SHA-256, checked in a test.
-- Every pull request runs `govulncheck`, CodeQL and a licence-compatibility check.
-- CI actions are pinned by commit hash. Workflows declare the least token permissions they need, never
+- Every pull request runs `govulncheck` (the pinned version, from `tools/dev`), CodeQL and a
+  licence-compatibility check.
+- CI actions are pinned by commit hash, and no workflow installs a tool at @latest (checked by the
+  workflow policy). Workflows declare the least token permissions they need, never
   run on `pull_request_target`, and never expose secrets to pull requests from forks.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured.
