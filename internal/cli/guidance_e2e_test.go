@@ -131,14 +131,14 @@ func TestFailureGuidanceEndToEnd(t *testing.T) {
 		}
 		return out
 	}
-	same := func(i int) frame.Header { return hdr(7, uint32(i)) } //nolint:gosec // small
+	same := func(i int) frame.Header { return hdr(7, uint32(i)) }
 	// Finders but no header: code frames whose header slots are painted mid-grey. The slots are
 	// found as the pixels that change when only the header's session does (the anchors follow the
 	// frame index, the cells the symbols, both kept).
 	noHeader := func(n int) []*video.Frame {
 		var out []*video.Frame
 		for i := range n {
-			h := hdr(7, uint32(i)) //nolint:gosec // small
+			h := hdr(7, uint32(i))
 			base := codeFrame(t, h, true, &g)
 			slot := make([]bool, len(base.Y))
 			for _, sess := range []uint16{1, 2, 0xfff0, 0x5555, 0xaaaa, 0xffff} {
@@ -162,13 +162,13 @@ func TestFailureGuidanceEndToEnd(t *testing.T) {
 		if i == 0 {
 			return hdr(7, 0)
 		}
-		return hdr(9, uint32(i)) //nolint:gosec // small
+		return hdr(9, uint32(i))
 	}
 	plan, _ := calib.NewPlan(848, 480)
 	seg := plan.Segments[0]
 	var cal []*video.Frame
 	for k := range 3 {
-		cal = append(cal, codeFrame(t, seg.Header(seg.FirstIndex+uint32(k)), true, &g)) //nolint:gosec // small
+		cal = append(cal, codeFrame(t, seg.Header(seg.FirstIndex+uint32(k)), true, &g))
 	}
 	cases := []struct {
 		name   string
