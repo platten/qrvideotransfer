@@ -1,0 +1,14 @@
+# A workflow that installs tools at @latest, directly and through an action that does.
+name: latest
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
+      - run: echo done # a comment may say go install x@latest

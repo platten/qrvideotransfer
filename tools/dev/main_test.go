@@ -97,6 +97,10 @@ func TestVulncheckRuns(t *testing.T) {
 	if got := vulncheckRuns(""); strings.Join(got[0].args, " ") != "./..." {
 		t.Errorf("untagged run = %+v", got[0])
 	}
+	// -default: the default build, once, on the host system, as the check job scans it.
+	if got := vulncheckDefaultRuns(); len(got) != 1 || got[0].goos != "" || strings.Join(got[0].args, " ") != "./..." {
+		t.Errorf("default runs = %+v", got)
+	}
 	if toolNamed("govulncheck").pkg != "golang.org/x/vuln/cmd/govulncheck@v1.9.0" {
 		t.Error("govulncheck is not pinned to v1.9.0")
 	}
@@ -292,8 +296,11 @@ func TestCheckJobLimit(t *testing.T) {
 	}
 	// The designer's ruling: the budget twice the largest non-race median of any runner, rounded up
 	// (2 x 23.6 minutes on ubuntu-24.04 = 47.2), and the job's limit the race pair plus it, 84, rounded up to 5.
-	if fixedStepsBudget != 48 || job != 85 {
-		t.Errorf("fixedStepsBudget %d and job limit %d, want 48 and 85", fixedStepsBudget, job)
+	// Raised for the cold build cache (designer's ruling, M4's exit): the static-build and lint
+	// steps from 5 to 10 minutes each, so the budget gains 5 + 5 = 10, 58; 15 + 21 + 58 = 94, rounded
+	// up to 95.
+	if fixedStepsBudget != 58 || job != 95 {
+		t.Errorf("fixedStepsBudget %d and job limit %d, want 58 and 95", fixedStepsBudget, job)
 	}
 	wf := "jobs:\n  check:\n    timeout-minutes: 50\n    steps:\n      - name: Race tests, other packages (Unix)\n        timeout-minutes: 20\n" +
 		"      - name: Race tests, isolated packages (Windows)\n        timeout-minutes: 15\n      - name: Lint\n        timeout-minutes: 9\n  other:\n    timeout-minutes: 5\n"
@@ -384,5 +391,32 @@ func TestPackagesNoMatch(t *testing.T) {
 	got, err := packages("", module+"/docs/...")
 	if err == nil || !strings.Contains(err.Error(), "matched no packages") {
 		t.Errorf("packages(docs/...) = %q, %v; want an error naming the pattern", got, err)
+	}
+}
+
+// TestColdCacheLimits: the steps whose time depends on the build cache are sized for a cold one
+// (DESIGN.md section 17): lint and the static build of all six targets, 10 minutes each, on Unix
+// and Windows; and the check job's vulnerability scan installs the pinned govulncheck and scans
+// the default build with it, never an action that installs it at @latest.
+func TestColdCacheLimits(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, run := range []string{"run: scripts/test.sh lint\n", "run: scripts/test.ps1 lint\n", "run: scripts/build.sh -all\n", "run: scripts/build.ps1 -all\n"} {
+		i := strings.Index(s, run)
+		if i < 0 {
+			t.Errorf("ci.yml lacks %q", strings.TrimSpace(run))
+			continue
+		}
+		if step := s[strings.LastIndex(s[:i], "      - name:"):i]; !strings.Contains(step, "timeout-minutes: 10\n") {
+			t.Errorf("the step running %q has no 10-minute limit", strings.TrimSpace(run))
+		}
+	}
+	for _, want := range []string{"go run ./tools/dev install-tools -only govulncheck", "go run ./tools/dev vulncheck -default"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("ci.yml lacks %q", want)
+		}
 	}
 }

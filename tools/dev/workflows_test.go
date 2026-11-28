@@ -33,6 +33,10 @@ func TestWorkflowProblemsFixtures(t *testing.T) {
 			"line 15: docker://alpine:3 is not pinned by sha256 digest",
 		}},
 		{"no-permissions.yml", []string{"no top-level permissions"}},
+		{"latest.yml", []string{
+			"line 12: installs a tool at @latest; pin an exact version",
+			"line 13: golang/govulncheck-action installs govulncheck at @latest; install the pinned version (tools/dev install-tools) instead",
+		}},
 		{"write-all.yml", []string{"top-level permissions: write-all"}},
 		{"pr-target.yml", []string{"line 4: pull_request_target"}},
 		{"pr-target-list.yml", []string{"line 3: pull_request_target"}},
