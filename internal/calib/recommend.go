@@ -105,7 +105,10 @@ func recommend(c Camera, ms []Measurement, allowMeasured bool) (Recommendation, 
 		}
 		st := StandingOf(m.Mode, m.Inner, m.Pixels, c.Floor)
 		measured := st != EstablishedAt
-		if measured && (!allowMeasured || !m.PassesWithMargin()) {
+		// A measured setting may pass the mode-and-code minimum or "not established", never the
+		// camera's geometry floor: locating the code under hand movement is not established by one
+		// 4 s segment (designer's ruling, M4's exit).
+		if measured && (!allowMeasured || !m.PassesWithMargin() || m.Pixels < c.Floor) {
 			continue
 		}
 		rate := PlanningRate(m.Setting, m.GridX, m.GridY, m.Completeness())
