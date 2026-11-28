@@ -304,6 +304,10 @@ type Recommendation struct {
 	// Steps are what each step of the calibration video measured, by display rate, cell size and
 	// mode in the video's order, then fast, normal and robust.
 	Steps []CalibrationStep
+	// BestEstablished is the fastest step established in general (DESIGN.md section 11) that
+	// passed and is feasible for the camera; nil when none did. It is the recommended setting
+	// unless that is Measured, when both are shown.
+	BestEstablished *CalibrationStep
 }
 
 // CalibrationStep is one step of the calibration video, decoded with one protection level, as
