@@ -110,6 +110,11 @@ func filmed(t *testing.T, w, h int, cells []int, n, camW, camH int) {
 	if s := stepOf(t, a, Setting{30, 4, ModeBW, Normal}); !s.Passed || s.Standing != EstablishedAt {
 		t.Errorf("black and white normal at cell 4: %+v", s)
 	}
+	// The fastest established step that passed: four greys `robust` on 4-pixel cells, at about 5.4
+	// camera pixels per cell (`normal` needs 6).
+	if e := a.Established; e == nil || e.Setting != (Setting{Rate: 30, Cell: 4, Mode: ModeGray4, Inner: Robust}) || e.Measured {
+		t.Errorf("best established %+v", e)
+	}
 }
 
 // TestAnalyzeFilmed is the always-on filmed run (DESIGN.md section 15, designer's ruling on the

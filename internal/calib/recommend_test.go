@@ -153,3 +153,23 @@ func TestMeasurementFractions(t *testing.T) {
 		t.Errorf("at the thresholds: passes %v, margin %v", m.Passes(), m.PassesWithMargin())
 	}
 }
+
+// RecommendEstablished is Recommend over the established settings only: the fastest step that
+// passes, is feasible and is established at condition 2's minimum, never a measured one.
+func TestRecommendEstablished(t *testing.T) {
+	ms := []Measurement{
+		meas(30, 4, ModeGray4, Normal, 6.4, 1, 1),
+		meas(30, 4, ModeColor, Fast, 6.4, 1, 1), // faster, passes with margin, not established
+		meas(30, 4, ModeGray4, Robust, 6.4, 1, 1),
+	}
+	if r, _ := Recommend(cam4K60, ms); r.Setting != ms[1].Setting || !r.Measured {
+		t.Fatalf("primary %+v", r)
+	}
+	r, ok := RecommendEstablished(cam4K60, ms)
+	if !ok || r.Setting != ms[0].Setting || r.Measured || r.Standing != EstablishedAt {
+		t.Errorf("established %+v, %v", r, ok)
+	}
+	if _, ok := RecommendEstablished(cam4K60, ms[1:2]); ok {
+		t.Error("a measured setting chosen as established")
+	}
+}

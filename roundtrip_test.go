@@ -208,9 +208,15 @@ var x264Always = map[string]bool{
 // failed, if it did.
 func roundTrip(t *testing.T, r matrixRow, long, x264 bool) error {
 	t.Helper()
+	return roundTripCell(t, r, 4, long, x264)
+}
+
+// roundTripCell is roundTrip with cells of the given size.
+func roundTripCell(t *testing.T, r matrixRow, cell int, long, x264 bool) error {
+	t.Helper()
 	in, want := payloadDir(t, 20, 6000, 500)
 	video1 := filepath.Join(t.TempDir(), "code.mp4")
-	p := Profile{Width: r.w, Height: r.h, Cell: 4, FPS: r.fps, Modulation: r.mod, Protection: r.protection, ParityPercent: 20}
+	p := Profile{Width: r.w, Height: r.h, Cell: cell, FPS: r.fps, Modulation: r.mod, Protection: r.protection, ParityPercent: 20}
 	t0 := time.Now()
 	rep, err := Encode(context.Background(), EncodeOptions{Inputs: []string{in}, Output: video1, Profile: p, TempDir: t.TempDir()})
 	if err != nil {
