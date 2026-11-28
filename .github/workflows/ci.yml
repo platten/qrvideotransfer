@@ -66,10 +66,11 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    # The 2 race steps' 15 + 21 minutes + 48 for the rest (tools/dev fixedStepsBudget), rounded up to
-    # 85. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
-    # passing time on any runner, rounded up, at least 5 minutes (DESIGN.md section 17).
-    timeout-minutes: 85
+    # The 2 race steps' 15 + 21 minutes + 58 for the rest (tools/dev fixedStepsBudget), rounded up to
+    # 95. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
+    # passing time on any runner, rounded up, at least 5 minutes; a step whose time depends on the
+    # build cache is sized from its cold case (DESIGN.md section 17).
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,14 +87,15 @@ jobs:
         timeout-minutes: 5
         run: go run ./tools/dev install-tools -only golangci-lint
 
+      # Lint and the static build are sized for a cold build cache (DESIGN.md section 17).
       - name: Lint (Unix)
         if: runner.os != 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: bash
         run: scripts/test.sh lint
       - name: Lint (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: pwsh
         run: scripts/test.ps1 lint
 
@@ -212,27 +214,24 @@ jobs:
 
       - name: Static build, all six targets (Unix)
         if: runner.os != 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: bash
         run: scripts/build.sh -all
       - name: Static build, all six targets (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: pwsh
         run: scripts/build.ps1 -all
 
+      # The pinned govulncheck (tools/dev tools.go) over the default build. The tool is pinned, so
+      # no step installs it at @latest; the scan still needs the network for the module proxy and
+      # the vulnerability database, which stays current (DESIGN.md section 17).
+      - name: Install pinned govulncheck
+        timeout-minutes: 5
+        run: go run ./tools/dev install-tools -only govulncheck
       - name: Vulnerability scan
         timeout-minutes: 5
-        uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
-        with:
-          go-version-input: ${{ env.GO_VERSION }}
-          check-latest: false
-          go-package: ./...
-          repo-checkout: false # already checked out above
-          # The setup-go above restored the module cache, and the steps since have filled it. The
-          # action's own setup-go restoring it again failed on every file already there (its
-          # read-only files: "Cannot open: File exists" from gtar on macOS, DESIGN.md section 19).
-          cache: false
+        run: go run ./tools/dev vulncheck -default
 
   # Runs the stand-alone setup scripts as a new developer would, non-interactively and with --spike,
   # on a runner without the pinned Go (no setup-go here: the runner's own Go is a different version,
@@ -401,7 +400,7 @@ jobs:
         timeout-minutes: 10
         run: go run ./tools/dev licenses
 
-      # The govulncheck action in the check job scans the default build; this scans the release
+      # The check job scans the default build with the pinned govulncheck; this scans the release
       # build (RELEASE_TAGS) for linux, darwin and windows.
       - name: Vulnerability scan of the release build
         timeout-minutes: 10
