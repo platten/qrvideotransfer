@@ -923,7 +923,7 @@ func TestCalibrateReadRecordings(t *testing.T) {
 	rec := &qrvt.Recommendation{Profile: qrvt.Profile{Width: 1920, Height: 1080, Cell: 8, FPS: 12, Modulation: qrvt.Gray4,
 		Protection: qrvt.Normal, ParityPercent: 20}, Command: "qrvt encode", BytesPerSec: 28416,
 		Recordings: []qrvt.CalibrationRecording{{Width: 1280, Height: 720, FPS: 30, Bitrate: 4.5e6}},
-		Warnings:   []qrvt.Warning{{Code: qrvt.WarnRecompressed, Text: "this looks like a re-compressed copy; copy the original file from the phone"}}}
+		Warnings:   []qrvt.Warning{{Code: qrvt.WarnRecompressed, Text: "this may be a re-compressed copy; if so, copy the original file from the phone"}}}
 	want := "1280x720 at 30 fps, 4.5 Mbit/s"
 	out, errOut, err := run(t, &fakeAPI{rec: rec}, nil, "calibrate", "read", f.r1)
 	if err != nil || !strings.Contains(out, want) || !strings.Contains(out+errOut, "re-compressed copy") {
