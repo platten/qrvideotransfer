@@ -88,5 +88,10 @@ func AnalyzeCalibration(ctx context.Context, o AnalyzeOptions) (*Recommendation,
 			FramesSeen: s.Seen, Codewords: s.Codewords, Decoded: s.Decoded, Passed: s.Passed, Margin: s.Margin,
 			Established: s.Standing == calib.EstablishedAt, BytesPerSec: s.BytesPerSec})
 	}
+	if e := a.Established; e != nil {
+		rec.BestEstablished = &CalibrationStep{FPS: e.Rate, Cell: e.Cell, Modulation: Modulation(e.Mode), Protection: Protection(e.Inner),
+			GridX: e.GridX, GridY: e.GridY, PixelsPerCell: e.Pixels, Frames: e.Frames, FramesSeen: e.Seen, Codewords: e.Codewords,
+			Decoded: e.Decoded, Passed: true, Margin: e.PassesWithMargin(), Established: true, BytesPerSec: e.BytesPerSec}
+	}
 	return rec, nil
 }

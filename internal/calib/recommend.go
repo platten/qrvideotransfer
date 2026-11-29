@@ -81,7 +81,17 @@ type Recommendation struct {
 // rate is the planning rate scaled by the measured completeness, so worse measurements never give
 // a faster setting; exact ties go to the larger condition-2 margin, then the simpler mode. It
 // reports false when no segment qualifies.
-func Recommend(c Camera, ms []Measurement) (Recommendation, bool) {
+func Recommend(c Camera, ms []Measurement) (Recommendation, bool) { return recommend(c, ms, true) }
+
+// RecommendEstablished is Recommend over the settings established at condition 2's minimum only:
+// the fastest established step that passed and is feasible, never a Measured one. It reports false
+// when none qualifies.
+func RecommendEstablished(c Camera, ms []Measurement) (Recommendation, bool) {
+	return recommend(c, ms, false)
+}
+
+// recommend is Recommend, allowing Measured settings or not.
+func recommend(c Camera, ms []Measurement, allowMeasured bool) (Recommendation, bool) {
 	var best Recommendation
 	var bestMargin float64
 	found := false
@@ -95,7 +105,10 @@ func Recommend(c Camera, ms []Measurement) (Recommendation, bool) {
 		}
 		st := StandingOf(m.Mode, m.Inner, m.Pixels, c.Floor)
 		measured := st != EstablishedAt
-		if measured && !m.PassesWithMargin() {
+		// A measured setting may pass the mode-and-code minimum or "not established", never the
+		// camera's geometry floor: locating the code under hand movement is not established by one
+		// 4 s segment (designer's ruling, M4's exit).
+		if measured && (!allowMeasured || !m.PassesWithMargin() || m.Pixels < c.Floor) {
 			continue
 		}
 		rate := PlanningRate(m.Setting, m.GridX, m.GridY, m.Completeness())

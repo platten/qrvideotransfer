@@ -238,7 +238,10 @@ func TestAnalyzeCalibrationConverts(t *testing.T) {
 	a := &calib.Analysis{Plan: calib.Plan{Width: 1280, Height: 720}, Steps: []calib.Step{{Measurement: m, Passed: true, Margin: true,
 		Standing: calib.NotEstablished, BytesPerSec: 152640}},
 		Recommendation: calib.Recommendation{Measurement: m, BytesPerSec: 152640, Measured: true},
-		Warnings:       []pipeline.Warning{{Code: calib.WarnClipping, Text: "clipped"}}}
+		Established: &calib.Recommendation{Measurement: calib.Measurement{Setting: calib.Setting{Rate: 30, Cell: 4, Mode: calib.ModeGray4,
+			Inner: calib.Robust}, GridX: 320, GridY: 180, Pixels: 5.4, Frames: 4, Seen: 4, Codewords: 268, Decoded: 268},
+			BytesPerSec: 63360, Standing: calib.EstablishedAt},
+		Warnings: []pipeline.Warning{{Code: calib.WarnClipping, Text: "clipped"}}}
 	defer func(f func(context.Context, calib.AnalyzeConfig) (*calib.Analysis, error)) { analyze = f }(analyze)
 	analyze = func(context.Context, calib.AnalyzeConfig) (*calib.Analysis, error) { return a, nil }
 	r, err := AnalyzeCalibration(context.Background(), AnalyzeOptions{Recordings: []string{"x"}, Backend: testSpec})
@@ -252,6 +255,10 @@ func TestAnalyzeCalibrationConverts(t *testing.T) {
 	}
 	if s := r.Steps[0]; s.FPS != 30 || s.Protection != Fast || s.Decoded != 216 || !s.Margin || s.Established || s.PixelsPerCell != 5.4 {
 		t.Errorf("step %+v", s)
+	}
+	if e := r.BestEstablished; e == nil || e.FPS != 30 || e.Cell != 4 || e.Modulation != Gray4 || e.Protection != Robust ||
+		!e.Established || !e.Passed || e.BytesPerSec != 63360 {
+		t.Errorf("best established %+v", e)
 	}
 	analyze = func(context.Context, calib.AnalyzeConfig) (*calib.Analysis, error) {
 		return a, &calib.Error{Reason: calib.NothingPassed, Calibration: 9, Sizes: []calib.Size{{W: 1280, H: 720}}}

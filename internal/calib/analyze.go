@@ -43,8 +43,11 @@ type Analysis struct {
 	Camera         Camera // as the recordings' probes and sizes give it
 	Steps          []Step // every segment seen, by plan order, then fast, normal, robust
 	Recommendation Recommendation
-	Warnings       []pipeline.Warning
-	Captures       int64
+	// Established is the fastest established step that passed and is feasible
+	// (RecommendEstablished); nil when none did. It is the Recommendation unless that is Measured.
+	Established *Recommendation
+	Warnings    []pipeline.Warning
+	Captures    int64
 }
 
 // Reason says why Analyze found no calibration video it could measure.
@@ -235,6 +238,9 @@ func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
 	}
 	a.downscaled(out.Steps, out.Camera.Floor)
 	out.Warnings = warnings
+	if e, ok := RecommendEstablished(out.Camera, ms); ok {
+		out.Established = &e
+	}
 	r, ok := Recommend(out.Camera, ms)
 	if !ok {
 		e.Reason = NothingPassed

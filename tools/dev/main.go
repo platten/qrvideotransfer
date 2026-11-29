@@ -317,20 +317,35 @@ func vulncheckRuns(tags string) []vulnRun {
 	return runs
 }
 
-// vulncheck runs the pinned govulncheck over the release build (RELEASE_TAGS). The CI action runs
-// it over the default build.
+// vulncheckDefaultRuns is the govulncheck invocation for the default build: once, on the host
+// system, as the check job scans it.
+func vulncheckDefaultRuns() []vulnRun { return []vulnRun{{"", []string{"./..."}}} }
+
+// vulncheck runs the pinned govulncheck over the release build (RELEASE_TAGS), or with -default
+// over the default build, as the check job does. The tool is pinned; its vulnerability database is
+// fetched current at each run.
 func vulncheck(args []string) error {
-	_ = newFlags("vulncheck").Parse(args) // ExitOnError: never returns an error
+	fs := newFlags("vulncheck")
+	def := fs.Bool("default", false, "scan the default build on this system instead of the release build on each target")
+	_ = fs.Parse(args) // ExitOnError: never returns an error
 	p, err := find(toolNamed("govulncheck"))
 	if err != nil {
 		return err
 	}
-	tags, err := releaseTags()
-	if err != nil {
-		return err
+	runs := vulncheckDefaultRuns()
+	if !*def {
+		tags, err := releaseTags()
+		if err != nil {
+			return err
+		}
+		runs = vulncheckRuns(tags)
 	}
-	for _, r := range vulncheckRuns(tags) {
-		if err := run([]string{"CGO_ENABLED=0", "GOOS=" + r.goos}, p, r.args...); err != nil {
+	for _, r := range runs {
+		env := []string{"CGO_ENABLED=0"}
+		if r.goos != "" {
+			env = append(env, "GOOS="+r.goos)
+		}
+		if err := run(env, p, r.args...); err != nil {
 			return fmt.Errorf("govulncheck for %s: %w", r.goos, err)
 		}
 	}
@@ -511,9 +526,10 @@ func selectRuns(runs [][]string, part string) ([][]string, error) {
 // the two race steps a runner runs (designer's ruling, 2026-11-19; DESIGN.md section 17): twice
 // the largest median of those steps on any runner, rounded up. In the six passing runs
 // 44474815418 to 44627182924 that was ubuntu-24.04's 23.6 minutes (macos-26-intel 21.2, 17.8 to
-// 28.0): 47.2, so 48. With the race steps at their limits (15 + 21) it makes 84, and the job's
-// limit is 85.
-const fixedStepsBudget = 48
+// 28.0): 47.2, so 48. At M4's exit the lint and static-build steps were sized for a cold build
+// cache, from 5 to 10 minutes each, and the budget gained those 5 + 5: 58. With the race steps at
+// their limits (15 + 21) it makes 94, and the job's limit is 95.
+const fixedStepsBudget = 58
 
 // checkJobLimits returns, from ci.yml, the check job's timeout-minutes and the timeout-minutes of
 // each of its race steps, in order.

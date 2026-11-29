@@ -13,8 +13,9 @@ import (
 
 // The workflow policy of SECURITY.md section 8: every action is pinned by a full commit SHA with a
 // version comment, every workflow declares top-level permissions (and not a blanket read-all or
-// write-all), nothing runs on pull_request_target, and in-progress runs are cancelled only for pull
-// requests (DESIGN.md section 17). YAML is checked line by line, which is
+// write-all), nothing runs on pull_request_target, in-progress runs are cancelled only for pull
+// requests, and no tool is installed at @latest, by a run line or by an action known to do so,
+// nor by go install, run or get at any version query but an exact one (DESIGN.md section 17). YAML is checked line by line, which is
 // enough for workflows written by hand in this repository's style.
 
 // actionRef is a `uses:` reference pinned by commit, with the version its comment claims.
@@ -26,7 +27,17 @@ var (
 	versionNote = regexp.MustCompile(`^v\d+(\.\d+)*\S*$`)
 	dockerPin   = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 	prTarget    = regexp.MustCompile(`(^|[\s\[,'"])pull_request_target($|[\s\]:,'"])`)
+	atLatest    = regexp.MustCompile(`@latest\b`)
+	// goVersioned is a go install, run or get of a module at a version query; exactVersion the
+	// queries allowed: vX.Y.Z, with a pre-release or pseudo-version suffix.
+	goVersioned  = regexp.MustCompile(`\bgo\s+(install|run|get)\s+(?:-\S+\s+)*([^\s@]+)@(\S+)`)
+	exactVersion = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+incompatible)?$`)
 )
+
+// latestInstallers are actions known to install a tool at @latest, whatever their own pin, with
+// the tool: golang/govulncheck-action v1.1.0 runs `go install
+// golang.org/x/vuln/cmd/govulncheck@latest` and has no input for the version.
+var latestInstallers = map[string]string{"golang/govulncheck-action": "govulncheck"}
 
 // cancelOnPR is the only cancel-in-progress value allowed besides a bare false: a newer push to a
 // pull request cancels its older run, while other runs finish. With it, the group must hold both
@@ -83,6 +94,11 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 				}
 			default:
 				at := strings.LastIndex(ref, "@")
+				if at > 0 {
+					if tool, ok := latestInstallers[ref[:at]]; ok {
+						add(n, "%s installs %s at @latest; install the pinned version (tools/dev install-tools) instead", ref[:at], tool)
+					}
+				}
 				switch {
 				case at < 0 || !fullSHA.MatchString(ref[at+1:]):
 					add(n, "%s is not pinned by a full commit SHA", ref)
@@ -92,6 +108,17 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 			}
 		}
 		code := stripComment(line)
+		if usesLine.FindStringSubmatch(line) == nil {
+			if atLatest.MatchString(code) {
+				add(n, "installs a tool at @latest; pin an exact version")
+			} else {
+				for _, m := range goVersioned.FindAllStringSubmatch(code, -1) {
+					if !exactVersion.MatchString(m[3]) {
+						add(n, "go %s %s@%s is not an exact version; pin vX.Y.Z", m[1], m[2], m[3])
+					}
+				}
+			}
+		}
 		if prTarget.MatchString(code) {
 			add(n, "pull_request_target is not allowed")
 		}

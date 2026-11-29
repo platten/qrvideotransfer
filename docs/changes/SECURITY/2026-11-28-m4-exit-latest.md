@@ -1,0 +1,1 @@
+Section 8: the vulnerability scan runs the pinned govulncheck from tools/dev, no workflow installs a tool at @latest, and no run line uses go install, go run or go get at anything other than an exact vX.Y.Z or a pseudo-version (the workflow policy checks both).

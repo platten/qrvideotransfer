@@ -223,11 +223,14 @@ func TestSetupShBoundedKillsChildless(t *testing.T) {
 // interrupt ends the script with status 130.
 func TestSetupShBoundedCleansUp(t *testing.T) {
 	fn := scriptFunc(t, readScript(t, "setup.sh"), "bounded() {")
-	for _, shell := range boundedShells(t) {
+	for i, shell := range boundedShells(t) {
 		t.Run(shell, func(t *testing.T) {
 			t.Parallel()
-			// A limit no other process uses, so that a stray watchdog sleep can be found by its arguments.
-			limit := fmt.Sprintf("%d%d", 7000+os.Getpid()%1000, shell[0]) // one per shell (sh, dash, bash), which run in parallel
+			// A limit no other process on the machine uses, so that a stray watchdog sleep can be found,
+			// and killed, by its arguments: the full pid of this test process (unique on the machine,
+			// at most 7 digits) and the shell's index (sh, dash and bash run in parallel), at most 9
+			// digits, within sh's integer arithmetic and any sleep's range.
+			limit := fmt.Sprintf("7%d%d", os.Getpid(), i)
 			// A watchdog that misses its TERM would hold the loop until its sleep ends: fail in a minute.
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()

@@ -915,3 +915,27 @@ func TestCalibrationWarningsInGuidance(t *testing.T) {
 		t.Errorf("json: %v\n%s", err, out)
 	}
 }
+
+// When the recommendation is measured on the user's device, calibrate read also prints the
+// fastest setting established in general, in the plain output and the JSON summary; not otherwise.
+func TestCalibrateReadEstablished(t *testing.T) {
+	f := newFiles(t)
+	rec := &qrvt.Recommendation{Profile: qrvt.Profile{Width: 1920, Height: 1080, Cell: 4, FPS: 30, Modulation: qrvt.RGB8,
+		Protection: qrvt.Fast, ParityPercent: 20}, Command: "qrvt encode", BytesPerSec: 529920, Measured: true,
+		BestEstablished: &qrvt.CalibrationStep{FPS: 30, Cell: 4, Modulation: qrvt.Gray4, Protection: qrvt.Normal, GridX: 480, GridY: 270,
+			Passed: true, Established: true, BytesPerSec: 288000}}
+	want := "fastest setting established in general: 1920x1080 at 30 fps, gray4, cell 4, normal"
+	out, _, err := run(t, &fakeAPI{rec: rec}, nil, "calibrate", "read", f.r1)
+	if err != nil || !strings.Contains(out, want) {
+		t.Errorf("%v: no %q in\n%s", err, want, out)
+	}
+	out, _, err = run(t, &fakeAPI{rec: rec}, nil, "--json", "calibrate", "read", f.r1)
+	if err != nil || !strings.Contains(out, want) {
+		t.Errorf("json %v: no %q in\n%s", err, want, out)
+	}
+	rec.Measured = false
+	out, _, _ = run(t, &fakeAPI{rec: rec}, nil, "calibrate", "read", f.r1)
+	if strings.Contains(out, "established in general") {
+		t.Errorf("printed without Measured:\n%s", out)
+	}
+}

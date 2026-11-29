@@ -116,6 +116,11 @@ func (a *app) calibrateCmd() *cobra.Command {
 				if rec.Measured {
 					fields = append(fields, ui.Field{Key: "Note", Value: "measured on your device: this setting is not established " +
 						"at your camera's pixels per cell, and your recording passed it with margin"})
+					if e := rec.BestEstablished; e != nil {
+						fields = append(fields, ui.Field{Key: "Established", Value: fmt.Sprintf("fastest setting established in general: "+
+							"%dx%d at %d fps, %s, cell %d, %s, %s/s", p.Width, p.Height, e.FPS, modeName(e.Modulation), e.Cell,
+							protectionName(e.Protection), ui.FormatBytes(int64(e.BytesPerSec)))})
+					}
 				}
 				return &ui.Summary{Title: "Recommended settings", Warnings: rec.Warnings, Fields: append(fields, stepFields(rec.Steps)...)}, nil
 			})
