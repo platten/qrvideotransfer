@@ -906,7 +906,11 @@ per frame. At 20% parity:
 
 Whether a setting works depends on the camera. All of these must hold (simulated thresholds):
 
-1. Camera frame rate at least twice the display rate.
+1. Camera frame rate at least twice the display rate, within 1% (`calib.FastEnough`: at least
+   0.99 x 2 x the display rate). A phone's "60 fps" records at 59.94 or 59.96 fps, and its "30
+   fps" at 29.97, about 0.1% short of twice 30 and 15; without the allowance every 30 fps setting
+   was refused for a real phone's 59.96 fps recording (G1). A real shortfall, such as 50 fps
+   against 30, is far larger than 1%.
 2. Camera pixels per cell `s = fill x camera width / GridX` at least the mode's minimum, with fill 0.80
    handheld and 0.90 on a tripod. For four greys under the handheld blur (Gaussian sigma 1.5 camera
    pixels, applied in linear light before the camera's tone curve), the minimum is 4.8 for `robust`
@@ -1458,8 +1462,8 @@ qrvt profiles | version | completion | man
   decode`.
 - **calibrate.** `make` writes a test video stepping through modes, densities and display rates. `read`
   measures each step in a recording and prints a table with the recommended `encode` command, plus
-  warnings for clipping, dropped frames, exposure and a scaled video; moire is not detected yet
-  (section 19).
+  warnings for clipping, dropped frames, exposure, a scaled video and a re-compressed copy; moire
+  is not detected yet (section 19).
   - **Making it** (`calib.Make`, root `CalibrationVideo`). Before any work `calibrate make` prints
     the steps, the video's length and the expected time to make it (`qrvt.PlanCalibration`:
     `calib.EncodeCost`, 0.073 worker-seconds per million pixels of video frame with the embedded
@@ -1524,15 +1528,21 @@ qrvt profiles | version | completion | man
     under 1 GiB (SECURITY.md section 9.5). Several recordings add up: a frame counts as seen, and a
     codeword as decoded, once any recording gives it. The camera is the recordings' lowest frame
     rate and bitrate (file size over duration), H.264 if any is, and the geometry floor of 10-bit
-    HLG when any is HLG. Warnings use the existing codes: `ExposureTooLong` when a capture shows no
-    single code frame, `Clipping` when over 5% of the palette patches clip on average,
-    `FramesDropped` when a recording's presentation times span over 1% more frames than it has, and
-    `Downscaled` when 4-pixel cells fail with every code where 8-pixel cells pass at the same rate
-    and mode with the camera pixels `robust` needs; moire is not detected yet (section 19). The
+    HLG when any is HLG. Warnings: `ExposureTooLong` when a capture shows no single code frame, in
+    a step whose display rate the camera films (condition 1; at the camera's own rate every
+    capture spans two code frames whatever the exposure, G1), naming that step's display rate;
+    `Clipping` when over 5% of the palette patches clip on average, `FramesDropped` when a
+    recording's presentation times span over 1% more frames than it has, `Downscaled` when
+    4-pixel cells fail with every code where 8-pixel cells pass at the same rate and mode with
+    the camera pixels `robust` needs, and `Recompressed` (added at G1) when a recording is smaller
+    than 1920 x 1080, either way round, or below 10 Mbit/s: "this looks like a re-compressed copy;
+    copy the original file from the phone"; moire is not detected yet (section 19). The
     warnings also ride on a `CalibrationError` (`Warnings`), and its guidance ends with them, so
-    that a step's failure shows what may explain it in the final output. `calibrate read` prints the
-    recommended command and settings, the label, and one summary field per step with each protection
-    level's share of codewords decoded; the events schema is unchanged. When it can recommend
+    that a step's failure shows what may explain it in the final output. `calibrate read` prints
+    each recording's size, frame rate and bitrate first (`Recommendation.Recordings`, added at G1;
+    a summary field, so in the JSON summary as well), then the recommended command and settings,
+    the label, and one summary field per step with each protection level's share of codewords
+    decoded; the events schema is unchanged. When it can recommend
     nothing it returns a `CalibrationError`: no code (film the whole screen) or no header read (film
     closer), exit 3; a transfer, or headers of more than one size (decode it with `qrvt decode`),
     exit 1; no step passed (film again or, if it is a transfer, decode it), exit 3.
@@ -2644,6 +2654,26 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   of four greys `normal` and `robust` on 8- and 12-pixel cells and black and white on 8-pixel
   cells, which decode though the camera runs only at the display rate; and not established at
   30 fps, `fast` and colour on 12-pixel cells. To be compared with the G1 recordings.
+- **The first real recordings (G1, Phone A, recording 1).** A real phone recording of the 1920 x
+  1080 calibration video, 3840 x 2160 HEVC at 59.96 fps and 64 Mbit/s (5,282 frames, 88 s),
+  measured 6.8 camera pixels per cell on 8-pixel cells. Four greys `normal` decoded 100% at 12
+  and 30 fps with every frame seen, `fast` 100% and 99%; read recommended 12 fps, four greys
+  `fast`, measured, and no 30 fps setting, because condition 1 refused 59.96 fps against twice 30
+  (fixed: a 1% allowance, section 11). An earlier file was a re-compressed copy, 1280 x 720 at 30
+  fps and 4.5 Mbit/s, which measured 4.6 camera pixels per cell on 16-pixel cells and gave colour
+  `fast` with nothing saying it was a copy (fixed: `Recompressed`, section 13). Records:
+  - **Analysis time (M6, performance).** Reading the 88 s 4K60 recording took 46 minutes 24 s.
+  - **Real colour fails where the simulator passes (M5).** On 8-pixel cells at 6.8 camera pixels
+    per cell, colour `fast` decoded 0% and `normal` 61% and 17%, where the simulator decodes
+    colour fully at about 6.2 (the colour item above). That answers part of the colour question:
+    colour stays not established.
+  - **Black and white below the floor (G1 evidence).** Black and white on 4-pixel cells, at 3.4
+    camera pixels per cell, decoded 100% at 30 fps on a real phone, below the handheld floor of
+    4.0. The floor is unchanged.
+  - **The labels (wording, M5).** "passed" and "passed with margin" read inconsistently on steps
+    that decoded 100%.
+  - **Frames seen.** At 12 fps, 4-pixel cells, black and white, the step showed "17 of 48 frames
+    seen" beside 100% decoded.
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.

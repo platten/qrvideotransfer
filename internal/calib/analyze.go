@@ -43,6 +43,8 @@ type Analysis struct {
 	Camera         Camera // as the recordings' probes and sizes give it
 	Steps          []Step // every segment seen, by plan order, then fast, normal, robust
 	Recommendation Recommendation
+	// Recordings are the recordings' sizes, frame rates and bitrates, in the order given.
+	Recordings []Recording
 	// Established is the fastest established step that passed and is feasible
 	// (RecommendEstablished); nil when none did. It is the Recommendation unless that is Measured.
 	Established *Recommendation
@@ -115,6 +117,7 @@ type segStats struct {
 	captures int64
 	pixels   float64
 	seen     int
+	unclean  int64 // captures showing no single code frame
 }
 
 // analysis is one Analyze run's state.
@@ -134,7 +137,6 @@ type analysis struct {
 	errs    Error
 	clipped float64
 	located int64
-	exposed bool
 	warn    func(code, text string)
 	pts     map[int]*ptsSpan // by recording: the span of its captures' presentation times
 	softCap int64
@@ -220,7 +222,10 @@ func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
 	if e.Reason != 0 {
 		return nil, &e
 	}
-	out := &Analysis{Plan: *a.plan, Camera: camera(c.Recordings, res.Probes), Captures: res.Captures}
+	out := &Analysis{Plan: *a.plan, Camera: camera(c.Recordings, res.Probes), Captures: res.Captures,
+		Recordings: recordings(c.Recordings, res.Probes)}
+	a.recompressed(out.Recordings)
+	a.exposure(out.Camera)
 	a.warnings(res.Probes)
 	var ms []Measurement
 	for si, s := range a.plan.Segments {
@@ -284,10 +289,8 @@ func (a *analysis) capture(cp *pipeline.Capture, idx int) {
 	si := slices.Index(a.plan.Segments, seg)
 	a.located++
 	a.clipped += cp.PaletteClipped
-	if cp.Cells > 0 && cp.Clean == 0 && !a.exposed {
-		a.exposed = true
-		a.warn(pipeline.WarnExposureTooLong, "No part of a capture shows a single code frame: the exposure is too long for "+
-			"the display rate. Brighten the screen or film in more light.")
+	if cp.Cells > 0 && cp.Clean == 0 {
+		a.segs[si].unclean++
 	}
 	a.segs[si].captures++
 	a.segs[si].pixels += cp.PixelsPerCell
@@ -437,21 +440,36 @@ func (a *analysis) measure(si int, s Segment, k int, inner uint8) Measurement {
 	return m
 }
 
+// Recording is one recording as its probe and size give it.
+type Recording struct {
+	Width, Height int
+	FPS           float64
+	Bitrate       float64 // bits per second, the file's size over its duration; 0 when that is unknown
+}
+
+// recordings returns each recording's size, frame rate and bitrate.
+func recordings(recs []string, probes []video.ClipInfo) []Recording {
+	out := make([]Recording, len(probes))
+	for i, p := range probes {
+		out[i] = Recording{Width: p.Width, Height: p.Height, FPS: float64(p.FPSNum) / float64(max(p.FPSDen, 1))}
+		if st, err := os.Stat(recs[i]); err == nil && p.Duration > 0 {
+			out[i].Bitrate = float64(st.Size()) * 8 / p.Duration.Seconds()
+		}
+	}
+	return out
+}
+
 // camera returns the camera the recordings show: the lowest frame rate and bitrate of them, H.264
 // if any is, and the geometry floor of 10-bit HLG if any is HLG, else the handheld floor.
 func camera(recs []string, probes []video.ClipInfo) Camera {
 	c := Camera{Floor: FloorHandheld}
+	rs := recordings(recs, probes)
 	for i, p := range probes {
-		fps := float64(p.FPSNum) / float64(max(p.FPSDen, 1))
-		if i == 0 || fps < c.FPS {
-			c.FPS = fps
+		if i == 0 || rs[i].FPS < c.FPS {
+			c.FPS = rs[i].FPS
 		}
-		var br float64
-		if st, err := os.Stat(recs[i]); err == nil && p.Duration > 0 {
-			br = float64(st.Size()) * 8 / p.Duration.Seconds()
-		}
-		if i == 0 || br < c.Bitrate {
-			c.Bitrate = br
+		if i == 0 || rs[i].Bitrate < c.Bitrate {
+			c.Bitrate = rs[i].Bitrate
 		}
 		c.H264 = c.H264 || p.Codec == "h264"
 		if p.Transfer == "arib-std-b67" {
@@ -470,6 +488,13 @@ const (
 	// DropWarn is the share of a recording's frames missing from its presentation times above which
 	// Analyze warns of dropped frames.
 	DropWarn = 0.01
+	// CopyWidth and CopyHeight: a recording smaller than CopyWidth x CopyHeight, either way round,
+	// looks like a re-compressed copy rather than the camera's own file.
+	CopyWidth = 1920
+	// CopyHeight is CopyWidth's other side.
+	CopyHeight = 1080
+	// CopyBitrate: so does a recording below this many bits per second.
+	CopyBitrate = 10e6
 )
 
 // The warning codes Analyze raises besides pipeline.WarnExposureTooLong; the root package has the
@@ -478,7 +503,44 @@ const (
 	WarnClipping      = "Clipping"
 	WarnFramesDropped = "FramesDropped"
 	WarnDownscaled    = "Downscaled"
+	WarnRecompressed  = "Recompressed"
 )
+
+// recompressed warns when a recording looks like a re-compressed copy: smaller than CopyWidth x
+// CopyHeight, either way round, or below CopyBitrate (when its bitrate is known).
+func (a *analysis) recompressed(rs []Recording) {
+	for i, r := range rs {
+		long, short := max(r.Width, r.Height), min(r.Width, r.Height)
+		if long >= CopyWidth && short >= CopyHeight && (r.Bitrate == 0 || r.Bitrate >= CopyBitrate) {
+			continue
+		}
+		a.warn(WarnRecompressed, fmt.Sprintf("Recording %d is %dx%d at %s: this looks like a re-compressed copy; copy the "+
+			"original file from the phone.", i+1, r.Width, r.Height, mbits(r.Bitrate)))
+		return
+	}
+}
+
+// mbits formats a bitrate in Mbit/s, or "an unknown bitrate" for 0.
+func mbits(bps float64) string {
+	if bps <= 0 {
+		return "an unknown bitrate"
+	}
+	return fmt.Sprintf("%.1f Mbit/s", bps/1e6)
+}
+
+// exposure warns when a capture of a step showed no single code frame, counting only the steps
+// whose display rate the camera films (condition 1): at the camera's own rate every capture spans
+// two code frames whatever the exposure.
+func (a *analysis) exposure(c Camera) {
+	for si, s := range a.plan.Segments {
+		if a.segs[si].unclean == 0 || !FastEnough(c.FPS, s.Rate) {
+			continue
+		}
+		a.warn(pipeline.WarnExposureTooLong, fmt.Sprintf("No part of a capture of the %d fps steps shows a single code frame: "+
+			"the exposure is too long for the display rate. Brighten the screen or film in more light.", s.Rate))
+		return
+	}
+}
 
 // warnings adds the recording-wide warnings: clipping and dropped frames. A recording drops frames
 // when its captures' presentation times span more frame periods, at the probe's frame rate, than it
