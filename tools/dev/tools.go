@@ -114,7 +114,8 @@ var tools = []tool{
 		name: "go-licenses", version: "2.0.1", pkg: "github.com/google/go-licenses/v2@v2.0.1",
 	},
 	{
-		// Vulnerability scan of the release build (its tags); no published binaries either.
+		// Vulnerability scan of the release build (its tags) and of the default build (the check
+		// job); no published binaries either.
 		name: "govulncheck", version: "1.9.0", pkg: "golang.org/x/vuln/cmd/govulncheck@v1.9.0",
 	},
 }

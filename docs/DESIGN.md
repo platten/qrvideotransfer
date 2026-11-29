@@ -1544,8 +1544,9 @@ qrvt profiles | version | completion | man
     at G1; until then the output shows both.
   - **The geometry floor is a hard limit** (designer's ruling, M4's exit). "Measured on your
     device" may lift a setting past the mode-and-code minimum, or past "not established", but
-    never below the camera's geometry floor (4.0 handheld, 3.6 on `budget-android`, 4.4 under
-    10-bit HLG), nor past conditions 1, 3 or 4: the floor is about locating the code under hand
+    never below the camera's geometry floor, nor past conditions 1, 3 or 4. Read applies 4.0, or
+    4.4 for a 10-bit HLG recording: it cannot tell a `budget-android` camera, whose 3.6 is a
+    planning figure of section 11 only. The floor is about locating the code under hand
     movement, which one 4-second segment cannot establish. A sub-floor step that passes with
     margin is still listed among the steps, never recommended (on `budget-android` it would have
     gained 3%: black and white `robust` on 4-pixel cells at 3.06 camera pixels per cell).
@@ -2113,8 +2114,9 @@ section 13).
   restored warm. A cold cache, as after a `go.sum` change such as a Dependabot update, failed main
   at 39f440f: on macos-26-intel the static build of the six targets took 40 to 63 s each and 5.1
   minutes in all, its last binary written 40 ms before the 5-minute limit. Both limits are now
-  sized for a cold cache: about 6.3 minutes for the static build on the slowest runner, times 1.3,
-  rounded up, 10 minutes, on Unix and Windows; lint, never measured cold on the runners (locally,
+  sized for a cold cache: about 6.3 minutes for the static build on the slowest runner (63 s for
+  each of six targets), times 1.3, 8.2, deliberately rounded up to 10 minutes, on Unix and
+  Windows; lint, never measured cold on the runners (locally,
   pinned to 4 cores, a cold `build -all` took 61 s and a cold lint 39 s), 10 minutes as well. The
   coverage step's 20 minutes, which one slow host passed in attempt 1 of run
   44581210423 (every package about twice its usual time, section 19), became 18 + 7; that host's
@@ -2126,9 +2128,10 @@ section 13).
   lint and static-build limits gained for a cold cache. The whole job on macos-26-intel took 38.9
   minutes (median; 32.8 to 51.5), and 95 is about 2.4 times that. **Not covered, by design:** a
   host more than about 2.4 times as slow as the median job, on every step at once, can stay inside
-  each step's limit and still fail at the job's 95 minutes. The 95 is a sum of step limits sized
-  for cold caches, not an expected run time; the next rise of the job's limit goes to the designer
-  (designer's ruling, M4's exit).
+  each step's limit and still fail at the job's 95 minutes. The 95 is the race pair's limits plus
+  a median-based budget of 58 that includes the 10 cold-cache minutes; it is not an expected run
+  time, and the govulncheck install step was added after the budget was measured. The next rise
+  of the job's limit goes to the designer (designer's ruling, M4's exit).
   **The vulnerability scan** installs the pinned govulncheck (`tools/dev` `install-tools -only
   govulncheck`, v1.9.0, on the manual-update list of `tools.go`) and runs it over the default
   build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
@@ -2635,11 +2638,11 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   evidence).** Its best established, feasible step is the expected 12 fps, 8-pixel cells, four
   greys `normal`, but steps of a higher planning rate also decode, in three groups: not
   established, black and white on 4-pixel cells at about 3.06 camera pixels per cell, below the
-  floor of 3.6 (`robust` with margin, `normal` without), and colour on 8-pixel cells at 12 fps;
-  established but infeasible by condition 1, the 30 fps steps of four greys `normal` and `robust`
-  on 8- and 12-pixel cells and black and white on 8-pixel cells, which decode though the camera
-  runs only at the display rate; and not established at 30 fps, `fast` and colour on 12-pixel
-  cells. To be compared with the G1 recordings.
+  floor (3.6 in planning, 4.0 as read applies it; `robust` with margin, `normal` without), and
+  colour on 8-pixel cells at 12 fps; established but infeasible by condition 1, the 30 fps steps
+  of four greys `normal` and `robust` on 8- and 12-pixel cells and black and white on 8-pixel
+  cells, which decode though the camera runs only at the display rate; and not established at
+  30 fps, `fast` and colour on 12-pixel cells. To be compared with the G1 recordings.
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.

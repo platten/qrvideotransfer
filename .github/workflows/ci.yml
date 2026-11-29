@@ -87,7 +87,8 @@ jobs:
         timeout-minutes: 5
         run: go run ./tools/dev install-tools -only golangci-lint
 
-      # Lint and the static build are sized for a cold build cache (DESIGN.md section 17).
+      # Lint and the static build are sized for a cold build cache (DESIGN.md section 17): 10
+      # minutes, a deliberately conservative round-up of the static build's 6.3 x 1.3 = 8.2.
       - name: Lint (Unix)
         if: runner.os != 'Windows'
         timeout-minutes: 10
