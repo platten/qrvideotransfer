@@ -12,3 +12,9 @@ jobs:
       - run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
       - run: echo done # a comment may say go install x@latest
+      - run: go install example.com/a@master
+      - run: go run example.com/b@HEAD
+      - run: go get example.com/c@v1
+      - run: go install example.com/d@upgrade
+      - run: go install example.com/e@v1.2.3 && go run example.com/f@v0.0.0-20260101120000-0123456789ab
+      - run: go install ./cmd/local

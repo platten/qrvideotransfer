@@ -184,11 +184,15 @@ func TestAnalyzeAddsUp(t *testing.T) {
 	if st := stepOf(t, an, s); st.Seen != 2 || st.Decoded != st.Codewords || st.Passed {
 		t.Errorf("half the frames, twice: %+v", st)
 	}
-	// The code video's own frames show 4 camera pixels per cell, at the handheld floor at best, so no
-	// step need be recommendable (the floor binds a measured setting); the steps are what is checked.
+	// The code video's own frames measure just under 4 camera pixels per cell, below the handheld
+	// floor: nothing is recommendable (the floor binds a measured setting), and the sub-floor steps
+	// that passed with margin stay among the steps.
 	an, err = Analyze(context.Background(), AnalyzeConfig{Recordings: []string{a, b}, Backend: video.NewRaw(), softCap: 1})
-	if err != nil && (!errors.As(err, &e) || e.Reason != NothingPassed) {
-		t.Fatal(err)
+	if !errors.As(err, &e) || e.Reason != NothingPassed {
+		t.Fatalf("both: %v, want NothingPassed", err)
+	}
+	if st := stepOf(t, an, Setting{12, 4, ModeBW, Robust}); !st.Passed || !st.Margin || st.Pixels >= FloorHandheld || st.Standing == EstablishedAt {
+		t.Errorf("the sub-floor step: %+v", st)
 	}
 	if st := stepOf(t, an, s); st.Seen != 4 || st.Frames != 4 || st.Decoded != st.Codewords || !st.Passed {
 		t.Errorf("both: %+v", st)

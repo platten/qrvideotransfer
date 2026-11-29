@@ -36,6 +36,10 @@ func TestWorkflowProblemsFixtures(t *testing.T) {
 		{"latest.yml", []string{
 			"line 12: installs a tool at @latest; pin an exact version",
 			"line 13: golang/govulncheck-action installs govulncheck at @latest; install the pinned version (tools/dev install-tools) instead",
+			"line 15: go install example.com/a@master is not an exact version; pin vX.Y.Z",
+			"line 16: go run example.com/b@HEAD is not an exact version; pin vX.Y.Z",
+			"line 17: go get example.com/c@v1 is not an exact version; pin vX.Y.Z",
+			"line 18: go install example.com/d@upgrade is not an exact version; pin vX.Y.Z",
 		}},
 		{"write-all.yml", []string{"top-level permissions: write-all"}},
 		{"pr-target.yml", []string{"line 4: pull_request_target"}},

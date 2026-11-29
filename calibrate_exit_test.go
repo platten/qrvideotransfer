@@ -315,7 +315,8 @@ func TestCalibrationRecommends(t *testing.T) {
 				t.Errorf("%s: step %+v is not established and feasible, nor measured with margin (Measured %v)", name, step, rec.Measured)
 			}
 			if name == "budget-android" {
-				budgetAgrees(t, rec, w, c.Timing.FPS)
+				budgetAgrees(t, rec, w, calib.Camera{FPS: float64(c.Timing.FPS), Bitrate: c.Recorder.Bitrate * 1e6, H264: true,
+					Floor: calib.FloorHandheld})
 			}
 			r := matrixRow{preset: name, w: 1920, h: 1080, fps: rec.Profile.FPS, mod: rec.Profile.Modulation, protection: rec.Profile.Protection}
 			if err := roundTripCell(t, r, rec.Profile.Cell, true, calX264[name]); err != nil {
@@ -337,11 +338,11 @@ func TestCalibrationRecommends(t *testing.T) {
 }
 
 // budgetAgrees: for budget-android the simulator agrees with the literal (designer's ruling, option
-// a): its step passes, and no step that is established and feasible (condition 1 for a camera at
-// fps; the plan keeps conditions 3 and 4 within the recorder's 17 Mbit/s and the cap) whose
-// planning rate (calib.PlanningRate, unscaled) is higher passes. The other steps that decode are
-// G1 evidence (DESIGN.md section 19).
-func budgetAgrees(t *testing.T, rec *Recommendation, want calib.Setting, fps int) {
+// a): its step passes, and no step that is established and feasible for the recording's camera
+// cam (conditions 1, 3 and 4, calib.Camera.Check; condition 2 is Established) whose planning rate
+// (calib.PlanningRate, unscaled) is higher passes. The other steps that decode are G1 evidence
+// (DESIGN.md section 19).
+func budgetAgrees(t *testing.T, rec *Recommendation, want calib.Setting, cam calib.Camera) {
 	t.Helper()
 	var base float64
 	found := false
@@ -359,7 +360,8 @@ func budgetAgrees(t *testing.T, rec *Recommendation, want calib.Setting, fps int
 	}
 	for _, s := range rec.Steps {
 		st := calib.Setting{Rate: s.FPS, Cell: s.Cell, Mode: uint8(s.Modulation), Inner: uint8(s.Protection)}
-		if calib.PlanningRate(st, s.GridX, s.GridY, 1) > base && s.Passed && s.Established && fps >= 2*s.FPS {
+		cond := cam.Check(st, s.GridX, s.GridY, s.PixelsPerCell)
+		if calib.PlanningRate(st, s.GridX, s.GridY, 1) > base && s.Passed && s.Established && cond[0] && cond[2] && cond[3] {
 			t.Errorf("budget-android: step %+v, of a higher planning rate, passes", s)
 		}
 	}
