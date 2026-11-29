@@ -191,9 +191,11 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   by version and its WebAssembly binary by SHA-256, checked in a test.
 - Every pull request runs `govulncheck` (the pinned version, from `tools/dev`), CodeQL and a
   licence-compatibility check.
-- CI actions are pinned by commit hash, and no workflow installs a tool at @latest (checked by the
-  workflow policy). Workflows declare the least token permissions they need, never
-  run on `pull_request_target`, and never expose secrets to pull requests from forks.
+- CI actions are pinned by commit hash. No workflow installs a tool at @latest, by a run line or
+  by an action known to do so, and no run line uses `go install`, `go run` or `go get` at anything
+  other than an exact vX.Y.Z or a pseudo-version (checked by the workflow policy). Workflows
+  declare the least token permissions they need, never run on `pull_request_target`, and never
+  expose secrets to pull requests from forks.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured.
 - The repository contains the script that rebuilds the embedded ffmpeg from source, and the licence

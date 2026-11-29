@@ -2137,10 +2137,11 @@ section 13).
   build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
   installs govulncheck at @latest and has no input for its version; a rerun of main at 39f440f
   failed when that install timed out resolving proxy.golang.org. The workflow policy now refuses
-  any run line, or any action known to do so, that installs a tool at @latest. Pinning removes the
-  unpinned tool, not the network: the step still downloads the pinned module (checked by the
-  module checksum database) and the vulnerability database, which stays current, as the scan
-  needs. Its limit stays 5 minutes (locally 3.2 s warm).
+  any run line, or any action known to do so, that installs a tool at @latest, and any run line
+  that uses `go install`, `go run` or `go get` at anything other than an exact vX.Y.Z or a
+  pseudo-version. Pinning removes the unpinned tool, not the network: the step still downloads
+  the pinned module (checked by the module checksum database) and the vulnerability database,
+  which stays current, as the scan needs. Its limit stays 5 minutes (locally 3.2 s warm).
   The detector's hostile-cost tests (`TestDetectThreeHostile` 16 times, `TestDetectThreeHostile4K`
   and `TestDetectHostileGrid4K` 6, `TestDetectHostileGrid` 2; SECURITY.md section 9.1) bound a
   ratio to a real code's Detect in the same process and run serially. The ratio is the median, over
