@@ -241,7 +241,8 @@ func TestAnalyzeCalibrationConverts(t *testing.T) {
 		Established: &calib.Recommendation{Measurement: calib.Measurement{Setting: calib.Setting{Rate: 30, Cell: 4, Mode: calib.ModeGray4,
 			Inner: calib.Robust}, GridX: 320, GridY: 180, Pixels: 5.4, Frames: 4, Seen: 4, Codewords: 268, Decoded: 268},
 			BytesPerSec: 63360, Standing: calib.EstablishedAt},
-		Warnings: []pipeline.Warning{{Code: calib.WarnClipping, Text: "clipped"}}}
+		Warnings:   []pipeline.Warning{{Code: calib.WarnClipping, Text: "clipped"}},
+		Recordings: []calib.Recording{{Width: 3840, Height: 2160, FPS: 59.96, Bitrate: 64e6}}}
 	defer func(f func(context.Context, calib.AnalyzeConfig) (*calib.Analysis, error)) { analyze = f }(analyze)
 	analyze = func(context.Context, calib.AnalyzeConfig) (*calib.Analysis, error) { return a, nil }
 	r, err := AnalyzeCalibration(context.Background(), AnalyzeOptions{Recordings: []string{"x"}, Backend: testSpec})
@@ -255,6 +256,12 @@ func TestAnalyzeCalibrationConverts(t *testing.T) {
 	}
 	if s := r.Steps[0]; s.FPS != 30 || s.Protection != Fast || s.Decoded != 216 || !s.Margin || s.Established || s.PixelsPerCell != 5.4 {
 		t.Errorf("step %+v", s)
+	}
+	if len(r.Recordings) != 1 || r.Recordings[0] != (CalibrationRecording{Width: 3840, Height: 2160, FPS: 59.96, Bitrate: 64e6}) {
+		t.Errorf("recordings %+v", r.Recordings)
+	}
+	if string(WarnRecompressed) != calib.WarnRecompressed {
+		t.Errorf("warning %q in calib, %q in the root", calib.WarnRecompressed, WarnRecompressed)
 	}
 	if e := r.BestEstablished; e == nil || e.FPS != 30 || e.Cell != 4 || e.Modulation != Gray4 || e.Protection != Robust ||
 		!e.Established || !e.Passed || e.BytesPerSec != 63360 {

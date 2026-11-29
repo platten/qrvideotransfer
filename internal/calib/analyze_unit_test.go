@@ -3,12 +3,14 @@ package calib
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/platten/qrvideotransfer/internal/pipeline"
 	"github.com/platten/qrvideotransfer/internal/video"
 )
 
@@ -81,6 +83,79 @@ func TestCamera(t *testing.T) {
 	}
 	if c := camera([]string{a}, []video.ClipInfo{{Codec: "hevc", FPSNum: 60, FPSDen: 1}}); c.Bitrate != 0 || c.H264 || c.Floor != FloorHandheld {
 		t.Errorf("no duration: %+v", c)
+	}
+	rs := recordings([]string{a, b}, []video.ClipInfo{
+		{Width: 3840, Height: 2160, FPSNum: 396150, FPSDen: 6607, Duration: time.Second},
+		{Width: 1280, Height: 720, FPSNum: 30, FPSDen: 1},
+	})
+	if len(rs) != 2 || rs[0] != (Recording{Width: 3840, Height: 2160, FPS: 396150.0 / 6607, Bitrate: 8000}) ||
+		rs[1] != (Recording{Width: 1280, Height: 720, FPS: 30}) {
+		t.Errorf("recordings %+v", rs)
+	}
+}
+
+// Recompressed: a recording below 1920x1080, either way round, or below 10 Mbit/s looks like a
+// re-compressed copy; an unknown bitrate (0) does not count.
+func TestAnalyzeRecompressed(t *testing.T) {
+	for _, c := range []struct {
+		r    Recording
+		want bool
+	}{
+		{Recording{Width: 1280, Height: 720, FPS: 30, Bitrate: 4.5e6}, true},
+		{Recording{Width: 1280, Height: 720, FPS: 30, Bitrate: 40e6}, true},
+		{Recording{Width: 3840, Height: 2160, FPS: 59.96, Bitrate: 4.5e6}, true},
+		{Recording{Width: 3840, Height: 2160, FPS: 59.96, Bitrate: 64e6}, false},
+		{Recording{Width: 1920, Height: 1080, FPS: 30, Bitrate: 10e6}, false},
+		{Recording{Width: 1080, Height: 1920, FPS: 30, Bitrate: 20e6}, false},
+		{Recording{Width: 1080, Height: 1350, FPS: 30, Bitrate: 20e6}, true},
+		{Recording{Width: 3840, Height: 2160, FPS: 30}, false},
+	} {
+		var got []string
+		var text string
+		a := &analysis{warn: func(code, t string) { got, text = append(got, code), t }}
+		a.recompressed([]Recording{{Width: 3840, Height: 2160, FPS: 60, Bitrate: 50e6}, c.r})
+		if (len(got) == 1 && got[0] == WarnRecompressed) != c.want || len(got) > 1 {
+			t.Errorf("%+v: %v", c.r, got)
+		}
+		if c.want && (!strings.Contains(text, "this looks like a re-compressed copy; copy the original file from the phone") ||
+			!strings.Contains(text, "Recording 2") || !strings.Contains(text, fmt.Sprintf("%dx%d", c.r.Width, c.r.Height))) {
+			t.Errorf("%+v: %q", c.r, text)
+		}
+	}
+}
+
+// ExposureTooLong: a capture showing no single code frame counts only in a step whose display
+// rate the camera films (condition 1); at the camera's own rate every capture spans two frames.
+func TestAnalyzeExposure(t *testing.T) {
+	plan := &Plan{Segments: []Segment{{Slot: Slot{Rate: 12}}, {Slot: Slot{Rate: 30}}, {Slot: Slot{Rate: 60}}}}
+	for _, c := range []struct {
+		fps     float64
+		unclean [3]int64
+		want    string
+	}{
+		{59.96, [3]int64{0, 0, 9}, ""},
+		{59.96, [3]int64{0, 2, 9}, "30 fps"},
+		{59.96, [3]int64{1, 0, 0}, "12 fps"},
+		{30, [3]int64{0, 5, 0}, ""},
+		{30, [3]int64{3, 5, 0}, "12 fps"},
+		{120, [3]int64{0, 0, 1}, "60 fps"},
+	} {
+		var got []string
+		var text string
+		a := &analysis{plan: plan, segs: make([]segStats, 3), warn: func(code, t string) { got, text = append(got, code), t }}
+		for i, n := range c.unclean {
+			a.segs[i].unclean = n
+		}
+		a.exposure(Camera{FPS: c.fps})
+		if c.want == "" {
+			if len(got) != 0 {
+				t.Errorf("%v fps, %v: %v", c.fps, c.unclean, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0] != pipeline.WarnExposureTooLong || !strings.Contains(text, "the "+c.want+" steps") {
+			t.Errorf("%v fps, %v: %v %q", c.fps, c.unclean, got, text)
+		}
 	}
 }
 

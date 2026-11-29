@@ -916,6 +916,35 @@ func TestCalibrationWarningsInGuidance(t *testing.T) {
 	}
 }
 
+// calibrate read prints each recording's size, frame rate and bitrate first, in the plain output and
+// the JSON summary, and the warning of a re-compressed copy.
+func TestCalibrateReadRecordings(t *testing.T) {
+	f := newFiles(t)
+	rec := &qrvt.Recommendation{Profile: qrvt.Profile{Width: 1920, Height: 1080, Cell: 8, FPS: 12, Modulation: qrvt.Gray4,
+		Protection: qrvt.Normal, ParityPercent: 20}, Command: "qrvt encode", BytesPerSec: 28416,
+		Recordings: []qrvt.CalibrationRecording{{Width: 1280, Height: 720, FPS: 30, Bitrate: 4.5e6}},
+		Warnings:   []qrvt.Warning{{Code: qrvt.WarnRecompressed, Text: "this looks like a re-compressed copy; copy the original file from the phone"}}}
+	want := "1280x720 at 30 fps, 4.5 Mbit/s"
+	out, errOut, err := run(t, &fakeAPI{rec: rec}, nil, "calibrate", "read", f.r1)
+	if err != nil || !strings.Contains(out, want) || !strings.Contains(out+errOut, "re-compressed copy") {
+		t.Errorf("%v: no %q in\n%s%s", err, want, out, errOut)
+	}
+	if i, j := strings.Index(out, want), strings.Index(out, "qrvt encode"); i < 0 || j < 0 || i > j {
+		t.Errorf("the recording is not first:\n%s", out)
+	}
+	out, _, err = run(t, &fakeAPI{rec: rec}, nil, "--json", "calibrate", "read", f.r1)
+	if err != nil || !strings.Contains(out, `{"key":"Recording","value":"`+want+`"}`) || !strings.Contains(out, `"code":"Recompressed"`) {
+		t.Errorf("json %v:\n%s", err, out)
+	}
+	rec.Recordings = []qrvt.CalibrationRecording{{Width: 3840, Height: 2160, FPS: 396150.0 / 6607, Bitrate: 64e6}, {Width: 3840, Height: 2160, FPS: 30}}
+	out, _, err = run(t, &fakeAPI{rec: rec}, nil, "calibrate", "read", f.r1)
+	for _, w := range []string{"Recording 1", "3840x2160 at 59.96 fps, 64.0 Mbit/s", "Recording 2", "3840x2160 at 30 fps, bitrate unknown"} {
+		if err != nil || !strings.Contains(out, w) {
+			t.Errorf("%v: no %q in\n%s", err, w, out)
+		}
+	}
+}
+
 // When the recommendation is measured on the user's device, calibrate read also prints the
 // fastest setting established in general, in the plain output and the JSON summary; not otherwise.
 func TestCalibrateReadEstablished(t *testing.T) {
