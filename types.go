@@ -217,8 +217,8 @@ const (
 	WarnFramesDropped   WarningCode = "FramesDropped"
 	WarnSkippedFile     WarningCode = "SkippedFile"
 	WarnDownscaled      WarningCode = "Downscaled"
-	// WarnRecompressed: a calibration recording is smaller than 1920x1080 or below 10 Mbit/s, so it
-	// looks like a re-compressed copy rather than the camera's own file.
+	// WarnRecompressed: a calibration recording is smaller than 1920x1080, or its bitrate is below
+	// 4 Mbit/s, so it may be a re-compressed copy rather than the camera's own file.
 	WarnRecompressed WarningCode = "Recompressed"
 	// WarnMoire: not raised yet; the vision chain cancels stripes without measuring them
 	// (DESIGN.md section 19, for M5).

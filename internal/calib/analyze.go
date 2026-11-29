@@ -7,6 +7,7 @@ import (
 	"math/bits"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/platten/qrvideotransfer/internal/fec/ldpc"
@@ -489,12 +490,13 @@ const (
 	// Analyze warns of dropped frames.
 	DropWarn = 0.01
 	// CopyWidth and CopyHeight: a recording smaller than CopyWidth x CopyHeight, either way round,
-	// looks like a re-compressed copy rather than the camera's own file.
+	// may be a re-compressed copy rather than the camera's own file.
 	CopyWidth = 1920
 	// CopyHeight is CopyWidth's other side.
 	CopyHeight = 1080
-	// CopyBitrate: so does a recording below this many bits per second.
-	CopyBitrate = 10e6
+	// CopyBitrate: so may a recording whose bitrate is known and below this many bits per second,
+	// half of section 11's lowest assumed recording bitrate (1080p30 at 8 Mbit/s HEVC).
+	CopyBitrate = 4e6
 )
 
 // The warning codes Analyze raises besides pipeline.WarnExposureTooLong; the root package has the
@@ -506,18 +508,23 @@ const (
 	WarnRecompressed  = "Recompressed"
 )
 
-// recompressed warns when a recording looks like a re-compressed copy: smaller than CopyWidth x
-// CopyHeight, either way round, or below CopyBitrate (when its bitrate is known).
+// recompressed warns, once, naming every recording that may be a re-compressed copy: smaller than
+// CopyWidth x CopyHeight, either way round, or below CopyBitrate when its bitrate is known.
 func (a *analysis) recompressed(rs []Recording) {
+	var copies []string
 	for i, r := range rs {
 		long, short := max(r.Width, r.Height), min(r.Width, r.Height)
 		if long >= CopyWidth && short >= CopyHeight && (r.Bitrate == 0 || r.Bitrate >= CopyBitrate) {
 			continue
 		}
-		a.warn(WarnRecompressed, fmt.Sprintf("Recording %d is %dx%d at %s: this looks like a re-compressed copy; copy the "+
-			"original file from the phone.", i+1, r.Width, r.Height, mbits(r.Bitrate)))
+		copies = append(copies, fmt.Sprintf("recording %d is %dx%d at %s", i+1, r.Width, r.Height, mbits(r.Bitrate)))
+	}
+	if len(copies) == 0 {
 		return
 	}
+	text := strings.Join(copies, "; ")
+	a.warn(WarnRecompressed, strings.ToUpper(text[:1])+text[1:]+": this may be a re-compressed copy; if so, copy the original "+
+		"file from the phone.")
 }
 
 // mbits formats a bitrate in Mbit/s, or "an unknown bitrate" for 0.

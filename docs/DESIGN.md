@@ -1534,9 +1534,12 @@ qrvt profiles | version | completion | man
     `Clipping` when over 5% of the palette patches clip on average, `FramesDropped` when a
     recording's presentation times span over 1% more frames than it has, `Downscaled` when
     4-pixel cells fail with every code where 8-pixel cells pass at the same rate and mode with
-    the camera pixels `robust` needs, and `Recompressed` (added at G1) when a recording is smaller
-    than 1920 x 1080, either way round, or below 10 Mbit/s: "this looks like a re-compressed copy;
-    copy the original file from the phone"; moire is not detected yet (section 19). The
+    the camera pixels `robust` needs, and `Recompressed` (added at G1), one warning naming every
+    recording that is smaller than 1920 x 1080, either way round, or whose bitrate is known and
+    below 4 Mbit/s, half of section 11's lowest assumed recording bitrate (1080p30 at 8 Mbit/s
+    HEVC), so that a phone's own 1080p30 file at 6 to 8 Mbit/s does not warn: "this may be a
+    re-compressed copy; if so, copy the original file from the phone"; moire is not detected yet
+    (section 19). The
     warnings also ride on a `CalibrationError` (`Warnings`), and its guidance ends with them, so
     that a step's failure shows what may explain it in the final output. `calibrate read` prints
     each recording's size, frame rate and bitrate first (`Recommendation.Recordings`, added at G1;
@@ -2674,6 +2677,11 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
     that decoded 100%.
   - **Frames seen.** At 12 fps, 4-pixel cells, black and white, the step showed "17 of 48 frames
     seen" beside 100% decoded.
+  - **Decode's ExposureTooLong (for M5).** Decode and inspect raise `ExposureTooLong` when a
+    capture shows no single code frame, whatever the camera's rate, so a camera at the display
+    rate, where every capture spans two code frames, gets the same false warning `calibrate read`
+    gave on its 60 fps steps (read now counts only the steps condition 1 allows). Decode is not
+    changed here.
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.
