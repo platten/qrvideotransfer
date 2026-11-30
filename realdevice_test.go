@@ -96,7 +96,7 @@ var rdHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // rdLoad reads and checks the manifest in dir. Unknown fields are refused, so a misspelt
 // expectation cannot pass unchecked.
 func rdLoad(dir string) (*rdManifest, error) {
-	b, err := os.ReadFile(filepath.Join(dir, rdManifestName)) //nolint:gosec // G703: the owner names the folder
+	b, err := os.ReadFile(filepath.Join(dir, rdManifestName))
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +458,7 @@ func rdSkip(long bool) (dir, reason string) {
 	case !long:
 		return "", "the real-device harness is long only" + how
 	}
-	if _, err := os.Stat(filepath.Join(dir, rdManifestName)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, rdManifestName)); err != nil { //nolint:gosec // G703: the owner names the folder
 		return "", "no " + rdManifestName + " in " + recordingsVar + "'s folder"
 	}
 	return dir, ""
