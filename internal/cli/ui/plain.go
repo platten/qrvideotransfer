@@ -11,16 +11,19 @@ import (
 
 // plain prints one line per step to Err and the summary to Out; in Quiet mode it prints nothing.
 // Progress is printed in steps of 25%, or 5% with Verbose, which also prints decoding statistics.
+// Each warning is printed once: as its event arrives, and after the summary only when no event
+// carried it.
 type plain struct {
 	o     Options
 	t     *tracker
-	steps map[qrvt.Stage]int // last step printed per stage
-	stats qrvt.Stats         // last statistics printed
-	err   error              // first write error
+	steps map[qrvt.Stage]int    // last step printed per stage
+	stats qrvt.Stats            // last statistics printed
+	warns map[qrvt.Warning]bool // warnings printed live, not repeated after the summary
+	err   error                 // first write error
 }
 
 func newPlain(o Options, info Info) *plain {
-	p := &plain{o: o, t: newTracker(nil), steps: map[qrvt.Stage]int{}}
+	p := &plain{o: o, t: newTracker(nil), steps: map[qrvt.Stage]int{}, warns: map[qrvt.Warning]bool{}}
 	if o.Mode == Quiet {
 		return p
 	}
@@ -64,6 +67,7 @@ func (p *plain) Event(e qrvt.Event) {
 	switch e.Kind {
 	case qrvt.KindWarning:
 		if e.Warn != nil {
+			p.warns[*e.Warn] = true
 			p.printf(p.o.Err, "warning: %s: %s\n", Clean(string(e.Warn.Code)), Clean(e.Warn.Text))
 		}
 	case qrvt.KindStats:
@@ -126,7 +130,9 @@ func (p *plain) Finish(s *Summary, _ *Failure) error {
 	if s != nil {
 		p.printf(p.o.Out, "%s", summaryText(s))
 		for _, w := range s.Warnings {
-			p.printf(p.o.Err, "warning: %s: %s\n", Clean(string(w.Code)), Clean(w.Text))
+			if !p.warns[w] {
+				p.printf(p.o.Err, "warning: %s: %s\n", Clean(string(w.Code)), Clean(w.Text))
+			}
 		}
 	}
 	return p.err

@@ -57,6 +57,8 @@ func Inspect(ctx context.Context, c InspectConfig) (*InspectResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The exposure is judged over the captures read, by Decode's criterion.
+	exposureWarn(in.warn, info, in.desc, in.framesSeen, in.stats.FramesTotal, in.exp)
 	res := &InspectResult{Probe: *info, Descriptor: in.desc, Warnings: in.warnings}
 	if in.key != nil {
 		res.Header, res.HeaderRead = in.key.header(), true
@@ -99,6 +101,7 @@ type inspector struct {
 	cleanSum float64
 	diag     diagnostics
 	lock     lockTrack
+	exp      exposureCount // the captures of the transfer, for ExposureTooLong
 }
 
 func (in *inspector) warn(s Stage, code, text string) {
@@ -149,13 +152,10 @@ func (in *inspector) add(r *captureResult) error {
 		return nil // another transfer, or a false header: counted as a capture, nothing more
 	}
 	in.located++
+	in.exp.see(r)
 	if r.cells > 0 {
 		in.cleanSum += float64(r.clean) / float64(r.cells)
 		in.lock.see(r.first, r.index, float32(r.clean)/float32(r.cells))
-	}
-	if r.clean == 0 {
-		in.warn(StageDemodulate, WarnExposureTooLong, "No part of a capture shows a single code frame: "+
-			"the exposure is too long for the display rate. Lower the display rate or brighten the screen.")
 	}
 	g := in.geom
 	adjacent := in.prevIndex == r.index-1

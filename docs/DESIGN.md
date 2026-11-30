@@ -265,8 +265,9 @@ Rules for version 1:
 8. **Drops.** A code frame never seen becomes missing shards for the outer code.
 9. **Variable frame rate.** Timestamps are never trusted for identity, only for diagnostics and, once
    M5 adds rule 1's inference of an undecoded index, for its bound of four frame periods.
-10. **Long exposure.** If no region of a capture reaches a weight of 0.92, the capture is unusable and an
-    `ExposureTooLong` warning is raised.
+10. **Long exposure.** If no region of a capture reaches a weight of 0.92, the capture is unusable.
+    When most captures of a recording are, frames were missed and the camera films the display
+    rate, an `ExposureTooLong` warning is raised (section 13).
 11. **When to decode.** LDPC is attempted for code frame *k* once two captures have passed without it.
     Codewords that fail keep their summed soft bits (8-bit, capped at 256 MB, least confident evicted
     first) for later passes or recordings.
@@ -1387,11 +1388,13 @@ qrvt profiles | version | completion | man
 - **Dashboard.** Built with Charm v2 (bubbletea, bubbles, lipgloss): source, video and signal panels, one
   bar per stage, rate and time remaining, and on decode a block map that fills in. When output is not a
   terminal it prints plain lines; `--json` prints one JSON event per line. Plain progress lines and
-  warnings go to standard error and the summary to standard output; `--json` writes only to standard
-  output, a start line, every event, then a summary or an error line, following the committed schema
-  `internal/cli/ui/events.schema.json`, with nothing on standard error; a failure before the job
-  starts, such as a usage error, is a single error line, and warnings are events. A hidden `qrvt demo` command plays a recorded decode through
-  any of the three, for trying the display without a recording.
+  warnings go to standard error and the summary to standard output, each warning once: as its event
+  arrives, and after the summary only when no event carried it (M5); `--json` writes only to
+  standard output, a start line, every event, then a summary or an error line, following the
+  committed schema `internal/cli/ui/events.schema.json`, with nothing on standard error; a failure
+  before the job starts, such as a usage error, is a single error line, and warnings are events. A
+  hidden `qrvt demo` command plays a recorded decode through any of the three, for trying the
+  display without a recording.
 - **Output folder and inputs.** `-o` is required by every command that writes. Inputs, recordings, key
   files and `--ffmpeg` paths are checked before any work starts; every bad flag is a usage error naming
   the flag, the value and the accepted range.
@@ -1444,6 +1447,33 @@ qrvt profiles | version | completion | man
   against 30 fps on a short loop) moves the mixing too little over a few passes and reads as
   locked: the advice, condition 1, holds for it too. A camera at twice the display rate or more
   shows each frame clean in one capture of its pass, so its best is near 1.
+- **A refused stream descriptor.** When codeword 0 decodes but the descriptor it holds is refused
+  (its CRC-32C, or a field against the frame header; FORMAT.md section 10), decode and inspect
+  stop with the error wrapping `frame.ErrDescriptor`, exit 1, as before (designer's ruling, M5:
+  guidance only, the error is unchanged). The guidance says that the stream descriptor was read but
+  is not one qrvt can read, that the video was made by another program or a newer qrvt, or was
+  altered, and that nothing was written, then to check that the video playing is one `qrvt
+  encode` wrote, and to update qrvt if a newer one made it. Noise does not produce it: the inner
+  code's own check passed on codeword 0.
+- **Long exposure (`ExposureTooLong`, decode and inspect; M5).** Judged at the end of each
+  recording by `calibrate read`'s criterion (below): the recording's frame rate, from its probe,
+  films the display rate the stream descriptor gives (condition 1 of section 11, within its 1%),
+  fewer than 90% of the transfer's code frames have been seen, by this recording or an earlier
+  one, and more than half of this recording's captures of the transfer show no single code frame
+  (data cells, none credited to one frame). It is raised once per decode, with the text it had
+  before. Inspect judges the captures it read before the descriptor decoded, so few frames are
+  seen and the other two conditions decide. **Unknown values never warn**: a probe without a frame
+  rate, a descriptor not read, so no display rate, or a display rate of 0 (unknown, FORMAT.md
+  section 10). The warning is advice and nothing else depends on it, so a false alarm costs more
+  than a miss: without condition 1 it tells a camera at the display rate, every capture of which
+  spans two code frames whatever the exposure, that its exposure is too long, and a decode that
+  falls short for want of a descriptor gets the failure guidance instead, which names a camera
+  locked to the display rate. The frame total is the frame header's, known once a capture of the
+  transfer is located; before that there is nothing to judge. Before M5 decode warned at the first
+  capture with no clean cell, whatever the camera's rate: a real phone recording at twice the
+  display rate, with 895 of 1,000 code frames seen and 90.5% of each capture clean on average,
+  decoded and was warned. The criterion is `internal/pipeline` `ExposureBlends`;
+  `TestExposureMatchesCalibrate` checks it against `internal/calib`'s thresholds.
 - **inspect.** Reads the recording as `decode` does (section 10, "Scan and inspect"), stops as soon
   as the stream descriptor decodes, and prints the header's and the descriptor's fields: session,
   video size, grid, mode, protection, frames and the display rate (descriptor byte 37, FORMAT.md
@@ -1549,7 +1579,10 @@ qrvt profiles | version | completion | man
     each recording's size, frame rate and bitrate first (`Recommendation.Recordings`, added at G1;
     a summary field, so in the JSON summary as well), then the recommended command and settings,
     the label, and one summary field per step with each protection level's share of codewords
-    decoded; the events schema is unchanged. When it can recommend
+    decoded, labelled "passed with margin" or "passed", either followed by "not established" when
+    the setting is not established at the camera pixels per cell measured (M5: the margin is shown
+    whether or not the setting is established, so that two steps that decoded 100% read alike but
+    for that); the events schema is unchanged. When it can recommend
     nothing it returns a `CalibrationError`: no code (film the whole screen) or no header read (film
     closer), exit 3; a transfer, or headers of more than one size (decode it with `qrvt decode`),
     exit 1; no step passed (film again or, if it is a transfer, decode it), exit 3.
@@ -2211,7 +2244,8 @@ section 13).
     `ideal` 28.5 minutes, `tripod` 34, `handheld` 37, `iphone-hdr` 36, `budget-android` 51 (x264
     recorder) and `harsh` 11, about 3.5 hours on 16 threads with the video made once (1 minute).
   - `internal/cli`: `TestFailureGuidanceEndToEnd`, each failure class end to end through the
-    command line and the root API (M4's exit).
+    command line and the root API (M4's exit), and a refused stream descriptor (M5's first pull
+    request).
   - `internal/calib`: `TestAnalyzeFilmedLong`, the larger filmed run (a 1280 x 720 monitor's 30 fps
     steps of 4- and 8-pixel cells, 4 code frames each, 34 captures by `ideal` at 1920 x 1080;
     always: `TestAnalyzeFilmed`, an 848 x 480 monitor's cell-4 steps, 2 code frames each, 10
@@ -2647,6 +2681,9 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   M5).** Reproduction: 3 frames of a 212 x 120 transfer whose every codeword is a valid codeword
   of random shards (codeword 0 included): `qrvt decode` stops with "invalid stream descriptor:
   CRC mismatch", exit 1, no guidance. Making it a guided shortfall changes Decode's error class.
+  **Done in M5's first pull request:** the error and exit 1 stay, and guidance is added for decode
+  and inspect (section 13, "A refused stream descriptor"; designer's ruling, M5); the reproduction
+  is a case of the long `TestFailureGuidanceEndToEnd`.
 - **`TestCalibrationRecommends`'s cost (M4, performance).** Analysing the 1920 x 1080 video filmed
   by `handheld` (6,240 captures at 3840 x 2160) took about 18 minutes on 16 threads; with the
   noise-doubled variant and the round trip a preset takes 28.5 to 37 minutes on the 4K presets,
@@ -2678,16 +2715,22 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
     camera pixels per cell, decoded 100% at 30 fps on a real phone, below the handheld floor of
     4.0. The floor is unchanged.
   - **The labels (wording, M5).** "passed" and "passed with margin" read inconsistently on steps
-    that decoded 100%.
+    that decoded 100%. **Done in M5's first pull request:** a step that passed with margin says so
+    whether or not its setting is established, with "not established" beside it when it is not
+    (section 13).
   - **Frames seen.** At 12 fps, 4-pixel cells, black and white, the step showed "17 of 48 frames
     seen" beside 100% decoded.
   - **ExposureTooLong printed twice (wording, M5).** In `calibrate read`'s plain output a
     warning, `ExposureTooLong` among them, is printed once live and again after the summary.
+    **Done in M5's first pull request:** plain output prints each warning once, after the summary
+    only when no event carried it (section 13); decode and encode had the same repetition.
   - **Decode's ExposureTooLong (for M5).** Decode and inspect raise `ExposureTooLong` when a
     capture shows no single code frame, whatever the camera's rate, so a camera at the display
     rate, where every capture spans two code frames, gets the same false warning `calibrate read`
     gave on its 60 fps steps (read now raises it only under section 13's criterion). Decode is not
-    changed here.
+    changed here. **Done in M5's first pull request:** decode and inspect apply `calibrate read`'s
+    criterion, judged per recording, and stay silent when the camera's rate or the display rate is
+    not known (section 13); only when the warning is raised changed (designer's ruling, M5).
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.
