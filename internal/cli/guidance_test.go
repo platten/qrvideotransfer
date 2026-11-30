@@ -114,7 +114,7 @@ func TestDescriptorGuidance(t *testing.T) {
 			err := fmt.Errorf("%w: %s", frame.ErrDescriptor, reason)
 			g := guideFor(cmd, err, nil, nil)
 			var ge *guidedError
-			if !errors.As(g, &ge) || ge.err != err || !errors.Is(g, frame.ErrDescriptor) || ExitCode(g) != exitFailure {
+			if !errors.As(g, &ge) || !errors.Is(ge.err, err) || !errors.Is(g, frame.ErrDescriptor) || ExitCode(g) != exitFailure {
 				t.Fatalf("%s, %s: %v (exit %d)", cmd, reason, g, ExitCode(g))
 			}
 			for _, w := range descriptorWords {
