@@ -1528,9 +1528,13 @@ qrvt profiles | version | completion | man
     under 1 GiB (SECURITY.md section 9.5). Several recordings add up: a frame counts as seen, and a
     codeword as decoded, once any recording gives it. The camera is the recordings' lowest frame
     rate and bitrate (file size over duration), H.264 if any is, and the geometry floor of 10-bit
-    HLG when any is HLG. Warnings: `ExposureTooLong` when a capture shows no single code frame, in
-    a step whose display rate the camera films (condition 1; at the camera's own rate every
-    capture spans two code frames whatever the exposure, G1), naming that step's display rate;
+    HLG when any is HLG. Warnings: `ExposureTooLong`, naming the step's display rate, for a step
+    whose display rate the camera films (condition 1; at the camera's own rate every capture spans
+    two code frames whatever the exposure), of whose code frames fewer than 90% (the pass's share)
+    were seen, and more than half of whose captures show no single code frame. A capture that
+    straddles a frame change is normal, about one in five with the camera at five times the display
+    rate, so a step whose frames were all seen never raises it (designer's ruling, G1: a real 59.96
+    fps recording saw every frame of its 12 fps steps and was warned);
     `Clipping` when over 5% of the palette patches clip on average, `FramesDropped` when a
     recording's presentation times span over 1% more frames than it has, `Downscaled` when
     4-pixel cells fail with every code where 8-pixel cells pass at the same rate and mode with
@@ -2677,10 +2681,12 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
     that decoded 100%.
   - **Frames seen.** At 12 fps, 4-pixel cells, black and white, the step showed "17 of 48 frames
     seen" beside 100% decoded.
+  - **ExposureTooLong printed twice (wording, M5).** In `calibrate read`'s plain output a
+    warning, `ExposureTooLong` among them, is printed once live and again after the summary.
   - **Decode's ExposureTooLong (for M5).** Decode and inspect raise `ExposureTooLong` when a
     capture shows no single code frame, whatever the camera's rate, so a camera at the display
     rate, where every capture spans two code frames, gets the same false warning `calibrate read`
-    gave on its 60 fps steps (read now counts only the steps condition 1 allows). Decode is not
+    gave on its 60 fps steps (read now raises it only under section 13's criterion). Decode is not
     changed here.
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the

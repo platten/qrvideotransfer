@@ -535,16 +535,20 @@ func mbits(bps float64) string {
 	return fmt.Sprintf("%.1f Mbit/s", bps/1e6)
 }
 
-// exposure warns when a capture of a step showed no single code frame, counting only the steps
-// whose display rate the camera films (condition 1): at the camera's own rate every capture spans
-// two code frames whatever the exposure.
+// exposure warns of a step whose exposure blends code frames: its display rate is one the camera
+// films (condition 1; at the camera's own rate every capture spans two code frames whatever the
+// exposure), fewer than PassFrames of its code frames were seen, and more than half its captures
+// show no single code frame. A capture that straddles a frame change is normal (with the camera at
+// five times the display rate, about one in five), so a step whose frames were all seen never
+// raises it (designer's ruling, G1).
 func (a *analysis) exposure(c Camera) {
 	for si, s := range a.plan.Segments {
-		if a.segs[si].unclean == 0 || !FastEnough(c.FPS, s.Rate) {
+		st := a.segs[si]
+		if !FastEnough(c.FPS, s.Rate) || float64(st.seen) >= PassFrames*float64(s.CodeFrames) || 2*st.unclean <= st.captures {
 			continue
 		}
-		a.warn(pipeline.WarnExposureTooLong, fmt.Sprintf("No part of a capture of the %d fps steps shows a single code frame: "+
-			"the exposure is too long for the display rate. Brighten the screen or film in more light.", s.Rate))
+		a.warn(pipeline.WarnExposureTooLong, fmt.Sprintf("Most captures of the %d fps steps show no single code frame, and "+
+			"code frames were missed: the exposure is too long for the display rate. Brighten the screen or film in more light.", s.Rate))
 		return
 	}
 }
