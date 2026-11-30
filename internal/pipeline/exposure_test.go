@@ -82,7 +82,7 @@ func exposureRecordings(t *testing.T, backend func(paths []string) video.Backend
 	var paths []string
 	for k, rs := range recs {
 		f := &video.Frame{W: 32, H: 32, Bits: 8, Y: make([]uint16, 32*32), Cb: make([]uint16, 16*16), Cr: make([]uint16, 16*16)}
-		f.Y[0] = uint16(k) //nolint:gosec // a few recordings
+		f.Y[0] = uint16(k)
 		frames := make([]*video.Frame, len(rs))
 		for i := range frames {
 			frames[i] = f
