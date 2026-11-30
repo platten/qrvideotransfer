@@ -15,7 +15,8 @@ import (
 // version comment, every workflow declares top-level permissions (and not a blanket read-all or
 // write-all), nothing runs on pull_request_target, in-progress runs are cancelled only for pull
 // requests, and no tool is installed at @latest, by a run line or by an action known to do so,
-// nor by go install, run or get at any version query but an exact one (DESIGN.md section 17). YAML is checked line by line, which is
+// nor by go install, run or get at any version query but an exact one (DESIGN.md section 17).
+// Nothing names QRVT_RECORDINGS outside a comment, so CI never runs the real-device harness. YAML is checked line by line, which is
 // enough for workflows written by hand in this repository's style.
 
 // actionRef is a `uses:` reference pinned by commit, with the version its comment claims.
@@ -118,6 +119,9 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 					}
 				}
 			}
+		}
+		if strings.Contains(code, recordingsVar) {
+			add(n, "%s turns on the real-device harness over the owner's recordings; no workflow sets it", recordingsVar)
 		}
 		if prTarget.MatchString(code) {
 			add(n, "pull_request_target is not allowed")

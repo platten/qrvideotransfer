@@ -171,7 +171,7 @@ func TestRealDeviceTransfer(t *testing.T) {
 	r := got[0]
 	if !r.Pass || !strings.Contains(r.Detail, "SHA-256 as expected") || r.Wall <= 0 || r.Frames != rep.Frames || r.FramesSeen == 0 ||
 		r.FramesSeen > r.Frames || r.Clean <= 0 || r.Clean > 1 || r.Used == 0 || r.Used >= r.Captures || r.Captures != int64(6*rep.Frames) ||
-		r.Tail < 0 || r.Tail > time.Minute {
+		r.Ahead < 0 || r.Used+r.Ahead > r.Captures || r.Tail < 0 || r.Tail > time.Minute {
 		t.Errorf("simulated recording: %+v", r)
 	}
 	if row := r.row(); !strings.HasPrefix(row, "Simulated, recording 1 | transfer | PASS | ") ||
