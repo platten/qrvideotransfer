@@ -2249,7 +2249,8 @@ section 13).
     `x264Sessions` sessions; `TestSigningEndToEnd`, the unsigned recording (PR #49);
     `TestCalibrationVideoEmbedded`, the whole 848 x 480 calibration video made with the embedded
     engine and read back (M4's sixth pull request); `TestRealDevice`, the real-device harness,
-    which also needs `QRVT_RECORDINGS` and so runs only on the owner's machine (below).
+    which also needs `QRVT_REALDEVICE=1` and `QRVT_RECORDINGS` and so runs only on the owner's
+    machine (below).
   - root package, M4's exit: `TestCalibrationRecommends` is not in the per-pull-request long
     suite. The whole matrix needs `QRVT_CAL_MATRIX=1` besides `QRVT_LONG_TESTS=1` (or one preset
     with `QRVT_CAL_PRESET`) and runs at milestone exits and in M8's nightly job: at M4's exit
@@ -2297,9 +2298,12 @@ section 13).
 - **The real-device harness (M5's second pull request; the owner's machine only, never in CI).**
   `go run ./tools/dev realdevice [-dir recordings] [-run entry]` runs the root package's
   `TestRealDevice` alone, uncached, with no time limit, with the release build's tags,
-  `QRVT_LONG_TESTS=1` and `QRVT_RECORDINGS` naming the folder. The test skips unless both are set;
-  the task refuses to run when `GITHUB_ACTIONS` is `true`; and `check-workflows` refuses a workflow
-  or action that names `QRVT_RECORDINGS` outside a comment. The folder, by default the git-ignored
+  `QRVT_LONG_TESTS=1`, `QRVT_REALDEVICE=1` and `QRVT_RECORDINGS` naming the folder. The test
+  skips unless all three are set, when `GITHUB_ACTIONS` is `true`, and when the folder holds no
+  manifest; `QRVT_REALDEVICE` is set only by the task, so a long run with `QRVT_RECORDINGS`
+  exported (the S2 pattern checks of section 15 read it too) does not pick up the harness. The
+  task refuses to run when `GITHUB_ACTIONS` is `true`, and `check-workflows` refuses a workflow or
+  action that names `QRVT_RECORDINGS` outside a comment. The folder, by default the git-ignored
   `recordings/`, holds the manifest, `realdevice.json`, and the recordings it lists. Neither is
   committed, and nothing from them (frames, crops, file names, devices, local paths, or a hash tied
   to a recording) appears in commits, pull requests or docs, which name a recording "Phone A,
@@ -2322,7 +2326,8 @@ section 13).
 
   - `backend` (optional, top level): the video backend of every entry, as `--ffmpeg`; empty or
     absent, the embedded engine.
-  - `name`: a generic label, unique, shown in the results. `kind`: `transfer` or `calibration`.
+  - `name`: a generic label, shown in the results, holding no `/`, and unique once spaces count
+    as underscores (the subtest's name). `kind`: `transfer` or `calibration`.
     `recordings`: one or more, given to one call in order (so a split recording is one entry),
     relative to the manifest's folder or absolute.
   - A transfer's `sha256` is that of its output: of the one file decoded, as `sha256sum` prints
@@ -2330,16 +2335,18 @@ section 13).
     line feed per file, by slash-separated path relative to the output folder, in byte order). It
     passes when the decode succeeds and the hash matches.
   - A calibration's `recommendation` (`mode` `bw`, `gray4` or `color`; `protection` `fast`,
-    `normal` or `robust`; `kib_per_sec` the planning rate, compared to 0.1 KiB/s; `measured`) and,
-    optionally, `established`, the best established setting (never `measured`). It passes when
-    `calibrate read` recommends exactly that setting and, when `established` is given, its best
-    established setting is exactly that; "none" when it has none.
+    `normal` or `robust`; `kib_per_sec` the planning rate; `measured`) and, optionally,
+    `established`, the best established setting (never `measured`). It passes when `calibrate
+    read` recommends that setting, every field equal and the planning rate within 0.05 KiB/s, and,
+    when `established` is given, its best established setting is that one in the same way; it has
+    "none" when it has none. Data after the manifest's JSON value is refused.
 
   Each entry reports one row: pass or fail, and why; the wall time; the code frames seen of F (for
   a calibration, summed over the video's steps); the clean fraction (a transfer's); the captures
   applied of those the recordings' probes announced; for a transfer, the time from the last
   capture applied to the repair's start and the captures read ahead and dropped in that time
-  ("tail", the vision a decode runs after it has enough); and the warnings. The unit tests
+  ("tail", an upper bound on the vision a decode runs after it has enough, since it includes
+  closing the video decoder); and the warnings. The unit tests
   (`realdevice_unit_test.go`, always on) run the same code on simulator-made recordings with a
   temporary manifest: a 500-byte transfer filmed by `tripod` at 1600 x 900 passes and stops early,
   a wrong hash and a noise recording fail, and a canned calibration analysis passes or names each
@@ -2784,13 +2791,13 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   after every capture applied) and drops the results still on their way; the harness's "tail",
   from the last capture applied to the repair's start, measured 0.48 s on sample 1 (1 capture read
   ahead and dropped) and 0.02 s on sample 2 (none), under 0.1% of either decode. Nothing to fix.
-  The captures the samples did not need (272 and 295) are never decoded: the recordings ran on
-  past the point where the decoder had enough. Why so few captures are read ahead: the video
-  decoder, not the vision chain, bounds a 4K decode. Through both samples the engine's worker
-  process ran at one core, and the test process, the vision workers included, at about one and a
-  half (sampled with `ps` and `top`) of the 16 threads, so the vision workers wait for captures
-  and the read-ahead stays near empty; the decode speed is the embedded engine's HEVC decoding
-  (after v1, "4K decode time on real recordings").
+  Of the captures the samples did not need (272 and 295), all but about one are never decoded:
+  the recordings ran on past the point where the decoder had enough. Why so few captures are read
+  ahead: the video decoder, not the vision chain, bounds a 4K decode. Through both samples the
+  engine's worker process ran at one core, and the test process, the vision workers included, at
+  about one and a half (sampled with `ps` and `top`) of the 16 threads, so the vision workers wait
+  for captures and the read-ahead stays near empty; the decode speed is the embedded engine's HEVC
+  decoding (after v1, "4K decode time on real recordings").
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.
