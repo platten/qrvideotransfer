@@ -557,7 +557,8 @@ the interleaver rows were also reproduced independently by a reviewer.
 - Open in this draft: the video codec and tags for modulation 4, and whether modulation 2 remains the
   default (decided by step S2). Spike S1 found the embedded libaom too slow for 10-bit AV1 (0.07-0.33
   fps at 1080p); 10-bit H.264 (High 10) is the measured candidate, but many stock players and hardware
-  decoders lack High 10. The choice is made in M6.
+  decoders lack High 10. `--hdr` output is outside version 1 (2026-11-30), so the choice is not
+  made.
 
 ## 15. Change log
 

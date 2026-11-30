@@ -98,6 +98,21 @@ jobs:
 	}
 }
 
+// TestWorkflowRecordings: no workflow or action sets or passes QRVT_RECORDINGS, which turns on the
+// real-device harness over the owner's recordings (DESIGN.md section 17); a comment naming it is
+// allowed.
+func TestWorkflowRecordings(t *testing.T) {
+	wf := string(readFixture(t, "good.yml")) + "env:\n  QRVT_RECORDINGS: /data # the owner's\n" +
+		"    # QRVT_RECORDINGS is never set here\n" + "      - run: QRVT_RECORDINGS=x go test ./...\n"
+	got := workflowProblems("x.yml", []byte(wf), true)
+	if len(got) != 2 || !strings.Contains(got[0], "QRVT_RECORDINGS") || !strings.Contains(got[1], "QRVT_RECORDINGS") {
+		t.Fatalf("got %v, want two QRVT_RECORDINGS problems", got)
+	}
+	if got := workflowProblems("action.yml", []byte("runs:\n  env:\n    QRVT_RECORDINGS: x\n"), false); len(got) != 1 {
+		t.Fatalf("action file: got %v", got)
+	}
+}
+
 func TestWorkflowProblemsCRLF(t *testing.T) {
 	b := strings.ReplaceAll(string(readFixture(t, "good.yml")), "\n", "\r\n")
 	if got := workflowProblems("good.yml", []byte(b), true); len(got) != 0 {

@@ -1,0 +1,1 @@
+Section 6, review of the milestone pull request: G1's record says the two sample transfers are one payload of about 19 MiB at two settings, and lists the 1 MB and 10 MB samples among what was not filmed.

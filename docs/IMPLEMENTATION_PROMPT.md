@@ -276,14 +276,16 @@ M4 is built in seven sequential pull requests (owner's decision, 2026-11-20; the
 6. `calibrate make` and `calibrate read`, one pull request, its commits grouped make first, then read.
 7. The exit test and the full long run.
 
-Then stop for **G1** (section 6).
+Then stop for **G1** (section 6). G1 is done (2026-11-30).
 
 ### M5. Real devices (3 agents)
 
-Make every G1 recording decode. Add each as a local regression clip. Tune every mode, the merging of
-recordings, stripe cancellation and 10-bit recordings against them. Replace the planning figures in
-DESIGN.md section 11 and the simulator presets in section 15 with what was measured, and update the
-defaults.
+Make every G1 recording decode: the three that exist (section 6). Add each as a local regression
+clip. Tune every mode against them. The merging of recordings, stripe cancellation and moire are
+accepted on the simulator only, since G1 filmed no footage for them, and are stated as not verified
+on real footage. Replace the planning figures in DESIGN.md section 11 and the simulator presets in
+section 15 with what was measured, and update the defaults. 10-bit recordings are outside version 1
+(owner's decision, 2026-11-30).
 
 Infer the frame index of a capture whose four header copies fail from the last index and the phase
 markers, carrying the quad from tracking (deferred from M2, DESIGN §7 rule 1). Decode mirrored
@@ -294,19 +296,31 @@ test videos), moved here from M3 because M5 is where they are used (designer's r
 2026-11-19). Their size budget, in the same 2 MB class as M3's reference video and vectors, is ruled
 then.
 
-### M6. Scale and HDR output (3 agents)
+M5's exit does not stop for an owner step. After it, plan M7 and bring the plan to the designer.
 
-- Sliced parallel encode and decode; resuming with `--state-dir`; and the memory bounds of DESIGN.md
-  section 8. Add to the nightly workflow a 1 GB loopback that asserts those bounds, the full simulator
-  matrix, and benchmarks with regression alerts.
-- The experimental `--hdr` mode, using the option chosen in S1, added to the round-trip matrix.
+### No M6, no G2
 
-Then stop for **G2**.
+The owner removed M6 (scale and HDR output) and G2 (a large transfer filmed) on 2026-11-30. The
+other milestones keep their names and are not renumbered. Their work went as follows (DESIGN.md
+sections 18 and 19):
+
+- Outside version 1, not built: 1 GB scale work; sliced parallel encode and decode; resuming with
+  `--state-dir`; `--hdr` output; 10-bit recordings; decode and analysis speed work. Cheap wins found
+  in M5 may still land.
+- To M7: every parked security bound, the decode's memory and time bounds among them.
+- To M8: the nightly long-test job and the release surface.
+- Kept as DESIGN.md section 19 "after v1" notes: the performance items and the tripod and
+  budget-class measurements.
 
 ### M7. Final security pass
 
 Follow SECURITY.md section 10 exactly. The reviewers must be agents that have seen none of the
 implementation history. Exit: no open finding of high or medium severity.
+
+The pass takes every parked security bound (DESIGN.md section 19, M7): the hostile-input memory and
+time bounds, the 4K and 8K cases and the largest grid, calibrate read's frame mappings outside the
+cap, the engine's 512 MiB, the fuzz corpora, and the cancellability gaps found after PR #67. A bound
+that cannot be met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 
 Before the pass, commit a corpus for each of the 9 fuzz targets that have none (SECURITY §9.1),
 moved here from M3 to be built alongside the work on `FuzzDecode`'s reach (DESIGN §19; designer's
@@ -318,11 +332,18 @@ ruling, 2026-11-19).
 - Root `SECURITY.md`; package formats; signing and notarisation wiring; the script that rebuilds the
   embedded ffmpeg from source, with the licence notices its GPL terms require; and a full release dry
   run. List for the owner every secret and external repository the release workflow needs.
+- The nightly long-test job, as CI plumbing: the long suite and the calibration and simulator
+  matrices.
+- The release surface: the flags and API entry points that return `ErrNotImplemented` (`--hdr`,
+  `--state-dir` and any others) are removed from help or reported as not available, whichever is
+  additive and safe. The documents state the tested range honestly, up to about 19 MiB on a real
+  phone and larger only by simulation or loopback, and the measured decode time.
 - Exit: the release dry run succeeds, and an independent delta security review of everything merged since the M7 pass
   ended (release workflows, packaging configuration, signing steps, and any code touched), with no
   open finding of high or medium severity.
 
-When M8 exits cleanly, prepare the `v1.0.0-rc.1` tag and stop; pushing it is the owner's decision.
+When M8 exits cleanly, stop and report. Prepare the `v1.0.0-rc.1` tag only with the owner's
+go-ahead at the time; pushing it is the owner's decision.
 
 ## 6. Steps that need the owner
 
@@ -363,18 +384,19 @@ None of these is a reason to stop.
 - One take starting mid-loop; one deliberately shaky; one stopped halfway and restarted as a second file.
 - Put the files in `recordings/g1/`.
 
-**G2: large transfer** (after M6)
+**G1 is done** (2026-11-30); the owner will film no more takes. What was filmed: one phone; one
+handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at
+two settings (four greys `normal` and four greys `fast`), both decoded. What was not filmed, and so
+is not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB
+and 10 MB samples, a 50 MB sample, a second phone and a deliberate mid-loop start. The simulator stands in for them.
 
-- One transfer between 200 MB and 1 GB at the recommended setting, on a tripod. If the phone stops
-  recording or overheats, restart and keep every part.
-- If an HDR monitor is available, one `--hdr` clip.
-- Put the files in `recordings/g2/`.
+There is no G2: the owner removed it, with M6, on 2026-11-30.
 
 ## 7. When to stop
 
 Stop and report when:
 
-- G1 or G2 is reached, or M3 is complete and S2 recordings are still missing;
+- G1 is reached (done on 2026-11-30), or M3 is complete and S2 recordings are still missing;
 - a spike threshold fails and its "otherwise" says to stop, or has no "otherwise" left;
 - an exit test cannot be met after a genuine attempt at a different approach;
 - you would need to do something the Authorisations table does not allow, and nothing else can proceed;
@@ -390,7 +412,8 @@ changed and why; and anything not verified, said plainly.
 ## 8. Done
 
 The work is finished when M7 and M8 have exited cleanly, all checks pass on the six runners, the three
-documents describe what was actually built, and the release candidate tag is prepared for the owner.
+documents describe what was actually built, and the owner has been asked whether to prepare the
+release candidate tag.
 
 ## Change log
 
