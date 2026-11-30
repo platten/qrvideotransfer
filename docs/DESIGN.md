@@ -1848,7 +1848,10 @@ passes results through channels to a single goroutine that owns the accumulators
   count.
 - **Golden vectors** freeze the format; see FORMAT.md section 13.
 - **Fuzzing and hostile inputs**: SECURITY.md.
-- **Real recordings**: `QRVT_RECORDINGS=<dir> go test -tags realdevice ./...`, on the owner's machine only.
+- **Real recordings**, on the owner's machine only: the real-device harness, `go run ./tools/dev
+  realdevice`, decodes each transfer and reads each calibration a local manifest lists and checks
+  them against their expected outcomes (section 17); the S2 pattern checks, `QRVT_RECORDINGS=<dir>
+  go test -tags realdevice ./internal/pipeline ./internal/video`.
 - **Calibration (M4).** `TestCalibrationRecommends` (root, long only) makes the 1920 x 1080
   calibration video with the embedded engine and films it with each preset's own camera, segment
   by segment through one loop, through a test video backend that simulates each capture as the
@@ -2245,7 +2248,8 @@ section 13).
     `matrixSessions` sessions (PR #47); `TestRoundTripMatrixX264`, its long rows with
     `x264Sessions` sessions; `TestSigningEndToEnd`, the unsigned recording (PR #49);
     `TestCalibrationVideoEmbedded`, the whole 848 x 480 calibration video made with the embedded
-    engine and read back (M4's sixth pull request).
+    engine and read back (M4's sixth pull request); `TestRealDevice`, the real-device harness,
+    which also needs `QRVT_RECORDINGS` and so runs only on the owner's machine (below).
   - root package, M4's exit: `TestCalibrationRecommends` is not in the per-pull-request long
     suite. The whole matrix needs `QRVT_CAL_MATRIX=1` besides `QRVT_LONG_TESTS=1` (or one preset
     with `QRVT_CAL_PRESET`) and runs at milestone exits and in M8's nightly job: at M4's exit
@@ -2290,6 +2294,57 @@ section 13).
   - `spikes/pattern`: `TestAnalyseSimulated` at 96 captures.
   Race-step timings are quoted only from runs that retested the packages, never from output that
   shows them as `(cached)`.
+- **The real-device harness (M5's second pull request; the owner's machine only, never in CI).**
+  `go run ./tools/dev realdevice [-dir recordings] [-run entry]` runs the root package's
+  `TestRealDevice` alone, uncached, with no time limit, with the release build's tags,
+  `QRVT_LONG_TESTS=1` and `QRVT_RECORDINGS` naming the folder. The test skips unless both are set;
+  the task refuses to run when `GITHUB_ACTIONS` is `true`; and `check-workflows` refuses a workflow
+  or action that names `QRVT_RECORDINGS` outside a comment. The folder, by default the git-ignored
+  `recordings/`, holds the manifest, `realdevice.json`, and the recordings it lists. Neither is
+  committed, and nothing from them (frames, crops, file names, devices, local paths, or a hash tied
+  to a recording) appears in commits, pull requests or docs, which name a recording "Phone A,
+  recording N" at most. Each entry is a subtest named after it, and runs through `Decode` or
+  `AnalyzeCalibration`, as `qrvt decode` and `qrvt calibrate read` do, with the embedded engine and
+  its worker processes. The manifest is JSON, version 1, and unknown fields are refused, so a
+  misspelt expectation cannot pass unchecked:
+
+  ```json
+  {"version": 1,
+   "entries": [
+    {"name": "Phone A, recording 2", "kind": "transfer", "recordings": ["t.mov"],
+     "sha256": "<64 lower-case hex digits>"},
+    {"name": "Phone A, recording 1", "kind": "calibration", "recordings": ["c.mov"],
+     "recommendation": {"fps": 30, "cell": 8, "mode": "gray4", "protection": "fast",
+                        "kib_per_sec": 262.4, "measured": true},
+     "established": {"fps": 30, "cell": 8, "mode": "gray4", "protection": "normal",
+                     "kib_per_sec": 215.6}}]}
+  ```
+
+  - `backend` (optional, top level): the video backend of every entry, as `--ffmpeg`; empty or
+    absent, the embedded engine.
+  - `name`: a generic label, unique, shown in the results. `kind`: `transfer` or `calibration`.
+    `recordings`: one or more, given to one call in order (so a split recording is one entry),
+    relative to the manifest's folder or absolute.
+  - A transfer's `sha256` is that of its output: of the one file decoded, as `sha256sum` prints
+    it; when the transfer holds several files, of their `sha256sum` listing (`<hex>  <path>` and a
+    line feed per file, by slash-separated path relative to the output folder, in byte order). It
+    passes when the decode succeeds and the hash matches.
+  - A calibration's `recommendation` (`mode` `bw`, `gray4` or `color`; `protection` `fast`,
+    `normal` or `robust`; `kib_per_sec` the planning rate, compared to 0.1 KiB/s; `measured`) and,
+    optionally, `established`, the best established setting (never `measured`). It passes when
+    `calibrate read` recommends exactly that setting and, when `established` is given, its best
+    established setting is exactly that; "none" when it has none.
+
+  Each entry reports one row: pass or fail, and why; the wall time; the code frames seen of F (for
+  a calibration, summed over the video's steps); the clean fraction (a transfer's); the captures
+  applied of those the recordings' probes announced; for a transfer, the time from the last
+  capture applied to the repair's start and the captures read ahead and dropped in that time
+  ("tail", the vision a decode runs after it has enough); and the warnings. The unit tests
+  (`realdevice_unit_test.go`, always on) run the same code on simulator-made recordings with a
+  temporary manifest: a 500-byte transfer filmed by `tripod` at 1600 x 900 passes and stops early,
+  a wrong hash and a noise recording fail, and a canned calibration analysis passes or names each
+  setting that differs. The results of the runs on G1's recordings are in section 19 ("The
+  real-device harness").
 - **Nightly** (`nightly.yml`, also startable by hand): long fuzzing (5 minutes per target by default),
   keeping the grown corpus in the Actions cache between nights and uploading any failing input; the full
   simulator matrix (deferred to M8), a 1 GB loopback with memory assertions and benchmarks with
@@ -2706,6 +2761,36 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
     changed here. **Done in M5's first pull request:** decode and inspect apply `calibrate read`'s
     criterion, judged per recording, and stay silent when the camera's rate or the display rate is
     not known (section 13); only when the warning is raised changed (designer's ruling, M5).
+- **The real-device harness (M5).** "Add each G1 recording as a local regression clip".
+  **Done in M5's second pull request:** `go run ./tools/dev realdevice` and its local manifest
+  (section 17). Its first run, on G1's three recordings at the second pull request's head, one at a
+  time on the 16-thread machine of section 17, with the embedded engine:
+
+  | Recording | Result | Wall | Frames seen | Clean | Captures applied | Tail | Warnings |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Phone A, sample 1 (four greys `normal`) | pass, output SHA-256 as expected | 10 min 41 s | 895 of 1,000 | 90.5% | 1,859 of 2,131 | 0.48 s, 1 capture ahead | none |
+  | Phone A, sample 2 (four greys `fast`) | pass, output SHA-256 as expected | 8 min 3 s | 703 of 816 | 81.8% | 1,503 of 1,798 | 0.02 s, none ahead | none |
+  | Phone A, calibration | pass, the expected recommendation and best established setting | 39 min 48 s | 2,434 of 2,544 (over the steps) | | 5,282 of 5,282 | | none |
+
+  The expected hash of both samples is that of the payload, the project's linux/amd64 binary built
+  at 5cf67c0 by `tools/dev build`, which rebuilds byte for byte (in a tree with an untracked file,
+  as the payload's build records a modified tree). The calibration's expected setting is G1's:
+  30 fps, 8-pixel cells, four greys `fast`, 262.4 KiB/s, measured; best established, four greys
+  `normal`, 215.6 KiB/s. `ExposureTooLong` no longer fires on either sample (M5's first pull
+  request). The calibration read took 39 min 48 s, against G1's 46 min 24 s ("Analysis time",
+  above), reading every capture; a calibration has no early stop.
+- **Does decode run the vision chain after it has enough? (M5, designer's ruling (f)).** No.
+  Decode stops reading at the capture that completes the last block (`decoder.complete`, checked
+  after every capture applied) and drops the results still on their way; the harness's "tail",
+  from the last capture applied to the repair's start, measured 0.48 s on sample 1 (1 capture read
+  ahead and dropped) and 0.02 s on sample 2 (none), under 0.1% of either decode. Nothing to fix.
+  The captures the samples did not need (272 and 295) are never decoded: the recordings ran on
+  past the point where the decoder had enough. Why so few captures are read ahead: the video
+  decoder, not the vision chain, bounds a 4K decode. Through both samples the engine's worker
+  process ran at one core, and the test process, the vision workers included, at about one and a
+  half (sampled with `ps` and `top`) of the 16 threads, so the vision workers wait for captures
+  and the read-ahead stays near empty; the decode speed is the embedded engine's HEVC decoding
+  (after v1, "4K decode time on real recordings").
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.
@@ -3288,7 +3373,12 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
 - **4K decode time on real recordings (G1, performance).** Decoding the two real sample transfers
   (one phone, handheld, 4K) took 11 min 22 s (four greys `normal`) and 9 min 42 s (four greys
   `fast`, a 30.0 s recording at 59.96 fps): about 20 times real time. Not tuned in version 1; M8
-  states the measured time.
+  states the measured time. The real-device harness's first run (M5's second pull request, under
+  M5) took 10 min 41 s and 8 min 3 s, and found the bound: the embedded engine decodes the HEVC
+  recording in one worker process at one core, while the vision workers use about one and a half
+  of 16 threads, and decode stops reading once it has enough, 0.48 s and 0.02 s before its repair.
+  Decoding one recording on several engine instances (the sliced decode, outside version 1) is
+  the lever this points to; not measured.
 - **Tripod and budget-class measurements (G1).** G1 filmed one phone, handheld only. Section 11's
   tripod table stays simulated, indicative and not measured, and its budget-class row and the rows
   of phones not filmed stay simulated. Measuring them is after v1.
