@@ -80,8 +80,9 @@ func near(a, b, rel float64) bool { return math.Abs(a-b) <= rel*math.Abs(b) }
 // document's, read back from it, so the two cannot diverge.
 func TestConditionsMatchDesign(t *testing.T) {
 	s11, _ := design(t, "## 11. Expected performance")
-	if !strings.Contains(s11, "1. Camera frame rate at least twice the display rate.") || MinCameraRatio != 2 {
-		t.Error("condition 1 is not twice the display rate")
+	if !strings.Contains(s11, "1. Camera frame rate at least twice the display rate, within 1%") || MinCameraRatio != 2 ||
+		CameraRateTolerance != 0.99 {
+		t.Error("condition 1 is not twice the display rate within 1%")
 	}
 	v := find(t, s11, `with fill (0\.\d+) handheld and (0\.\d+) on a tripod`)
 	if v[0] != FillHandheld || v[1] != FillTripod {
@@ -373,6 +374,28 @@ func TestCheck(t *testing.T) {
 	}
 	if !(Camera{FPS: 60, Bitrate: 40e6, H264: true, Floor: 4}).Check(s, 480, 270, 6.4)[2] {
 		t.Error("H.264 at q 9.3 against 7.7 refused")
+	}
+}
+
+// Condition 1 allows 1%: a phone's "60 fps" records at 59.94 or 59.96 fps and its "30 fps" at
+// 29.97, which films a display rate of half as much; 50 fps against 30, or 59.3, is a real
+// shortfall.
+func TestConditionOneTolerance(t *testing.T) {
+	for _, k := range []struct {
+		fps  float64
+		rate int
+		want bool
+	}{
+		{60, 30, true}, {59.94, 30, true}, {59.96, 30, true}, {60000.0 / 1001, 30, true}, {29.97, 15, true}, {29.97, 12, true},
+		{59.3, 30, false}, {50, 30, false}, {29.97, 30, false}, {119.88, 60, true}, {59.96, 60, false},
+	} {
+		if got := FastEnough(k.fps, k.rate); got != k.want {
+			t.Errorf("%v fps at a display rate of %d: %v, want %v", k.fps, k.rate, got, k.want)
+		}
+		c := Camera{FPS: k.fps, Bitrate: 1e12, Floor: FloorHandheld}
+		if got := c.Check(Setting{k.rate, 8, ModeGray4, Normal}, 240, 135, 20)[0]; got != k.want {
+			t.Errorf("Check: %v fps at %d: condition 1 %v, want %v", k.fps, k.rate, got, k.want)
+		}
 	}
 }
 

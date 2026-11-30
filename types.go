@@ -217,6 +217,9 @@ const (
 	WarnFramesDropped   WarningCode = "FramesDropped"
 	WarnSkippedFile     WarningCode = "SkippedFile"
 	WarnDownscaled      WarningCode = "Downscaled"
+	// WarnRecompressed: a calibration recording is smaller than 1920x1080, or its bitrate is below
+	// 4 Mbit/s, so it may be a re-compressed copy rather than the camera's own file.
+	WarnRecompressed WarningCode = "Recompressed"
 	// WarnMoire: not raised yet; the vision chain cancels stripes without measuring them
 	// (DESIGN.md section 19, for M5).
 	WarnMoire WarningCode = "Moire"
@@ -308,6 +311,16 @@ type Recommendation struct {
 	// passed and is feasible for the camera; nil when none did. It is the recommended setting
 	// unless that is Measured, when both are shown.
 	BestEstablished *CalibrationStep
+	// Recordings are the recordings measured, in the order given: size, frame rate and bitrate.
+	Recordings []CalibrationRecording
+}
+
+// CalibrationRecording is one recording [AnalyzeCalibration] measured, as its probe and file size
+// give it.
+type CalibrationRecording struct {
+	Width, Height int
+	FPS           float64 // frame rate, such as 59.96 for a phone's "60 fps"
+	Bitrate       float64 // bits per second, the file's size over its duration; 0 when that is unknown
 }
 
 // CalibrationStep is one step of the calibration video, decoded with one protection level, as

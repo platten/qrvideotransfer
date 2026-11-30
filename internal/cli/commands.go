@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,7 +87,7 @@ func (a *app) calibrateCmd() *cobra.Command {
 	read := &cobra.Command{
 		Use:     "read <recording>...",
 		Short:   "Measure a recording of the calibration video and recommend settings",
-		Long:    "Measure each step of the calibration video in one or more recordings and print the recommended encode command, with warnings for clipping, dropped frames, exposure and a scaled video (moire is not detected yet).",
+		Long:    "Measure each step of the calibration video in one or more recordings and print the recommended encode command, with the recordings' size, frame rate and bitrate and warnings for clipping, dropped frames, exposure, a scaled video and a re-compressed copy (moire is not detected yet).",
 		Example: "qrvt calibrate read IMG_0420.MOV",
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,12 +109,20 @@ func (a *app) calibrateCmd() *cobra.Command {
 					return nil, err
 				}
 				p := rec.Profile
-				fields := []ui.Field{
+				var fields []ui.Field
+				for i, r := range rec.Recordings {
+					key := "Recording"
+					if len(rec.Recordings) > 1 {
+						key = fmt.Sprintf("Recording %d", i+1)
+					}
+					fields = append(fields, ui.Field{Key: key, Value: recordingText(r)})
+				}
+				fields = append(fields, []ui.Field{
 					{Key: "Command", Value: rec.Command},
 					{Key: "Video", Value: fmt.Sprintf("%dx%d at %d fps, %s, cell %d", p.Width, p.Height, p.FPS, modeName(p.Modulation), p.Cell)},
 					{Key: "Protection", Value: fmt.Sprintf("%s, parity %d%%", protectionName(p.Protection), p.ParityPercent)},
 					{Key: "Planning rate", Value: ui.FormatBytes(int64(rec.BytesPerSec)) + "/s"},
-				}
+				}...)
 				if rec.Measured {
 					fields = append(fields, ui.Field{Key: "Note", Value: "measured on your device: this setting is not established " +
 						"at your camera's pixels per cell, and your recording passed it with margin"})
@@ -411,4 +421,13 @@ func stepFields(steps []qrvt.CalibrationStep) []ui.Field {
 		out = append(out, ui.Field{Key: key, Value: val})
 	}
 	return out
+}
+
+// recordingText is a recording's size, frame rate and bitrate, as calibrate read prints them.
+func recordingText(r qrvt.CalibrationRecording) string {
+	br := "bitrate unknown"
+	if r.Bitrate > 0 {
+		br = fmt.Sprintf("%.1f Mbit/s", r.Bitrate/1e6)
+	}
+	return fmt.Sprintf("%dx%d at %s fps, %s", r.Width, r.Height, strconv.FormatFloat(math.Round(r.FPS*100)/100, 'f', -1, 64), br)
 }

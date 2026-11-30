@@ -8,8 +8,19 @@ import (
 // each one back from the document.
 
 // MinCameraRatio is condition 1: the camera's frame rate is at least this many times the display
-// rate.
+// rate, within CameraRateTolerance.
 const MinCameraRatio = 2
+
+// CameraRateTolerance is condition 1's allowance: a camera at CameraRateTolerance x MinCameraRatio
+// x the display rate passes. A phone's "60 fps" records at 59.94 or 59.96 fps, and its "30 fps" at
+// 29.97, about 0.1% short of twice 30 and 15; a real shortfall, such as 50 fps against 30, is far
+// larger.
+const CameraRateTolerance = 0.99
+
+// FastEnough is condition 1: a camera recording at fps films display rate rate.
+func FastEnough(fps float64, rate int) bool {
+	return fps >= CameraRateTolerance*MinCameraRatio*float64(rate)
+}
 
 // Fill is the share of the camera's frame width the screen fills, handheld and on a tripod
 // (condition 2).
@@ -131,7 +142,7 @@ func (c Camera) Check(s Setting, gridX, gridY int, px float64) Conditions {
 	}
 	q := RecorderShare * c.Bitrate / (float64(s.Rate) * cells)
 	return Conditions{
-		c.FPS >= MinCameraRatio*float64(s.Rate),
+		FastEnough(c.FPS, s.Rate),
 		px >= Condition2(s.Mode, s.Inner, c.Floor) && MinPixels(s.Mode, s.Inner) > 0,
 		need > 0 && q >= need,
 		DisplayBitrate(gridX, gridY, s.Rate, s.Mode) <= MaxDisplayBitrate,

@@ -310,7 +310,7 @@ func TestCalibrationRecommends(t *testing.T) {
 				t.Errorf("%s: the best established step %+v is %d steps from %+v", name, best, d, w)
 			}
 			ok := step != nil && step.Passed && (step.Established || step.Margin && rec.Measured) && rec.Measured != step.Established &&
-				c.Timing.FPS >= 2*rec.Profile.FPS && rec.Profile.Width == 1920 && rec.Profile.Height == 1080
+				calib.FastEnough(float64(c.Timing.FPS), rec.Profile.FPS) && rec.Profile.Width == 1920 && rec.Profile.Height == 1080
 			if !ok {
 				t.Errorf("%s: step %+v is not established and feasible, nor measured with margin (Measured %v)", name, step, rec.Measured)
 			}
