@@ -17,11 +17,11 @@ figures with measurements before anything is frozen.
 
 | Topic | Decision |
 | --- | --- |
-| File sizes | 1-50 MB typical; 1 GB is a first-class goal |
+| File sizes | 1-50 MB typical; 1 GB was a first-class goal and is not verified, outside v1 (owner's decision, 2026-11-30, section 18) |
 | Inputs | Any number of files and directories |
 | Output | One H.264 (8-bit 4:2:0) MP4 that plays in any stock player and loops |
 | Resolution and rate | Presets 480p, 720p, 1080p, 1440p, 4K at 12, 30 or 60 fps; arbitrary values allowed |
-| Modes | Greyscale (default), black-and-white, colour, experimental HDR output; HDR recordings read at full precision |
+| Modes | Greyscale (default), black-and-white, colour; experimental HDR output (outside v1); HDR recordings read at full precision |
 | Progress | Payload length and frame count travel in the video, so every progress bar is exact |
 | Capture | Handheld by design; a tripod unlocks denser settings |
 | Recording devices | iPhone, Android flagship, older Android (1080p30), other cameras |
@@ -125,7 +125,7 @@ so an "RGB or CMYK" code is an 8-colour cell carrying 3 bits. That is the `color
 | Four greys | `--mode gray4` | 2 | 3.5 (section 4; `normal` re-checked at 3.6, 99.7%; `fast` and `robust` not re-derived) / 6 (`normal`; 4.8 `robust`; `fast` not established, 10 provisionally) | 8.4 | Provisional default |
 | Black and white | `--mode bw` | 1 | 2.6 / 4.8 (`normal`; 4.0 `robust`; `fast` not established; provisional until G1) | 7.3 | Most robust |
 | Eight colours | `--mode color` | 3 | 4.3 / 5.5-6 | 28 | Best when the recording bitrate is generous |
-| Eight greys, 10-bit | `--hdr` | 3 | not simulated | not simulated | Experimental |
+| Eight greys, 10-bit | `--hdr` | 3 | not simulated | not simulated | Experimental; outside v1, not built |
 
 The handheld figures for four greys were re-derived on 2026-11-18 and those for black and white
 on 2026-11-28 (section 11, condition 2). The other figures are those of the simulation of
@@ -156,8 +156,9 @@ Colour stays because it wins when the recorder is not bitrate-starved (q above a
   encoder. Spike S1 found its libaom unusable for 10-bit AV1: 0.33 fps at 1080p (realtime, cpu-used 8)
   and 0.07 fps (good quality, cpu-used 6, 724 MB). The measured alternative is 10-bit H.264 (High 10)
   from the engine's x264: 2.3 fps at 1080p, 1.4 fps at 4K, about 10.5 bits per cell, no cell errors;
-  but many stock players and hardware decoders lack High 10. The choice is made in M6. This mode
-  cannot play in every stock player and is labelled experimental.
+  but many stock players and hardware decoders lack High 10. `--hdr` output is outside version 1
+  (owner's decision, 2026-11-30, which removed M6, where the choice was to be made), so the choice
+  is not made. This mode cannot play in every stock player and is labelled experimental.
 
 Considered and rejected:
 
@@ -847,7 +848,9 @@ For each capture:
 
 **Merging and resuming.** Accumulators and recovered shards are keyed by session and frame index, so
 several recordings passed to one `decode` simply add up. With `--state-dir`, recovered shards and
-unresolved soft bits persist, and a later run reads only the new recording.
+unresolved soft bits persist, and a later run reads only the new recording. Resuming with
+`--state-dir` is outside version 1 and not built (owner's decision, 2026-11-30). Merging is not
+verified on real footage: G1 filmed no stopped and restarted pair (section 19).
 
 **As built (M3, `internal/pipeline`).** Recordings are read one after another, each by one video
 decoder whose captures go to a pool of vision workers (one per core, as many as half the decode's
@@ -869,10 +872,10 @@ must hold the store and the stream, and the stream again before it is written (S
 section 5 and T3; otherwise a `LimitError`). Reading stops as soon as
 every block holds K shards. Beyond `MaxSoftBytes` (256 MB) the frame with the least mean confidence
 loses its soft bits first. The stream is then reconstructed block by block, its hash checked, and
-`internal/payload` verifies and unpacks it. `--state-dir` is not built yet (`ErrNotImplemented`;
-M6). The encoder renders runs of an even number of frames on one worker each, every run to its own
-H.264 elementary stream, joined by `Concat`; parity shards are kept in a file of their own beside
-the spooled stream.
+`internal/payload` verifies and unpacks it. `--state-dir` is not built (`ErrNotImplemented`;
+outside version 1, and M8 settles how the release reports it, section 19). The encoder renders
+runs of an even number of frames on one worker each, every run to its own H.264 elementary stream,
+joined by `Concat`; parity shards are kept in a file of their own beside the spooled stream.
 
 **Scan and inspect (M4's fourth pull request).** The reading of a recording, the probe, the
 workers fitted to the memory budget, the grid-stage gate and the in-order application under
@@ -985,7 +988,7 @@ setting is not established.
 So the 1080p30 row uses black and white `normal`, which is also the always-on CI row for this camera
 class.
 
-| Camera (handheld) | Recommended | s | Planning rate | 10 MB | 1 GB |
+| Camera (handheld) | Recommended | s | Planning rate | 10 MB | 1 GB (not verified, outside v1) |
 | --- | --- | --- | --- | --- | --- |
 | 1080p30 (older Android, webcam) | 720p at 12 fps, black and white, `normal` (provisional, pending G1; notes a and b) | 4.8 | about 25 KB/s | about 7 min | about 11 h, impractical |
 | 4K30 | 1080p at 12 fps, four greys, `normal` | 6.4 | about 112 KB/s | about 1.5 min | about 2.5 h |
@@ -1014,10 +1017,11 @@ indicative**:
 - S2 has no tripod take.
 - The handheld real recordings are a lower bound for tripod use and do not establish any tripod-only
   setting.
-- It is not used for recommendations until a tripod take is filmed at G1.
+- It is not used for recommendations. G1 filmed no tripod take, so the table stays simulated,
+  indicative and not measured (section 19, after v1).
 - Four greys `fast` is not established on a tripod either, so no row uses it.
 
-| Camera (tripod) | Recommended | s | Planning rate | 10 MB | 1 GB |
+| Camera (tripod) | Recommended | s | Planning rate | 10 MB | 1 GB (not verified, outside v1) |
 | --- | --- | --- | --- | --- | --- |
 | 1080p30 | 720p at 12 fps, four greys, `normal` | 5.4 | about 50 KB/s | about 3.5 min | about 5.5 h, impractical |
 | 4K30 | 1440p at 12 fps, four greys, `normal` | 5.4 | about 200 KB/s | about 50 s | about 80 min |
@@ -1037,7 +1041,8 @@ Assumed recording bitrates: 1080p30 at 8 Mbit/s HEVC or 17 H.264; 4K30 at 23; 4K
 Costs a user should expect:
 
 - The video is about 8 times the size of the compressed payload at `normal`: 10 MB becomes about 85 MB,
-  1 GB about 8.5 GB. The phone's recording of a 1 GB transfer is about 13 GB.
+  1 GB about 8.5 GB. The phone's recording of a 1 GB transfer is about 13 GB. The 1 GB figures
+  are not verified, outside v1.
 - A full 4K grid at 60 fps is impractical: its video would need about 260 Mbit/s, beyond what stock
   players sustain, and no phone records enough bits to resolve it. 4K output remains available with
   larger cells, where it carries what 1080p does.
@@ -1063,8 +1068,8 @@ Costs a user should expect:
   `internal/video` an encoder writes an MP4 (`-use_editlist 0`) or, for a run, an H.264 elementary
   stream (`.h264`) whose `Close` refuses an odd frame count (`ErrOddRun`); `Concat` wraps the runs
   into the MP4 with `-c copy`. The caller builds the `yuv420p` planes; input and output are tagged
-  BT.709 limited range, so ffmpeg converts nothing. `--hdr` (M6) can use 10-bit input, encoded as
-  High 10.
+  BT.709 limited range, so ffmpeg converts nothing. `--hdr` (outside version 1, not built) would
+  use 10-bit input, encoded as High 10.
 - **Reading.** Each worker decodes its own time slice to raw frames, without auto-rotation, brightness
   only for grey modes. Captures identify themselves, so slices overlap freely and order does not matter.
   Every codec, HEVC included, is decoded by the embedded engine inside the sandbox. That is the
@@ -1365,7 +1370,7 @@ qrvt profiles | version | completion | man
 | `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
-| `--hdr` | encode | off | Experimental 10-bit output; replaces `--mode`, and giving both is an error |
+| `--hdr` | encode | off | Experimental 10-bit output; replaces `--mode`, and giving both is an error. Not built (`ErrNotImplemented`), outside v1 |
 | `--protection` | encode | `normal` | `fast`, `normal` or `robust` |
 | `--parity` | encode | `20` | Parity shards as a percentage of data shards, 5-100 |
 | `--cell` | encode | `4` | Cell size in pixels: 4, 8, 12 or 16. The video size is reduced to a multiple of it, and the size used is reported |
@@ -1378,7 +1383,7 @@ qrvt profiles | version | completion | man
 | `--max-size` | decode | 16 GiB | Largest total size that may be unpacked, with a unit: `B`, `K`/`KiB`, `M`/`MiB`, `G`/`GiB`, `T`/`TiB` (binary) or `kB`, `MB`, `GB`, `TB` (decimal) |
 | `--max-entries` | decode | 100,000 (`DefaultMaxEntries`), with a manifest of at most 6,710,886 bytes (`DefaultMaxManifestBytes`, 64 MiB / 10) | Largest number of manifest entries that may be unpacked, 1-1,000,000; the manifest may then hold N x 64 MiB / 1,000,000 bytes, rounded down, at most 64 MiB. A manifest over either limit fails with guidance naming this flag, unless the limits are already the format limits, which nothing raises. The size limit usually binds before the entry limit: a manifest entry takes about 150 bytes plus its path, so about 40,000 typical entries fit at the defaults (the widest manifest measured at them, empty files with names of one to four characters, held 43,026). The flag reaches extraction in M3, through the pipeline, which passes it to `internal/payload` as `UnpackOptions.MaxEntries` |
 | `--overwrite` | decode | off | Allow existing files in the output folder to be replaced |
-| `--state-dir` | decode | none | Keep progress for resuming and merging |
+| `--state-dir` | decode | none | Keep progress for resuming and merging. Not built (`ErrNotImplemented`), outside v1 |
 | `--report` | decode | none | Write a JSON report of the decode |
 | `--ffmpeg` | all | `embedded` | `embedded`, `system` (`ffmpeg` and `ffprobe` from `PATH`) or the path of an `ffmpeg` (its `ffprobe` beside it, else from `PATH`). `system` and a path run outside the sandbox: for recordings the user made themselves. The help text says both |
 | HEVC fast-path flag `--unsandboxed-hevc` | decode, inspect, calibrate read | off | Decode HEVC with the pure-Go `gen2brain/h265` (section 12). For recordings the user made themselves; it runs outside the sandbox, and its memory is not bounded against a crafted stream. The help text says all three. Present only in builds with the `unsandboxedhevc` tag until the decoder's assembly can be excluded; other builds refuse it |
@@ -1981,7 +1986,7 @@ How the parameters are read, and the values every preset shares:
 | Two partial recordings | Each alone fails; together they succeed |
 | Whole system | SHA-256 round trip for every row of the matrix below; identical raw frame hashes on every platform |
 
-Round-trip matrix. `--hdr` joins it in M6.
+Round-trip matrix. `--hdr` output is outside version 1 and does not join it.
 
 | Preset | Video | Modes | Protection |
 | --- | --- | --- | --- |
@@ -2226,11 +2231,12 @@ section 13).
   is unchanged. The concurrency tests keep their goroutines, as the race step needs them. The
   always-on sizes are in section 19.
   **The long run (`QRVT_LONG_TESTS=1`, `go run ./tools/dev test -long`) runs in no CI job**; the
-  nightly simulator-matrix job is still a placeholder, and a nightly long-test job is deferred to M6
-  (section 19). That deferral covers the placeholder too: the nightly "full simulator matrix (M3)"
-  below is not built in M3 but decided at M6 with the long-test job (designer's ruling,
-  2026-11-19). Until then the long-only assertions are checked locally, by the per-pull-request
-  rule and at each milestone exit (below), and by no CI job. Every test that reads
+  nightly simulator-matrix job is still a placeholder, and a nightly long-test job is deferred to M8
+  (section 19; it was M6's until the owner removed M6 on 2026-11-30). That deferral covers the
+  placeholder too: the nightly "full simulator matrix (M3)" below is not built in M3 but decided at
+  M8 with the long-test job (designer's ruling, 2026-11-19). Until then the long-only assertions
+  are checked locally, by the per-pull-request rule and at each milestone exit (below), and by no
+  CI job. Every test that reads
   `QRVT_LONG_TESTS` (directly, or through `geomLong`, `geomLongSize`, `longTests`, `rateLong` or LDPC's `long`),
   with what only its long version asserts:
   - root package: `TestRoundTripMatrix`, every row with each preset's own camera and
@@ -2240,7 +2246,7 @@ section 13).
     engine and read back (M4's sixth pull request).
   - root package, M4's exit: `TestCalibrationRecommends` is not in the per-pull-request long
     suite. The whole matrix needs `QRVT_CAL_MATRIX=1` besides `QRVT_LONG_TESTS=1` (or one preset
-    with `QRVT_CAL_PRESET`) and runs at milestone exits and in M6's nightly job: at M4's exit
+    with `QRVT_CAL_PRESET`) and runs at milestone exits and in M8's nightly job: at M4's exit
     `ideal` 28.5 minutes, `tripod` 34, `handheld` 37, `iphone-hdr` 36, `budget-android` 51 (x264
     recorder) and `harsh` 11, about 3.5 hours on 16 threads with the video made once (1 minute).
   - `internal/cli`: `TestFailureGuidanceEndToEnd`, each failure class end to end through the
@@ -2284,10 +2290,12 @@ section 13).
   shows them as `(cached)`.
 - **Nightly** (`nightly.yml`, also startable by hand): long fuzzing (5 minutes per target by default),
   keeping the grown corpus in the Actions cache between nights and uploading any failing input; the full
-  simulator matrix (deferred to M6), a 1 GB loopback with memory assertions (M6) and benchmarks
-  with regression alerts (M6) run as soon as their `tools/dev` tasks exist and skip with a notice
-  until then. The full simulator matrix's step stays a placeholder until M6, under the deferral of
-  the nightly long-test job (section 19).
+  simulator matrix (deferred to M8), a 1 GB loopback with memory assertions and benchmarks with
+  regression alerts run as soon as their `tools/dev` tasks exist and skip with a notice until then.
+  The full simulator matrix's step stays a placeholder until M8, under the deferral of the nightly
+  long-test job (section 19). The 1 GB loopback and the benchmarks were M6's; they are outside
+  version 1, with the scale and speed work (owner's decision, 2026-11-30), and their steps stay
+  placeholders. The workflow's skip notices still name M6 until a pull request changes it.
 - **Security**: CodeQL (`codeql.yml`, security-extended queries, on pull requests, on main and weekly);
   Dependabot for Go modules and actions, except wazero and go-ffmpreg: every engine speed, memory and
   sandbox figure of spike S1 was measured on their pinned versions, so they are updated by hand, with
@@ -2420,12 +2428,17 @@ writing each package format by hand.
 | M2 | Vision, including header reading and stripe cancellation |
 | M3 | Pipeline, public API, merging of recordings, hostile-input suite; check that the digital loopback still passes with margin when the glare rule discards 1.46-2.80% of black-and-white cells of a perfect frame, mean about 2.1% (section 10, step 4). `tools/dev testvideos` and the committed "as filmed" clips moved to M5, and the fuzz corpora to M7 (designer's ruling, 2026-11-19) |
 | M4 | `calibrate`, `inspect`, profiles, failure guidance; seven sequential pull requests, listed in IMPLEMENTATION_PROMPT.md (M4) |
-| G1 | The owner films the calibration video and sample transfers, including one tripod take |
-| M5 | Real-device tuning of every mode, of merging and of stripe cancellation; 10-bit recordings; inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1); mirrored recordings (FORMAT.md section 4.1); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used, their size budget (the 2 MB class) ruled then |
-| M6 | 1 GB scale, resuming with `--state-dir`; experimental `--hdr` |
-| G2 | The owner films one large transfer |
-| M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19) |
-| M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7, then the first release candidate |
+| G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers, four greys `normal` and four greys `fast`, both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, a 50 MB sample, a second phone, a deliberate mid-loop start |
+| M5 | In progress. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only; inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1); mirrored recordings (FORMAT.md section 4.1); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used, their size budget (the 2 MB class) ruled then |
+| M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
+| M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time |
+
+The owner removed M6 (1 GB scale, resuming with `--state-dir`, experimental `--hdr`) and G2 (one
+large transfer filmed) on 2026-11-30. The other milestones keep their names and are not renumbered.
+Outside version 1, and not built: 1 GB scale work; sliced parallel encode and decode; resuming with
+`--state-dir`; `--hdr` output; 10-bit recordings; decode and analysis speed work. Cheap wins found
+in M5 may still land. Every parked security bound goes to M7, and the nightly long-test job and the
+release surface to M8; section 19 lists each item under M5, M7, M8 or "after v1".
 
 Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 
@@ -2441,10 +2454,26 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 | Glare, exposure and focus hunting | Constant mean brightness; saturated cells erased; capture guidance | Glare and exposure-step simulator cases |
 | Moire when display and camera pixels nearly match | Stripe cancellation; for M5, `calibrate` to detect moire and advise a change of distance (not detected yet, section 19) | Sub-pixel-structure simulator case |
 | Miscalibrated confidence or a wrong LDPC table | Honest-confidence test; published-threshold test | Both tests in M1 and M2 |
-| 1 GB scale: 8.5 GB video, 13 GB recording, hours of processing, clip-length limits on phones | Streaming stages, disk stores, resume, merging split recordings | Nightly 1 GB run |
+| 1 GB scale: 8.5 GB video, 13 GB recording, hours of processing, clip-length limits on phones (not verified, outside v1) | Streaming stages, disk stores, resume, merging split recordings; resume and the scale work are outside v1 | Nightly 1 GB run, not built (outside v1) |
 | One maintainer behind go-ffmpreg; GPL source obligations for the embedded binary | Version and checksum pinned; build script and licence notice in the repository | Release checklist |
 
 ### Open issues
+
+The open issues are grouped by the milestone that holds their remaining work: M5, M7 and M8, and
+"after v1" for work outside version 1, kept as notes. The owner removed M6 and G2 on 2026-11-30
+(section 18), and their items moved by the designer's dispositions. An item whose work is done
+stays, as a record, under the milestone its subject belongs to: real devices, vision and
+calibration under M5; security bounds under M7; CI, tooling and test infrastructure under M8;
+performance and scale under "after v1".
+
+#### M5: real devices
+
+G1 is done (2026-11-30), and its real footage is final: one phone; one handheld calibration
+recording; two handheld sample transfers, four greys `normal` and four greys `fast`, both decoded.
+Not filmed, and so **not verified on real footage**: a tripod take, a shaky take, a stopped and
+restarted pair, a 50 MB sample, a second phone and a deliberate mid-loop start. M5 uses the
+simulator for them; merging, stripe cancellation and moire are accepted on the simulator only.
+"Every G1 recording decodes", at M5's exit, means the three recordings that exist.
 
 - **The laptop recordings' corners (S2).** When the code fills the frame to its corners, as on the
   S2 laptop recordings (a 3200 x 2000 screen filmed by two phones), the corner finders lie beyond
@@ -2508,36 +2537,10 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   | harsh, 4.8 | 1 | 1 |
 
   None of their headers was wrong. The located counts there fell slightly too (budget-android at
-  3.2: 192 to 186; iphone-hdr at 3.2: 81 to 71). A wrong quad below the reliable sizes relies on the header's
+  3.2: 192 to 186; iphone-hdr at 3.2: 81 to 71). A wrong quad below the reliable sizes relies on the
+  header's
   CRC and, downstream, on each codeword's CRC to keep wrong cells out of the payload. Nothing is
   tuned to move these numbers. **Assigned to M5** (designer's ruling, 2026-11-19).
-- **Small grids.** The confirmation needs eight located anchors (section 10, step 1), and the
-  anchor lattice (every 32 columns and 30 rows) gives small grids fewer, so they are never located,
-  even on a perfect capture where the header reads and every anchor is found:
-
-  | Grid | Presets | Anchors | Located |
-  | --- | --- | --- | --- |
-  | 53 x 30 | 480p at 16-pixel cells | 2 | no |
-  | 80 x 45 | 720p at 16 | 2 | no |
-  | 80 x 60 | a 960 x 720 test plan at 12 | 4 | no |
-  | 106 x 60 | 480p at 8, 720p at 12 | 6 | no |
-  | 120 x 90 | | 12 | yes |
-
-  A finder module is H/135 pixels whatever the cell, so the finders and the header are large
-  enough; the fix is a denser anchor lattice for small grids, a FORMAT change with its own pull
-  request. `TestDetectSmallGrids` characterises today's behaviour. Encoding does not refuse these
-  grids.
-- **Detection time, for the performance pass after the end-to-end path works.** The S2 geometry
-  fix widened the header's lens search (up to 25 candidates with k2, against 13) and refits the
-  global model as anchors accumulate. On typical captures it is no slower: Detect's median on 12
-  handheld poses went from 33-39 to 35-37 ms at 1080p and from 75-78 to 70 ms at 4K (with header
-  and mesh, 42-51 to 43-45 and 95-98 to 85 ms). The cost falls on frames whose header reads only
-  through a strong lens or never: the cost reference (the real code through a lens at the edge of
-  the range, SECURITY.md section 9.1) takes 33 ms at 1080p and 56 ms at 4K, against 18 and 44 for
-  the rendered frame, and the 4K gate header 196 ms, 3.5 times the reference against its bound of
-  6 (5.3 times against the rendered frame, before the reference was redefined). The hostile noise
-  frame's 301 ms is the figure to beat. **Assigned to M6** (designer's ruling, 2026-11-19), the
-  performance and scale work.
 - **Infeasible, not a defect (designer's ruling, 2026-11-18): `budget-android` 720p12 Gray4
   `normal`.** The row decoded in 1 of 5 sessions with the stand-in and 0 of 3 with x264 (sessions
   with fixed seeds, but whose transfers changed from run to run until the M3 exit fixed the inputs'
@@ -2602,31 +2605,6 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   (windows-2025) and 95.6% (windows-11-arm) in that run: a margin item for the next pull request
   that changes `internal/video`, not fixed in this one. **Assigned to M5** (designer's ruling,
   2026-11-19).
-- **Round-trip matrix with x264 (M3 part 2).** `TestRoundTripMatrixX264` with `QRVT_LONG_TESTS=1`
-  runs the 13 rows that have a recorder bitrate (not `ideal`, whose recorder is lossless) with
-  x264 at the preset's bitrate and camera, three sessions each, 855 s on the development machine:
-  12 rows decode in 3 of 3 sessions; `budget-android` Gray4 `normal` in none (previous entry;
-  before the row's removal on 2026-11-18).
-  Filming dominates the cost: about 18 to 21 s a session at 4K, 53 s for `harsh` (3 passes,
-  4K30), 5 to 11 s at `budget-android`'s 1080p. The short version runs one row, `budget-android`
-  Gray2 `normal` with its own 1080p camera, about 8 s pinned to 4 CPUs (designer's ruling on the
-  CI budget; `tripod` Gray4 `normal` at the smaller camera, 13 s more, runs in the long version
-  with the rest). Also measured, not asserted, and not diagnosed: `iphone-hdr` Gray4 `normal` with
-  x264 at the short matrix's camera, 3008 x 1692, falls short by 55 shards, where the stand-in at
-  that camera and x264 at the preset's 4K camera both decode. The bitrate there was scaled with
-  the pixel count by `channel.Config.Resize`: 74 Mbit/s x (3008 x 1692) / (3840 x 2160), about
-  45.4 Mbit/s, the same bits per camera pixel. That camera gives 5.0 camera pixels per cell
-  (fill 0.80 x 3008 / 480), below the 6 that section 11 now requires for four greys `normal` under
-  the handheld blur: the setting is infeasible by that condition (2026-11-18), and the shortfall
-  with x264 is expected. Through the vision pipeline at that camera, 25% of `normal` codewords
-  decode per capture, against 100% at the preset's 4K camera. The stand-in still decodes there,
-  with two captures per code frame. The CI row, filmed at that camera with the stand-in, is
-  asserted below the condition by design and is `TestMatrixFeasible`'s one exemption (section 15).
-  **If it ever fails in CI, it is replaced by `iphone-hdr` four greys `robust`, and is not rerun.**
-  Also open: no 10-bit x264 recording runs end to end outside the long version (`iphone-hdr` is
-  its only 10-bit row, and the engine's 10-bit round trip of a recording,
-  `TestEncodeBitrateRoundTrip`, decodes a synthetic clip). **Assigned to M6, with `--hdr`**
-  (designer's ruling, 2026-11-19).
 - **Round-trip matrix (M3): one row fails.** `TestRoundTripMatrix` with `QRVT_LONG_TESTS=1` runs
   every row of section 15 through the public API with five sessions each (fixed session ids and
   seeds; repeatable since the M3 exit, which fixed the inputs' modification times, below): the
@@ -2640,7 +2618,8 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   gains little. The row meets section 11's feasibility conditions (camera at 2.5 times the
   display rate, 4.8 pixels per cell against 4.5, q = 22 against 7.7), so it was a defect to
   trace in vision or the simulator. It was traced on 2026-11-18, and the condition was found
-  wrong: the row is infeasible and was removed (the entry above). CI runs one row per preset (Gray2 `normal` for
+  wrong: the row is infeasible and was removed (the entry above). CI runs one row per preset (Gray2
+  `normal` for
   `budget-android`), one session each. The matrix's payload is small (F 4 to 12), so it does
   not exercise many blocks. **The matrix does not yet use x264 at the preset's bitrate** as
   section 15 asks (`video.EncodeConfig` has a quantiser, no bitrate); the next M3 piece adds it
@@ -2684,11 +2663,6 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   **Done in M5's first pull request:** the error and exit 1 stay, and guidance is added for decode
   and inspect (section 13, "A refused stream descriptor"; designer's ruling, M5); the reproduction
   is a case of the long `TestFailureGuidanceEndToEnd`.
-- **`TestCalibrationRecommends`'s cost (M4, performance).** Analysing the 1920 x 1080 video filmed
-  by `handheld` (6,240 captures at 3840 x 2160) took about 18 minutes on 16 threads; with the
-  noise-doubled variant and the round trip a preset takes 28.5 to 37 minutes on the 4K presets,
-  51 minutes on `budget-android` (x264 recording) and 11 on `harsh`; the matrix, about 3.5 hours,
-  runs at milestone exits and nightly only (section 17).
 - **Steps that decode on simulated `budget-android` beyond the expected one (M4's exit; G1
   evidence).** Its best established, feasible step is the expected 12 fps, 8-pixel cells, four
   greys `normal`, but steps of a higher planning rate also decode, in three groups: not
@@ -2706,7 +2680,7 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   (fixed: a 1% allowance, section 11). An earlier file was a re-compressed copy, 1280 x 720 at 30
   fps and 4.5 Mbit/s, which measured 4.6 camera pixels per cell on 16-pixel cells and gave colour
   `fast` with nothing saying it was a copy (fixed: `Recompressed`, section 13). Records:
-  - **Analysis time (M6, performance).** Reading the 88 s 4K60 recording took 46 minutes 24 s.
+  - **Analysis time (performance, after v1).** Reading the 88 s 4K60 recording took 46 minutes 24 s.
   - **Real colour fails where the simulator passes (M5).** On 8-pixel cells at 6.8 camera pixels
     per cell, colour `fast` decoded 0% and `normal` 61% and 17%, where the simulator decodes
     colour fully at about 6.2 (the colour item above). That answers part of the colour question:
@@ -2734,33 +2708,179 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 - **Moire is not detected by `calibrate read` (M4).** The vision chain cancels stripes
   (`TileEqualiser`) without reporting them, so `Moire` is never raised; a stripe measure for the
   warning is left for M5.
-- **The always-on filmed calibration run (M4, performance).** A capture costs about 0.3
-  CPU-seconds of vision, so the 34-capture filmed run at 1920 x 1080 took about 2.9 s pinned to 4
-  CPUs; by the designer's ruling it is long only (`TestAnalyzeFilmedLong`), and the always-on
-  `TestAnalyzeFilmed` films 10 captures at 1280 x 720 with the same assertions. M4's sixth pull
-  request adds about 2.9 to 3.1 s of always-on tests pinned to 4 CPUs (`internal/calib` 2.1 to
-  2.3 s, the root package 0.8 s), accepted by the designer. Much of it is a fixed charge per
-  `Analyze` call, the start of `pipeline.Scan` and of its vision workers, paid by every small test
-  recording whatever its captures.
+- **Glare margin against grid size (M3 exit, 2026-11-19).** Section 15's glare margins were
+  measured on a 212 x 120 grid (`normal` with a 5% patch decodes at 6.4 camera pixels per cell,
+  `robust` with 20% at 1600 x 900) and do not carry over to the smallest grids: on a 120 x 120 grid
+  each decoded at 3 of 4 patch positions. The likely cause, not traced, is that the cells the glare
+  rule gives up around a patch are a fixed number of cells, a larger share of a small code.
+  **Assigned to M5:** characterise the glare margin against grid size. No small-grid assertion is
+  made until then.
+
+#### M7: final security pass
+
+The plan (owner's decision, 2026-11-30): M7 takes every parked security bound, among them the
+hostile-input memory and time bounds, the 4K and 8K cases and the largest grid, calibrate read's
+frame mappings outside the cap, the engine's 512 MiB and the fuzz corpora. A bound that cannot be
+met becomes a stated limit in SECURITY.md, with its refusal behaviour.
+
 - **For M7: calibrate read's frame mappings sit outside its soft-bit count (`held`).** Up to
   about 81 MiB for the largest plan a header can recover to, within the 1 GiB bound with the cap
   and vision (section 13); counting them, or bounding the sizes a header may recover to, is for
   the security pass.
-- **Making the calibration video (M4, performance, measured 2026-11-28).** With the embedded
-  engine and 16 workers on a 16-thread machine: 848 x 480 (36 s of video, 9 segments, so 9
-  workers busy) in 8.7 s; 1920 x 1080 (104 s, 567 MB) in 59 s; 3840 x 2160 (120 s, 1.42 GB) in
-  241 s, about 4 minutes, against the about 15 minutes M4's plan expected. `calibrate make`'s
-  estimate, `calib.EncodeCost` of 0.073 worker-seconds per million pixels spread over at most one
-  worker per segment, is fitted to the 1080p run and gives 272 s for 4K and 7 s for 480p; a
-  machine with fewer cores, or the macos-26-intel runner, takes proportionally longer. Pinned to
-  4 CPUs with 4 workers (review of M4's sixth pull request) it was within 0.7 to 1.4 times: 16 s
-  estimated against 23 s at 848 x 480, 73 s against 64 s at 1280 x 720.
-- **`calib.NetBytes` rebuilds a frame mapping on every call (M4, performance, not optimised
-  now).** Section 11's net bytes per frame come from `frame.NewMapping`, built afresh each time:
-  pinned to 4 CPUs, about 0.52 ms and 0.56 MB for a 320 x 180 grid, 1.4-1.7 ms and 1.7 MB for 480 x
-  270, and 7.7-8.7 ms and 6.7 MB for 960 x 540 (2026-11-28). `Best` and `Recommend` call it once
-  per candidate, so most of `internal/calib`'s always-on 0.3-0.65 s is these rebuilds; caching
-  by grid, mode and inner code would remove them.
+- **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
+  decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
+  the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each
+  time the cap was exceeded, O(frames x C x sent bits) per eviction, until PR B of M3 part 2
+  (below). Per-frame bookkeeping was
+  outside the 256 MB cap: each frame seen (at most F; a capture can credit up to four frames,
+  three from one header's phases and a fourth from a second header) keeps C
+  `done` flags and C slice headers, about 25 C bytes: 3.8 KB at C = 151 (250 MB at F = 67,112),
+  and about 200 KB at the largest grid's C, so a long recording claiming that grid could have held
+  gigabytes. **Under the cap since M3 part 2:** a record counts 96 + 25 C bytes beside the soft
+  bits; over the cap the least confident frame's soft bits go first, then the record of the frame
+  seen least recently; the frames seen are counted in a bitset of F bits (at most 512 KiB, beside
+  the cap). A frame seen again after its record went is decoded again, and its shards, already
+  stored, are not counted twice (`TestBookkeepingUnderCap`, `TestDroppedRecordCountsOnce`).
+  **Re-examine, for M7:** a hostile or looping recording that keeps the decode at the cap made
+  every capture evict, rescan everything held (up to 256 MB) and decode codewords again: 489 ms a
+  capture, beyond 60 s after about 120. Since PR B of M3 part 2 the eviction order lives in two
+  heaps updated as soft bits are added (least confident first, then least recently seen, as
+  before): 0.2 ms a capture at the full cap, and 200 captures there within 60 s and 1 GiB,
+  asserted in the long run (`TestEvictionLoopCost`); the steps per capture do not grow with what is
+  held, nor does a capture's time, which tells a rescan from the heaps (`TestEvictionWorkBounded`:
+  47 times at 1,600 frames against 40 for the rescan, about 1.1 for the heaps; `TestEvictionCycle`,
+  always). Re-decoding a frame whose record
+  went is bounded per capture by the codewords of the frames it credits. **Decode memory (PR B):**
+  the vision workers had been one per CPU, about 50 MiB each at 4K, so a 4K noise recording grew
+  the heap by 836 MiB at 16 CPUs and would pass 1 GiB at about 24; they are now capped by memory
+  from the probed capture size, at half the decode's 640 MiB budget (SECURITY.md section 5: 6 at
+  4K, 1 at 8K; 360 MiB for 4K noise at 16 and 32 CPUs). That model held for noise only (review of
+  PR B): a capture that shows a code runs the grid stage, sampling, the tile equaliser with stripe
+  cancellation (about 200 MiB a 4K capture) and the soft bits (about 64 MiB), whose memory grows
+  with the grid. The reviewer measured the encoder's 4K output in modulation 3 (RGB8) before the 256
+  MB store
+  filled: 510 MiB of heap at 1 worker, 1,224 MiB at 3, about 3.5 GiB at 12 (the cap then; 2 GiB
+  even at GOGC=10, so live), and 1,863 MiB at 8K with 3; a header can claim about 6 times the
+  cells at 4K. **The grid stage's memory model** (designer's ruling (a)): one capture's stage holds
+  600 bytes a data cell and 16 MiB, from the heap's growth over one capture's stage on the
+  encoder's output, modulations 1 to 3 measured (peak live about equal at 4K; modulation 3 allocates
+  most); 4 (Gray8) is not produced by the encoder and is unmeasured: in modulation 1, 84 MiB for
+  117,112 cells (1920 x 1080, 4-pixel
+  cells; 71 MiB in a second run), 283 MiB for 469,088 (3840 x 2160; 267 MiB in a second run), and
+  modulations 2 and 3 at 4K 183 and 188 MiB; the frame's size does not enter (the 480 x 270 grid
+  at 3840 x 2160 held 67 MiB, the 960 x 540 grid at 7680 x 4320 285 MiB). A gate admits the stage
+  at that weight against what the workers' captures leave of the budget, at least half, in order of
+  arrival; a stage whose weight exceeds the budget takes all of it and runs alone; nothing is
+  refused (a refusal rule is a limit change, with its own design). Each capture's weight is its own
+  grid's, so alternating grids cannot raise the concurrency (`TestStageGateGridChange`);
+  `TestStageConcurrencyByGrid` asserts fewer at once as the grid grows, never fewer than one. The
+  stage's buffers are the capture's, not kept by the worker. **Measured (long run,
+  `TestLocatedRecordingResources`):** 24 captures of the 4K output at 3840 x 2160, 834 MiB of heap
+  growth at GOMAXPROCS 16 and 883 at 32, one capture in the stage at a time, the soft-bit store
+  nearly empty; the 1 GiB holds up to there. Beyond it, not met: the same decode with 256 MiB held
+  to stand for a full store, as a hostile or a long poor recording reaches, 1,121 MiB of growth at
+  GOMAXPROCS 16 and 1,106 at 32 besides the store (reviewer's measurement); and, logged: 8 captures
+  at 7680 x 4320 of the 4K grid, one worker, 1,096
+  MiB (1,114 in a first run: the reader's three capture buffers at 99.5 MB each and the GC's
+  headroom over them; the memory model therefore counts three captures a worker, not two, as
+  measured; the code's estimate, 6 x width x height, is unchanged); 6 captures at 3840 x 2160 of the
+  largest grid a header can claim, 2,047 x 1,393 (2,567,107 cells, a model weight of 1,484 MiB, so
+  alone), 1,799 MiB and 107 s, about 18 s a capture alone, so a recording of 4 or more such
+  captures exceeds the 60 s bound as well. **Both bounds hold** for the encoder's 4K output with the
+  soft-bit store nearly empty (12.3 and 12.6 s for 24 captures, 834 and 883 MiB) and for noise (848
+  x 480: 0.3 s, 126 MiB; 3840 x
+  2160: 1.7 s, 360 MiB). No refusal and no time limit in this PR (designer's ruling): M7 decides
+  between a refusal rule, a time limit and a tighter cap on the claimable grid, and for memory
+  between a refusal rule and a stated limit (M6's allocation work is outside version 1, owner's
+  decision of 2026-11-30), and whether the soft-bit store counts against the decode's budget.
+  Outside the gate besides: each capture's soft bits per phase wait to be
+  applied, at most workers + 2 results of up to four phases of the frame's bits, about 2 MB a
+  phase at the 4K grid in modulation 1 and up to 7.7 MB at the largest grid in modulation 3;
+  detection and fitting before the gate, about 46 MiB live and 85 MiB allocated for a capture of
+  the largest grid; and each worker's geometry cache, up to two geometries of 22 MiB each at the
+  largest grid (reviewer's measurements).
+  **After v1, scale work (designer's ruling (b); outside version 1 since the owner's decision of
+  2026-11-30, which removed M6):** cut the stripe cancellation's allocations, about
+  200 MiB a 4K capture (reviewer's figures above), which would let more captures share the stage.
+  **Throughput (a note, not a merge condition):** 60 captures of the 4K output, 16 CPUs, decoded
+  in 13.0 s with 2,870 MiB of heap growth before the gate (12 workers, the stage unbounded) and in
+  27.3 s with 861 MiB after (6 workers, one capture in the stage at a time). **Engine memory:** the
+  budget assumes the engine decodes in its worker processes; a job that falls back to running in
+  process puts its 512 MiB reservation in the Go heap besides (SECURITY.md section 5), not
+  re-budgeted. **`FuzzDecode`, for M7:** slow and of limited reach as built: 46 executions in 45 s
+  on the development machine, each a whole decode of four 480p frames; it patches only the
+  brightness plane; it has no committed corpus beyond its seeds. **Frame
+  headers:** `frame.DecodeHeader` refuses a header without saying why (a CRC or a `Validate`
+  failure); the reason is a candidate for M4's `inspect`, its first consumer (designer's ruling).
+  **Done in M4's second pull request:** `frame.DecodeHeaderReason` returns the reason (section 14);
+  its consumers come in M4's later pull requests. **The decoder's consumer, done in M4's third
+  pull request:** a capture whose header is refused reports the strongest reason
+  (`vision.SlotReader.ReadReason`, `FinderDetector.Refusal`), and a refusal agreed by the captures
+  reaches the failure guidance, an unsupported version as `UnsupportedVersionError` (section 13);
+  **`inspect`, done in M4's fourth pull request**, ends with the same diagnostics and the same
+  agreed refusal (section 13, "inspect").
+  The real-device check took 210-500 s per recording (about 2,300-4,800 captures at up to 4K, 16
+  threads; the public decode of recording
+  1, 255 s); a round-trip matrix row takes 3-14 s alone.
+- **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
+  in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
+  case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
+  limit, against 5 s. The pull request behind the run changed nothing in `internal/video`. Cause:
+  the test measured from the instance's turn, while the stall clock starts when the instance's
+  512 MiB of linear memory has been reserved (section 12), so the turn-to-reservation phase counted
+  against the margin. Every instance returned at most 75 ms after its cancellation (observed). The
+  figure, a whole number of seconds plus under 1 ms, is consistent with a cancellation within 1 ms
+  of a tick after a reservation of 5 to 6 s; that split, and the tick timing, are inferred, since
+  the run logged no per-instance breakdown. Locally, pinned to 4 and 2 CPUs with and without the
+  race detector and background load (165 runs of the test), the overshoot measured from the turn was
+  always
+  the turn-to-reservation time plus up to one 1 s tick; the timers were on time in the capped case
+  (median 1 ms late) and wazero reached its cancellation check within 23 ms. The test now measures
+  from the reservation, with the same 5 s for race and non-race builds, logs the turn-to-reservation
+  time, and logs the instance's breakdown on a late cancellation. The phase before the reservation
+  stays bounded by `EngineLoadLimit` (`TestReservationLoadLimit`, which now also checks that the
+  slot is released); no guest code runs and no input is read in it, so a hostile file cannot
+  stretch it.
+- **Performance, noted and not tuned: the reservation tail and the 1 s tick.** The 512 MiB
+  reservation (a Go `make`) usually takes 35 to 70 ms, but under contention it reached 4.74 s
+  locally (2 CPUs, race, background load, in the uncapped case) and 4.4 s in the capped case (4
+  CPUs, non-race, other loads running), and it is inferred at 5 to 6 s on macos-26-intel in run
+  44400775718; the inferred figure is unverified until the first CI run that logs the breakdown.
+  The cause of the tail is not established (stop-the-world pauses were at most 1 ms in a traced
+  run). With the 1 s watchdog tick and a stall clock that starts at the reservation, which is not
+  aligned to a tick, an instance is cancelled between the limit and the limit plus 1 s after its
+  reservation.
+- **`TestConcatCancel` failed once in CI (PR #67, M5's first pull request).** On macos-26-intel,
+  in the isolated race step's run of `internal/video` (539 s for the package), it reported "Concat
+  still runs 15 s after its cancellation". The one rerun passed (520 s). The cause is not
+  established. A bounded code reading found the cancel path sound and the same on every platform:
+  `Concat` feeds the engine through an in-memory pipe and closes it when the context is cancelled
+  (`internal/video/ff.go:197-202`), which ends the guest's read of its input at once; no file on
+  the path has a build tag. The 15 s allowance may be tight under the race detector on that
+  runner; it changes only in a later pull request that touches `internal/video`. The reading found
+  two cancellability gaps, to be judged in the security pass:
+  - (a) `loadEngine` takes the global engines lock and compiles while holding it, without
+    honouring the context (`internal/video/engine.go:58-65`; the runtime and the compilation at
+    113-117).
+  - (b) Engine instantiation and start-up cannot be interrupted: `engine.go`'s `exec`, then
+    `wasm.Run` (line 208), and the 512 MiB allocation of linear memory (`memory.go:36`).
+
+  The bound they affect is how long a cancel can take before any frame is read.
+
+#### M8: documentation, packaging and release
+
+M8 also takes, from M6 (owner's decision, 2026-11-30): the nightly long-test job, as CI plumbing
+(the long suite and the calibration and simulator matrices); the release surface, where the flags
+and API entry points that return `ErrNotImplemented` (`--hdr`, `--state-dir` and any others) are
+removed from help or reported as not available, whichever is additive and safe; an honest
+statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
+loopback; and the measured decode time ("4K decode time on real recordings", after v1).
+
+- **`TestCalibrationRecommends`'s cost (M4, performance).** Analysing the 1920 x 1080 video filmed
+  by `handheld` (6,240 captures at 3840 x 2160) took about 18 minutes on 16 threads; with the
+  noise-doubled variant and the round trip a preset takes 28.5 to 37 minutes on the 4K presets,
+  51 minutes on `budget-android` (x264 recording) and 11 on `harsh`; the matrix, about 3.5 hours,
+  runs at milestone exits and nightly only (section 17).
 - **CI-size suites near the runner's limits (M3, performance, not optimised now).** PR #47's
   first run failed on macos-26-intel only: in the coverage step `internal/vision` reached `go
   test`'s 10-minute default (600.6 s), running beside the two packages M3 adds (root 449.9 s,
@@ -2783,7 +2903,8 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   pipeline about 16 s. The runner took 5.6 and 5.9 times the pinned figures for root and
   pipeline. Two changes follow (designer's ruling on PR #47). **Isolation:** `tools/dev` runs
   the root package and `internal/pipeline` each on its own after the other packages, before
-  `internal/video` (`isolatedRuns`; the coverage gate merges every run's profile; under the race detector they
+  `internal/video` (`isolatedRuns`; the coverage gate merges every run's profile; under the race
+  detector they
   later moved to the isolated part, below). That adds roughly 3 to 4 minutes on the slowest
   runner, (20 + 16) s x 5.7, against the non-race steps' 30 minutes, of which they took about 22
   before this pull request; it returns `internal/vision` to its conditions before it, about 530
@@ -2822,7 +2943,8 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   module's root is gated on its own; `qrvt.go` stood at 93.9% (62/66) where `tools/dev cover`,
   grouping by directory, passed the root package at 95.4%. Two tests now reach two of its four
   uncovered statements (97.0%; `convert.go` 96.9%, 31 of 32, so one more uncovered statement
-  there would take it to about 93.8%, below the per-file gate); the other two, a failure of `crypto/rand` in
+  there would take it to about 93.8%, below the per-file gate); the other two, a failure of
+  `crypto/rand` in
   `GenerateKey` and of `json.MarshalIndent` on the report, no test reaches without a production
   change. `tools/dev cover` now groups files as the action does (`TestParseProfileGroups`), so the
   local gate fails where CI's would. (2) The coverage step on macos-26-intel reached its 20-minute
@@ -2844,7 +2966,8 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   on macos-26-intel. The vision test trim (2026-11-18) cut the package, pinned to 4 CPUs and
   uncached, back to back on the development machine, from 127.7 and 126.8 s to 89.6 and 84.8 s
   (-31%). On macos-26-intel PR #51's CI run (44453075933) measured `internal/vision` at 264.3 s
-  in the coverage step, down from 600 to 714 s, about -60% (the projection had been 400 to 450 s). No bound, tolerance or ratio changed. Three means: the hostile-cost
+  in the coverage step, down from 600 to 714 s, about -60% (the projection had been 400 to 450 s).
+  No bound, tolerance or ratio changed. Three means: the hostile-cost
   tests (about 20 s) skip in a coverage build and are asserted without coverage (section 17); the
   pose sweeps run their vision code one capture at a time in a coverage build (section 17); and
   these always-on cases shrank, their full sizes running with `QRVT_LONG_TESTS=1`:
@@ -2859,10 +2982,12 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   2026-11-19): the full long run took about 91 minutes on the 16-thread development machine
   (`internal/vision` 3,249 s, `internal/fec/ldpc` 3,141 s, the root package 1,617 s) and is
   expected to take several hours on a 4-vCPU runner, so it needs splitting or long-size trims
-  before it can be a CI job; the decision is due at M6, the scale work, which owns the nightly 1 GB
-  loopback anyway. The deferral also covers the nightly workflow's "full simulator matrix (M3)"
-  step, still a placeholder (section 17): it is decided at M6 with the long-test job, not built
-  in M3 (designer's ruling, 2026-11-19). **Fixed in M4's tooling pull request (reviewer's LOW,
+  before it can be a CI job; the decision is due at M8, which builds the nightly long-test job as
+  CI plumbing (owner's decision, 2026-11-30, which removed M6, the scale work that owned it; the
+  nightly 1 GB loopback is outside version 1). The deferral also covers the nightly workflow's
+  "full simulator matrix (M3)" step, still a placeholder (section 17): it is decided at M8 with
+  the long-test job, not built in M3 (designer's ruling, 2026-11-19). **Fixed in M4's tooling pull
+  request (reviewer's LOW,
   2026-11-19):** three guards had treated any non-empty `QRVT_LONG_TESTS` as on
   (`internal/vision`'s `geomLong`, `internal/fec/ldpc`'s `long` and `internal/fec/conv`'s
   `TestCorrectsThreeErrors`), so `QRVT_LONG_TESTS=0` ran the long sizes in those packages; they
@@ -2879,125 +3004,6 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   one `TestPipelineGlare` case had no cell under its patch, so those sizes stay. Under the race
   detector the package is unchanged (125.7 and 122.6 s pinned). Noted, not tuned: in the honesty
   tests' profile the equaliser's `flagUnknown` (its `binomialTail`) takes 12.7% of the CPU.
-- **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
-  decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
-  the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each
-  time the cap was exceeded, O(frames x C x sent bits) per eviction, until PR B of M3 part 2
-  (below). Per-frame bookkeeping was
-  outside the 256 MB cap: each frame seen (at most F; a capture can credit up to four frames,
-  three from one header's phases and a fourth from a second header) keeps C
-  `done` flags and C slice headers, about 25 C bytes: 3.8 KB at C = 151 (250 MB at F = 67,112),
-  and about 200 KB at the largest grid's C, so a long recording claiming that grid could have held
-  gigabytes. **Under the cap since M3 part 2:** a record counts 96 + 25 C bytes beside the soft
-  bits; over the cap the least confident frame's soft bits go first, then the record of the frame
-  seen least recently; the frames seen are counted in a bitset of F bits (at most 512 KiB, beside
-  the cap). A frame seen again after its record went is decoded again, and its shards, already
-  stored, are not counted twice (`TestBookkeepingUnderCap`, `TestDroppedRecordCountsOnce`).
-  **Re-examine, for M7:** a hostile or looping recording that keeps the decode at the cap made
-  every capture evict, rescan everything held (up to 256 MB) and decode codewords again: 489 ms a
-  capture, beyond 60 s after about 120. Since PR B of M3 part 2 the eviction order lives in two
-  heaps updated as soft bits are added (least confident first, then least recently seen, as
-  before): 0.2 ms a capture at the full cap, and 200 captures there within 60 s and 1 GiB,
-  asserted in the long run (`TestEvictionLoopCost`); the steps per capture do not grow with what is
-  held, nor does a capture's time, which tells a rescan from the heaps (`TestEvictionWorkBounded`: 47 times at 1,600 frames against 40 for the rescan, about 1.1 for the heaps; `TestEvictionCycle`, always). Re-decoding a frame whose record
-  went is bounded per capture by the codewords of the frames it credits. **Decode memory (PR B):**
-  the vision workers had been one per CPU, about 50 MiB each at 4K, so a 4K noise recording grew
-  the heap by 836 MiB at 16 CPUs and would pass 1 GiB at about 24; they are now capped by memory
-  from the probed capture size, at half the decode's 640 MiB budget (SECURITY.md section 5: 6 at
-  4K, 1 at 8K; 360 MiB for 4K noise at 16 and 32 CPUs). That model held for noise only (review of
-  PR B): a capture that shows a code runs the grid stage, sampling, the tile equaliser with stripe
-  cancellation (about 200 MiB a 4K capture) and the soft bits (about 64 MiB), whose memory grows
-  with the grid. The reviewer measured the encoder's 4K output in modulation 3 (RGB8) before the 256 MB store
-  filled: 510 MiB of heap at 1 worker, 1,224 MiB at 3, about 3.5 GiB at 12 (the cap then; 2 GiB
-  even at GOGC=10, so live), and 1,863 MiB at 8K with 3; a header can claim about 6 times the
-  cells at 4K. **The grid stage's memory model** (designer's ruling (a)): one capture's stage holds
-  600 bytes a data cell and 16 MiB, from the heap's growth over one capture's stage on the
-  encoder's output, modulations 1 to 3 measured (peak live about equal at 4K; modulation 3 allocates most); 4 (Gray8) is not produced by the encoder and is unmeasured: in modulation 1, 84 MiB for 117,112 cells (1920 x 1080, 4-pixel
-  cells; 71 MiB in a second run), 283 MiB for 469,088 (3840 x 2160; 267 MiB in a second run), and
-  modulations 2 and 3 at 4K 183 and 188 MiB; the frame's size does not enter (the 480 x 270 grid
-  at 3840 x 2160 held 67 MiB, the 960 x 540 grid at 7680 x 4320 285 MiB). A gate admits the stage
-  at that weight against what the workers' captures leave of the budget, at least half, in order of
-  arrival; a stage whose weight exceeds the budget takes all of it and runs alone; nothing is
-  refused (a refusal rule is a limit change, with its own design). Each capture's weight is its own
-  grid's, so alternating grids cannot raise the concurrency (`TestStageGateGridChange`);
-  `TestStageConcurrencyByGrid` asserts fewer at once as the grid grows, never fewer than one. The
-  stage's buffers are the capture's, not kept by the worker. **Measured (long run,
-  `TestLocatedRecordingResources`):** 24 captures of the 4K output at 3840 x 2160, 834 MiB of heap
-  growth at GOMAXPROCS 16 and 883 at 32, one capture in the stage at a time, the soft-bit store
-  nearly empty; the 1 GiB holds up to there. Beyond it, not met: the same decode with 256 MiB held
-  to stand for a full store, as a hostile or a long poor recording reaches, 1,121 MiB of growth at
-  GOMAXPROCS 16 and 1,106 at 32 besides the store (reviewer's measurement); and, logged: 8 captures at 7680 x 4320 of the 4K grid, one worker, 1,096
-  MiB (1,114 in a first run: the reader's three capture buffers at 99.5 MB each and the GC's
-  headroom over them; the memory model therefore counts three captures a worker, not two, as
-  measured; the code's estimate, 6 x width x height, is unchanged); 6 captures at 3840 x 2160 of the
-  largest grid a header can claim, 2,047 x 1,393 (2,567,107 cells, a model weight of 1,484 MiB, so
-  alone), 1,799 MiB and 107 s, about 18 s a capture alone, so a recording of 4 or more such
-  captures exceeds the 60 s bound as well. **Both bounds hold** for the encoder's 4K output with the
-  soft-bit store nearly empty (12.3 and 12.6 s for 24 captures, 834 and 883 MiB) and for noise (848 x 480: 0.3 s, 126 MiB; 3840 x
-  2160: 1.7 s, 360 MiB). No refusal and no time limit in this PR (designer's ruling): M7 decides
-  between a refusal rule, a time limit and a tighter cap on the claimable grid, and for memory
-  between a refusal rule and M6's allocation work, and whether the soft-bit store counts against
-  the decode's budget. Outside the gate besides: each capture's soft bits per phase wait to be
-  applied, at most workers + 2 results of up to four phases of the frame's bits, about 2 MB a
-  phase at the 4K grid in modulation 1 and up to 7.7 MB at the largest grid in modulation 3;
-  detection and fitting before the gate, about 46 MiB live and 85 MiB allocated for a capture of
-  the largest grid; and each worker's geometry cache, up to two geometries of 22 MiB each at the
-  largest grid (reviewer's measurements).
-  **M6, scale work (designer's ruling (b)):** cut the stripe cancellation's allocations, about
-  200 MiB a 4K capture (reviewer's figures above), which would let more captures share the stage.
-  **Throughput (a note, not a merge condition):** 60 captures of the 4K output, 16 CPUs, decoded
-  in 13.0 s with 2,870 MiB of heap growth before the gate (12 workers, the stage unbounded) and in
-  27.3 s with 861 MiB after (6 workers, one capture in the stage at a time). **Engine memory:** the
-  budget assumes the engine decodes in its worker processes; a job that falls back to running in
-  process puts its 512 MiB reservation in the Go heap besides (SECURITY.md section 5), not
-  re-budgeted. **`FuzzDecode`, for M7:** slow and of limited reach as built: 46 executions in 45 s
-  on the development machine, each a whole decode of four 480p frames; it patches only the
-  brightness plane; it has no committed corpus beyond its seeds. **Frame
-  headers:** `frame.DecodeHeader` refuses a header without saying why (a CRC or a `Validate`
-  failure); the reason is a candidate for M4's `inspect`, its first consumer (designer's ruling).
-  **Done in M4's second pull request:** `frame.DecodeHeaderReason` returns the reason (section 14);
-  its consumers come in M4's later pull requests. **The decoder's consumer, done in M4's third
-  pull request:** a capture whose header is refused reports the strongest reason
-  (`vision.SlotReader.ReadReason`, `FinderDetector.Refusal`), and a refusal agreed by the captures
-  reaches the failure guidance, an unsupported version as `UnsupportedVersionError` (section 13);
-  **`inspect`, done in M4's fourth pull request**, ends with the same diagnostics and the same
-  agreed refusal (section 13, "inspect").
-  The real-device check took 210-500 s per recording (about 2,300-4,800 captures at up to 4K, 16 threads; the public decode of recording
-  1, 255 s); a round-trip matrix row takes 3-14 s alone.
-- **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
-  in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
-  case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
-  limit, against 5 s. The pull request behind the run changed nothing in `internal/video`. Cause:
-  the test measured from the instance's turn, while the stall clock starts when the instance's
-  512 MiB of linear memory has been reserved (section 12), so the turn-to-reservation phase counted
-  against the margin. Every instance returned at most 75 ms after its cancellation (observed). The
-  figure, a whole number of seconds plus under 1 ms, is consistent with a cancellation within 1 ms
-  of a tick after a reservation of 5 to 6 s; that split, and the tick timing, are inferred, since
-  the run logged no per-instance breakdown. Locally, pinned to 4 and 2 CPUs with and without the
-  race detector and background load (165 runs of the test), the overshoot measured from the turn was always
-  the turn-to-reservation time plus up to one 1 s tick; the timers were on time in the capped case
-  (median 1 ms late) and wazero reached its cancellation check within 23 ms. The test now measures
-  from the reservation, with the same 5 s for race and non-race builds, logs the turn-to-reservation
-  time, and logs the instance's breakdown on a late cancellation. The phase before the reservation
-  stays bounded by `EngineLoadLimit` (`TestReservationLoadLimit`, which now also checks that the
-  slot is released); no guest code runs and no input is read in it, so a hostile file cannot
-  stretch it.
-- **Performance, noted and not tuned: the reservation tail and the 1 s tick.** The 512 MiB
-  reservation (a Go `make`) usually takes 35 to 70 ms, but under contention it reached 4.74 s
-  locally (2 CPUs, race, background load, in the uncapped case) and 4.4 s in the capped case (4
-  CPUs, non-race, other loads running), and it is inferred at 5 to 6 s on macos-26-intel in run
-  44400775718; the inferred figure is unverified until the first CI run that logs the breakdown.
-  The cause of the tail is not established (stop-the-world pauses were at most 1 ms in a traced
-  run). With the 1 s watchdog tick and a stall clock that starts at the reservation, which is not
-  aligned to a tick, an instance is cancelled between the limit and the limit plus 1 s after its
-  reservation.
-- **Glare margin against grid size (M3 exit, 2026-11-19).** Section 15's glare margins were
-  measured on a 212 x 120 grid (`normal` with a 5% patch decodes at 6.4 camera pixels per cell,
-  `robust` with 20% at 1600 x 900) and do not carry over to the smallest grids: on a 120 x 120 grid
-  each decoded at 3 of 4 patch positions. The likely cause, not traced, is that the cells the glare
-  rule gives up around a patch are a fixed number of cells, a larger share of a small code.
-  **Assigned to M5:** characterise the glare margin against grid size. No small-grid assertion is
-  made until then.
 - **End-to-end transfers were not repeatable before the M3 exit (fixed 2026-11-19).** The
   payload's manifest records each input's modification time, and every end-to-end test built its
   inputs as fresh files (`payloadDir` in the root package, `writeInputs` in `internal/pipeline`),
@@ -3200,6 +3206,99 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   are Linux figures: macOS's memory accounting was not measured (nor how it counts the race
   detector's shadow memory and the engine's 512 MiB reservations, or what the runner itself holds
   besides), and the runner's 14 GB is GitHub's documented figure, not a measurement.
+
+#### After v1
+
+Outside version 1 and not built (owner's decision, 2026-11-30): 1 GB scale work; sliced parallel
+encode and decode; resuming with `--state-dir`; `--hdr` output; 10-bit recordings; and decode and
+analysis speed work. Cheap wins found in M5 may still land. The items below are kept as notes.
+
+- **Small grids.** The confirmation needs eight located anchors (section 10, step 1), and the
+  anchor lattice (every 32 columns and 30 rows) gives small grids fewer, so they are never located,
+  even on a perfect capture where the header reads and every anchor is found:
+
+  | Grid | Presets | Anchors | Located |
+  | --- | --- | --- | --- |
+  | 53 x 30 | 480p at 16-pixel cells | 2 | no |
+  | 80 x 45 | 720p at 16 | 2 | no |
+  | 80 x 60 | a 960 x 720 test plan at 12 | 4 | no |
+  | 106 x 60 | 480p at 8, 720p at 12 | 6 | no |
+  | 120 x 90 | | 12 | yes |
+
+  A finder module is H/135 pixels whatever the cell, so the finders and the header are large
+  enough; the fix is a denser anchor lattice for small grids, a FORMAT change with its own pull
+  request. `TestDetectSmallGrids` characterises today's behaviour. Encoding does not refuse these
+  grids.
+- **Detection time, for the performance pass after the end-to-end path works.** The S2 geometry
+  fix widened the header's lens search (up to 25 candidates with k2, against 13) and refits the
+  global model as anchors accumulate. On typical captures it is no slower: Detect's median on 12
+  handheld poses went from 33-39 to 35-37 ms at 1080p and from 75-78 to 70 ms at 4K (with header
+  and mesh, 42-51 to 43-45 and 95-98 to 85 ms). The cost falls on frames whose header reads only
+  through a strong lens or never: the cost reference (the real code through a lens at the edge of
+  the range, SECURITY.md section 9.1) takes 33 ms at 1080p and 56 ms at 4K, against 18 and 44 for
+  the rendered frame, and the 4K gate header 196 ms, 3.5 times the reference against its bound of
+  6 (5.3 times against the rendered frame, before the reference was redefined). The hostile noise
+  frame's 301 ms is the figure to beat. **Outside version 1** (owner's decision, 2026-11-30); it
+  was assigned to M6, the performance and scale work (designer's ruling, 2026-11-19).
+- **Round-trip matrix with x264 (M3 part 2).** `TestRoundTripMatrixX264` with `QRVT_LONG_TESTS=1`
+  runs the 13 rows that have a recorder bitrate (not `ideal`, whose recorder is lossless) with
+  x264 at the preset's bitrate and camera, three sessions each, 855 s on the development machine:
+  12 rows decode in 3 of 3 sessions; `budget-android` Gray4 `normal` in none (previous entry;
+  before the row's removal on 2026-11-18).
+  Filming dominates the cost: about 18 to 21 s a session at 4K, 53 s for `harsh` (3 passes,
+  4K30), 5 to 11 s at `budget-android`'s 1080p. The short version runs one row, `budget-android`
+  Gray2 `normal` with its own 1080p camera, about 8 s pinned to 4 CPUs (designer's ruling on the
+  CI budget; `tripod` Gray4 `normal` at the smaller camera, 13 s more, runs in the long version
+  with the rest). Also measured, not asserted, and not diagnosed: `iphone-hdr` Gray4 `normal` with
+  x264 at the short matrix's camera, 3008 x 1692, falls short by 55 shards, where the stand-in at
+  that camera and x264 at the preset's 4K camera both decode. The bitrate there was scaled with
+  the pixel count by `channel.Config.Resize`: 74 Mbit/s x (3008 x 1692) / (3840 x 2160), about
+  45.4 Mbit/s, the same bits per camera pixel. That camera gives 5.0 camera pixels per cell
+  (fill 0.80 x 3008 / 480), below the 6 that section 11 now requires for four greys `normal` under
+  the handheld blur: the setting is infeasible by that condition (2026-11-18), and the shortfall
+  with x264 is expected. Through the vision pipeline at that camera, 25% of `normal` codewords
+  decode per capture, against 100% at the preset's 4K camera. The stand-in still decodes there,
+  with two captures per code frame. The CI row, filmed at that camera with the stand-in, is
+  asserted below the condition by design and is `TestMatrixFeasible`'s one exemption (section 15).
+  **If it ever fails in CI, it is replaced by `iphone-hdr` four greys `robust`, and is not rerun.**
+  Also open: no 10-bit x264 recording runs end to end outside the long version (`iphone-hdr` is
+  its only 10-bit row, and the engine's 10-bit round trip of a recording,
+  `TestEncodeBitrateRoundTrip`, decodes a synthetic clip). **Outside version 1, with `--hdr` and
+  10-bit recordings** (owner's decision, 2026-11-30); it was assigned to M6 with `--hdr`
+  (designer's ruling, 2026-11-19).
+- **The always-on filmed calibration run (M4, performance).** A capture costs about 0.3
+  CPU-seconds of vision, so the 34-capture filmed run at 1920 x 1080 took about 2.9 s pinned to 4
+  CPUs; by the designer's ruling it is long only (`TestAnalyzeFilmedLong`), and the always-on
+  `TestAnalyzeFilmed` films 10 captures at 1280 x 720 with the same assertions. M4's sixth pull
+  request adds about 2.9 to 3.1 s of always-on tests pinned to 4 CPUs (`internal/calib` 2.1 to
+  2.3 s, the root package 0.8 s), accepted by the designer. Much of it is a fixed charge per
+  `Analyze` call, the start of `pipeline.Scan` and of its vision workers, paid by every small test
+  recording whatever its captures.
+- **Making the calibration video (M4, performance, measured 2026-11-28).** With the embedded
+  engine and 16 workers on a 16-thread machine: 848 x 480 (36 s of video, 9 segments, so 9
+  workers busy) in 8.7 s; 1920 x 1080 (104 s, 567 MB) in 59 s; 3840 x 2160 (120 s, 1.42 GB) in
+  241 s, about 4 minutes, against the about 15 minutes M4's plan expected. `calibrate make`'s
+  estimate, `calib.EncodeCost` of 0.073 worker-seconds per million pixels spread over at most one
+  worker per segment, is fitted to the 1080p run and gives 272 s for 4K and 7 s for 480p; a
+  machine with fewer cores, or the macos-26-intel runner, takes proportionally longer. Pinned to
+  4 CPUs with 4 workers (review of M4's sixth pull request) it was within 0.7 to 1.4 times: 16 s
+  estimated against 23 s at 848 x 480, 73 s against 64 s at 1280 x 720.
+- **`calib.NetBytes` rebuilds a frame mapping on every call (M4, performance, not optimised
+  now).** Section 11's net bytes per frame come from `frame.NewMapping`, built afresh each time:
+  pinned to 4 CPUs, about 0.52 ms and 0.56 MB for a 320 x 180 grid, 1.4-1.7 ms and 1.7 MB for 480 x
+  270, and 7.7-8.7 ms and 6.7 MB for 960 x 540 (2026-11-28). `Best` and `Recommend` call it once
+  per candidate, so most of `internal/calib`'s always-on 0.3-0.65 s is these rebuilds; caching
+  by grid, mode and inner code would remove them.
+- **Stripe cancellation's allocations (performance).** About 200 MiB a 4K capture; recorded with
+  the grid stage's memory model in "Performance, noted and not tuned (M3)", under M7. Cutting them
+  is outside version 1.
+- **4K decode time on real recordings (G1, performance).** Decoding the two real sample transfers
+  (one phone, handheld, 4K) took 11 min 22 s (four greys `normal`) and 9 min 42 s (four greys
+  `fast`, a 30.0 s recording at 59.96 fps): about 20 times real time. Not tuned in version 1; M8
+  states the measured time.
+- **Tripod and budget-class measurements (G1).** G1 filmed one phone, handheld only. Section 11's
+  tripod table stays simulated, indicative and not measured, and its budget-class row and the rows
+  of phones not filmed stay simulated. Measuring them is after v1.
 
 ## 20. Sources
 

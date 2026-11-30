@@ -1,0 +1,1 @@
+Sections 5 and 9.5 (owner's decision of 2026-11-30, which removed M6): the two sentences that left the grid stage's memory to a choice between a refusal rule and M6's allocation work now name a refusal rule or a stated limit, since that allocation work is outside version 1. No limit changes.
