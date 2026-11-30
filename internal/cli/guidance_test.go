@@ -2,12 +2,15 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"unicode"
 
 	qrvt "github.com/platten/qrvideotransfer"
+	"github.com/platten/qrvideotransfer/internal/frame"
 )
 
 // guidanceVerbs are the imperatives a guidance's action sentence may start with.
@@ -93,6 +96,42 @@ func TestFailureClasses(t *testing.T) {
 	if _, text := splitGuidance(guide(&qrvt.NotEnoughDataError{Blocks: short, Captures: 16, Descriptor: true, Located: 16,
 		HeadersRead: 16}, stats, one)); strings.Contains(text, "twice") {
 		t.Errorf("generic shortfall: %q", text)
+	}
+}
+
+// descriptorWords are what the guidance of a refused stream descriptor says: what was read, the
+// likely causes, that nothing was written, and what to check.
+var descriptorWords = []string{"stream descriptor", "not one qrvt can read", "made by another program or a newer qrvt", "altered",
+	"Nothing was written", "Check that the video playing is one qrvt encode wrote"}
+
+// TestDescriptorGuidance: a stream descriptor that decodes but is refused (its CRC, or a field
+// against the header; FORMAT.md section 10) keeps its error and exit 1 (designer's ruling, M5) and
+// gains guidance, for decode and inspect alike, in plain output and as the JSON error line's
+// guidance.
+func TestDescriptorGuidance(t *testing.T) {
+	for _, cmd := range []string{"decode", "inspect"} {
+		for _, reason := range []string{"CRC mismatch", "wrong magic, version or reserved byte", "frame count 8 does not match header 4"} {
+			err := fmt.Errorf("%w: %s", frame.ErrDescriptor, reason)
+			g := guideFor(cmd, err, nil, nil)
+			var ge *guidedError
+			if !errors.As(g, &ge) || ge.err != err || !errors.Is(g, frame.ErrDescriptor) || ExitCode(g) != exitFailure {
+				t.Fatalf("%s, %s: %v (exit %d)", cmd, reason, g, ExitCode(g))
+			}
+			for _, w := range descriptorWords {
+				if !strings.Contains(ge.guidance, w) {
+					t.Errorf("%s, %s: %q lacks %q", cmd, reason, ge.guidance, w)
+				}
+			}
+		}
+	}
+	f := newFiles(t)
+	err := fmt.Errorf("pipeline: %w: CRC mismatch", frame.ErrDescriptor)
+	out, _, rerr := run(t, &fakeAPI{err: err}, nil, "--json", "decode", f.r1, "-o", f.dir)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var last struct{ Type, Message, Guidance string }
+	if ExitCode(rerr) != exitFailure || json.Unmarshal([]byte(lines[len(lines)-1]), &last) != nil || last.Type != "error" ||
+		!strings.Contains(last.Message, "CRC mismatch") || !strings.Contains(last.Guidance, "Nothing was written") {
+		t.Errorf("exit %d, last line %q", ExitCode(rerr), lines[len(lines)-1])
 	}
 }
 

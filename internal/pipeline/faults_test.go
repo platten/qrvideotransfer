@@ -230,17 +230,26 @@ func TestTinyGrid(t *testing.T) {
 	}
 }
 
-// TestExposureWarning: a located capture with no cell credited to a single frame raises the
-// ExposureTooLong warning, once.
+// TestExposureWarning: a located capture with no cell credited to a single frame raises nothing by
+// itself; the warning is judged at the end of each recording (DESIGN.md section 13), and raised once
+// however many recordings meet the criterion.
 func TestExposureWarning(t *testing.T) {
 	key, _ := fixture(t)
 	var got []Event
 	d := &decoder{c: &DecodeConfig{}, emit: func(e Event) { got = append(got, e) }, tmp: t.TempDir(), frames: map[uint32]*frameAcc{}, softCap: MaxSoftBytes}
 	defer d.close()
-	for i := range 3 {
-		if err := d.apply(captureResult{index: i, located: true, key: key, cells: 100}); err != nil {
-			t.Fatal(err)
+	d.desc = &frame.Descriptor{DisplayFPS: 12}
+	for rec := range 2 {
+		d.exp = exposureCount{}
+		for i := range 3 {
+			if err := d.apply(captureResult{index: 10*rec + i, located: true, key: key, cells: 100}); err != nil {
+				t.Fatal(err)
+			}
 		}
+		if len(got) != rec {
+			t.Fatalf("recording %d: events %+v before its end", rec, got)
+		}
+		d.exposure(&video.ClipInfo{FPSNum: 24, FPSDen: 1})
 	}
 	if len(got) != 1 || got[0].Kind != KindWarning || got[0].Warn.Code != WarnExposureTooLong || len(d.warnings) != 1 {
 		t.Errorf("events %+v, warnings %+v", got, d.warnings)

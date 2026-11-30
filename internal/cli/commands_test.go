@@ -870,13 +870,63 @@ func TestCalibrateReadSteps(t *testing.T) {
 			{FPS: 30, Cell: 4, Modulation: qrvt.Gray4, Protection: qrvt.Normal, Frames: 4, FramesSeen: 4, Codewords: 264, Decoded: 250, PixelsPerCell: 5.4, Passed: true, Established: true},
 			{FPS: 30, Cell: 4, Modulation: qrvt.Gray4, Protection: qrvt.Robust, Frames: 4, FramesSeen: 4, Codewords: 268, Decoded: 0, PixelsPerCell: 5.4},
 			{FPS: 30, Cell: 8, Modulation: qrvt.Gray2, Protection: qrvt.Normal, Frames: 4, FramesSeen: 3, Codewords: 0, PixelsPerCell: 10.8, Passed: true},
+			{FPS: 12, Cell: 8, Modulation: qrvt.Gray4, Protection: qrvt.Normal, Frames: 4, FramesSeen: 4, Codewords: 100, Decoded: 100,
+				PixelsPerCell: 10.8, Passed: true, Margin: true, Established: true},
 		}}
 	out, _, err := run(t, &fakeAPI{rec: rec}, nil, "calibrate", "read", f.r1)
 	for _, want := range []string{"measured on your device: this setting is not established at your camera's pixels per cell", "Step 30 fps, cell 4, gray4", "4 of 4 frames seen, 5.4 camera pixels per cell;",
-		"fast 100%, passed with margin", "normal 95%, passed", "robust 0%", "Step 30 fps, cell 8, bw", "normal 0%, passed, not established"} {
+		"fast 100%, passed with margin, not established normal", "normal 95%, passed robust", "robust 0%\n", "Step 30 fps, cell 8, bw",
+		"normal 0%, passed, not established\n", "Step 12 fps, cell 8, gray4", "normal 100%, passed with margin\n"} {
 		if err != nil || !strings.Contains(out, want) {
 			t.Errorf("%v: no %q in\n%s", err, want, out)
 		}
+	}
+}
+
+// The labels of calibrate read's steps (M5): a step that passed with margin says so whether or not
+// its setting is established, and one not established says that as well, so two steps that both
+// decoded 100% read alike but for the establishment.
+func TestCalibrateReadLabels(t *testing.T) {
+	step := func(margin, established bool) qrvt.CalibrationStep {
+		return qrvt.CalibrationStep{FPS: 12, Cell: 8, Modulation: qrvt.Gray4, Protection: qrvt.Normal, Frames: 48, FramesSeen: 48,
+			Codewords: 100, Decoded: 100, PixelsPerCell: 7, Passed: true, Margin: margin, Established: established}
+	}
+	for _, c := range []struct {
+		s    qrvt.CalibrationStep
+		want string
+	}{
+		{step(true, true), "; normal 100%, passed with margin"},
+		{step(true, false), "; normal 100%, passed with margin, not established"},
+		{step(false, true), "; normal 100%, passed"},
+		{step(false, false), "; normal 100%, passed, not established"},
+		{qrvt.CalibrationStep{FPS: 12, Cell: 8, Modulation: qrvt.Gray4, Protection: qrvt.Normal, Codewords: 100, Established: true},
+			"; normal 0%"},
+	} {
+		fs := stepFields([]qrvt.CalibrationStep{c.s})
+		if len(fs) != 1 || !strings.HasSuffix(fs[0].Value, c.want) {
+			t.Errorf("%+v: %+v, want it to end %q", c.s, fs, c.want)
+		}
+	}
+}
+
+// calibrate read's plain output prints each warning once: the live warning event is not repeated
+// after the summary, while a warning only the summary carries is still printed.
+func TestCalibrateReadWarnOnce(t *testing.T) {
+	f := newFiles(t)
+	exp := qrvt.Warning{Code: qrvt.WarnExposureTooLong, Text: "Most captures of the 12 fps steps show no single code frame."}
+	clip := qrvt.Warning{Code: qrvt.WarnClipping, Text: "Highlights clip."}
+	rec := &qrvt.Recommendation{Profile: qrvt.Profile{Width: 848, Height: 480, Cell: 4, FPS: 12, Modulation: qrvt.Gray4,
+		Protection: qrvt.Normal, ParityPercent: 20}, Command: "qrvt encode", BytesPerSec: 1000, Warnings: []qrvt.Warning{exp, clip}}
+	api := &fakeAPI{rec: rec, events: []qrvt.Event{{Stage: qrvt.StageDemodulate, Kind: qrvt.KindWarning, Warn: &exp}}}
+	_, errOut, err := run(t, api, nil, "calibrate", "read", f.r1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(errOut, "ExposureTooLong"); n != 1 {
+		t.Errorf("ExposureTooLong printed %d times:\n%s", n, errOut)
+	}
+	if n := strings.Count(errOut, "Clipping"); n != 1 {
+		t.Errorf("Clipping printed %d times:\n%s", n, errOut)
 	}
 }
 

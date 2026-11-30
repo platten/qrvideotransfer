@@ -209,6 +209,32 @@ func TestFailureGuidanceEndToEnd(t *testing.T) {
 			checkGuided(t, err, errOut, c.exit, c.words)
 		})
 	}
+	// A stream descriptor that decodes but is refused (DESIGN.md section 19's reproduction): 3
+	// frames of a 212 x 120 transfer whose every codeword is a valid codeword of random shards, so
+	// codeword 0 decodes and its CRC-32C fails. The error and exit 1 stay; guidance is added.
+	t.Run("descriptor refused", func(t *testing.T) {
+		var fs []*video.Frame
+		for i := range 3 {
+			fs = append(fs, codeFrame(t, same(i), false, &g))
+		}
+		rec := writeMP4(t, fs)
+		_, apiErr := qrvt.Decode(context.Background(), qrvt.DecodeOptions{Recordings: []string{rec}, OutputDir: filepath.Join(t.TempDir(), "o")})
+		if !errors.Is(apiErr, frame.ErrDescriptor) || !strings.Contains(apiErr.Error(), "CRC mismatch") {
+			t.Errorf("root API: %v", apiErr)
+		}
+		for _, args := range [][]string{{"decode", rec, "-o", filepath.Join(t.TempDir(), "out")}, {"inspect", rec}} {
+			_, errOut, err := runRoot(t, args...)
+			msg, text := splitGuidance(err)
+			if ExitCode(err) != exitFailure || !errors.Is(err, frame.ErrDescriptor) || msg != apiErr.Error() {
+				t.Errorf("%s: exit %d, %v", args[0], ExitCode(err), err)
+			}
+			for _, w := range descriptorWords {
+				if !strings.Contains(text, w) || !strings.Contains(errOut, w) {
+					t.Errorf("%s: guidance %q lacks %q (stderr %q)", args[0], text, w, errOut)
+				}
+			}
+		}
+	})
 	// Blocks short: a transfer's code video with half its frames.
 	t.Run("blocks short", func(t *testing.T) {
 		dir := t.TempDir()
