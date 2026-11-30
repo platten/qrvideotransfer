@@ -83,7 +83,7 @@ var rdHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // rdLoad reads and checks the manifest in dir. Unknown fields are refused, so a misspelt
 // expectation cannot pass unchecked.
 func rdLoad(dir string) (*rdManifest, error) {
-	b, err := os.ReadFile(filepath.Join(dir, rdManifestName))
+	b, err := os.ReadFile(filepath.Join(dir, rdManifestName)) //nolint:gosec // G703: the owner names the folder
 	if err != nil {
 		return nil, err
 	}
