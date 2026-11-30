@@ -266,8 +266,8 @@ Rules for version 1:
 9. **Variable frame rate.** Timestamps are never trusted for identity, only for diagnostics and, once
    M5 adds rule 1's inference of an undecoded index, for its bound of four frame periods.
 10. **Long exposure.** If no region of a capture reaches a weight of 0.92, the capture is unusable.
-    When most captures of a recording are, frames were missed and the camera films the display
-    rate, an `ExposureTooLong` warning is raised (section 13).
+    When most captures of a recording are unusable, frames were missed and the camera films the
+    display rate, an `ExposureTooLong` warning is raised (section 13).
 11. **When to decode.** LDPC is attempted for code frame *k* once two captures have passed without it.
     Codewords that fail keep their summed soft bits (8-bit, capped at 256 MB, least confident evicted
     first) for later passes or recordings.
@@ -2723,7 +2723,7 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
   - **ExposureTooLong printed twice (wording, M5).** In `calibrate read`'s plain output a
     warning, `ExposureTooLong` among them, is printed once live and again after the summary.
     **Done in M5's first pull request:** plain output prints each warning once, after the summary
-    only when no event carried it (section 13); decode and encode had the same repetition.
+    only when no event carried it (section 13); decode had the same repetition.
   - **Decode's ExposureTooLong (for M5).** Decode and inspect raise `ExposureTooLong` when a
     capture shows no single code frame, whatever the camera's rate, so a camera at the display
     rate, where every capture spans two code frames, gets the same false warning `calibrate read`
