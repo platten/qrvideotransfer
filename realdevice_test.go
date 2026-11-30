@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,10 @@ import (
 // recordingsVar names the folder that holds the manifest. Unset, TestRealDevice skips; no CI
 // workflow names it (tools/dev check-workflows).
 const recordingsVar = "QRVT_RECORDINGS"
+
+// realdeviceVar must be "1", as only go run ./tools/dev realdevice sets it, so that a long run
+// with QRVT_RECORDINGS exported (the S2 pattern checks read it too) does not pick up the harness.
+const realdeviceVar = "QRVT_REALDEVICE"
 
 // rdManifestName is the manifest's file name in that folder.
 const rdManifestName = "realdevice.json"
@@ -69,7 +74,15 @@ type rdSetting struct {
 	Measured   bool    `json:"measured,omitempty"`
 }
 
-// String is the setting as the results show it; two settings agree when their strings do.
+// agrees reports whether s is the setting want: every field equal, the planning rate within
+// 0.05 KiB/s.
+func (s rdSetting) agrees(want rdSetting) bool {
+	a, b := s, want
+	a.KiBPerSec, b.KiBPerSec = 0, 0
+	return a == b && math.Abs(s.KiBPerSec-want.KiBPerSec) <= 0.05
+}
+
+// String is the setting as the results show it.
 func (s rdSetting) String() string {
 	out := fmt.Sprintf("%d fps, cell %d, %s %s, %.1f KiB/s", s.FPS, s.Cell, s.Mode, s.Protection, s.KiBPerSec)
 	if s.Measured {
@@ -92,6 +105,9 @@ func rdLoad(dir string) (*rdManifest, error) {
 	var m rdManifest
 	if err := d.Decode(&m); err != nil {
 		return nil, fmt.Errorf("%s: %w", rdManifestName, err)
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s: data after the manifest", rdManifestName)
 	}
 	if err := m.check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", rdManifestName, err)
@@ -120,12 +136,14 @@ func (e *rdEntry) check(names map[string]bool) error {
 	switch {
 	case e.Name == "":
 		return errors.New("no name")
-	case names[e.Name]:
-		return fmt.Errorf("%q named twice", e.Name)
+	case strings.Contains(e.Name, "/"):
+		return fmt.Errorf("%q holds a /, which go test -run reads as a subtest level", e.Name)
+	case names[strings.ReplaceAll(e.Name, " ", "_")]: // the subtest's name
+		return fmt.Errorf("%q named twice, spaces counting as underscores", e.Name)
 	case len(e.Recordings) == 0 || slices.Contains(e.Recordings, ""):
 		return errors.New("no recording, or an empty path")
 	}
-	names[e.Name] = true
+	names[strings.ReplaceAll(e.Name, " ", "_")] = true
 	switch e.Kind {
 	case "transfer":
 		if !rdHex.MatchString(e.SHA256) {
@@ -220,11 +238,17 @@ func (v *rdEvents) see(e Event) {
 	}
 }
 
-func (v *rdEvents) fill(r *rdResult) {}
-
-const realdeviceVar = "QRVT_REALDEVICE"
-
-func rdSkip(long bool) (dir, reason string) { return "", "" }
+// fill sets r's captures applied, read ahead and announced, and its tail when a repair started.
+func (v *rdEvents) fill(r *rdResult) {
+	for i := range v.reads {
+		r.Used += v.used[i]
+		r.Ahead += v.reads[i] - v.used[i]
+		r.Captures += v.totals[i]
+	}
+	if !v.repair.IsZero() && !v.lastRead.IsZero() {
+		r.Tail = v.repair.Sub(v.lastRead)
+	}
+}
 
 func (v *rdEvents) warn(c WarningCode) {
 	if !slices.Contains(v.warnings, c) {
@@ -252,11 +276,7 @@ func rdRun(ctx context.Context, dir, backend string, e rdEntry, out string) rdRe
 		err = rdCalibration(ctx, &r, &v, e, recs, backend)
 	}
 	r.Wall = time.Since(t0)
-	for i := range v.reads {
-		r.Used += v.used[i]
-		r.Ahead += v.reads[i] - v.used[i]
-		r.Captures += v.totals[i]
-	}
+	v.fill(&r)
 	r.Warnings = v.warnings
 	if err != nil {
 		r.Pass, r.Detail = false, err.Error()
@@ -268,9 +288,6 @@ func rdTransfer(ctx context.Context, r *rdResult, v *rdEvents, e rdEntry, recs [
 	rep, err := Decode(ctx, DecodeOptions{Recordings: recs, OutputDir: out, Backend: backend, Progress: v.see})
 	if s := v.stats; s != nil {
 		r.FramesSeen, r.Frames, r.Clean = s.FramesSeen, s.FramesTotal, s.CleanFraction
-	}
-	if !v.repair.IsZero() && !v.lastRead.IsZero() {
-		r.Tail = v.repair.Sub(v.lastRead)
 	}
 	if err != nil {
 		return fmt.Errorf("decode: %w", err)
@@ -313,18 +330,20 @@ func rdCalibration(ctx context.Context, r *rdResult, v *rdEvents, e rdEntry, rec
 		}
 	}
 	p := rec.Profile
-	got := rdSettingOf(p.FPS, p.Cell, p.Modulation, p.Protection, rec.BytesPerSec, rec.Measured).String()
-	gotEst := "none"
+	got := rdSettingOf(p.FPS, p.Cell, p.Modulation, p.Protection, rec.BytesPerSec, rec.Measured)
+	var gotEst *rdSetting
+	estText := "none"
 	if b := rec.BestEstablished; b != nil {
-		gotEst = rdSettingOf(b.FPS, b.Cell, b.Modulation, b.Protection, b.BytesPerSec, false).String()
+		s := rdSettingOf(b.FPS, b.Cell, b.Modulation, b.Protection, b.BytesPerSec, false)
+		gotEst, estText = &s, s.String()
 	}
-	r.Detail = got + "; established " + gotEst
+	r.Detail = got.String() + "; established " + estText
 	var bad []string
-	if want := e.Recommendation.String(); got != want {
-		bad = append(bad, "recommended "+got+", want "+want)
+	if want := *e.Recommendation; !got.agrees(want) {
+		bad = append(bad, "recommended "+got.String()+", want "+want.String())
 	}
-	if want := e.Established; want != nil && gotEst != want.String() {
-		bad = append(bad, "established "+gotEst+", want "+want.String())
+	if want := e.Established; want != nil && (gotEst == nil || !gotEst.agrees(*want)) {
+		bad = append(bad, "established "+estText+", want "+want.String())
 	}
 	if len(bad) > 0 {
 		return errors.New(strings.Join(bad, "; "))
@@ -424,17 +443,34 @@ func (r rdResult) row() string {
 		r.Wall.Round(100*time.Millisecond), r.FramesSeen, r.Frames, clean, r.Used, r.Captures, tail, warns, r.Detail)
 }
 
+// rdSkip returns the manifest's folder, or why TestRealDevice skips; long is whether the long
+// tests are on.
+func rdSkip(long bool) (dir, reason string) {
+	const how = " (go run ./tools/dev realdevice sets what it needs)"
+	dir = os.Getenv(recordingsVar)
+	switch {
+	case os.Getenv("GITHUB_ACTIONS") == "true":
+		return "", "the real-device harness runs on the owner's machine only, never in CI"
+	case os.Getenv(realdeviceVar) != "1":
+		return "", "the real-device harness runs only with " + realdeviceVar + "=1" + how
+	case dir == "":
+		return "", "the real-device harness needs " + recordingsVar + ", the folder holding " + rdManifestName + how
+	case !long:
+		return "", "the real-device harness is long only" + how
+	}
+	if _, err := os.Stat(filepath.Join(dir, rdManifestName)); err != nil {
+		return "", "no " + rdManifestName + " in " + recordingsVar + "'s folder"
+	}
+	return dir, ""
+}
+
 // TestRealDevice runs every entry of the manifest in QRVT_RECORDINGS, each as a subtest named
 // after the entry, and fails each entry that does not give its expected outcome. Long only, and
 // on the owner's machine only: go run ./tools/dev realdevice.
 func TestRealDevice(t *testing.T) {
-	dir := os.Getenv(recordingsVar)
-	if dir == "" {
-		t.Skip("the real-device harness runs on the owner's machine only, never in CI: set " + recordingsVar +
-			" to the folder holding " + rdManifestName + " (go run ./tools/dev realdevice)")
-	}
-	if os.Getenv("QRVT_LONG_TESTS") != "1" {
-		t.Skip("the real-device harness is long only: set QRVT_LONG_TESTS=1 too (go run ./tools/dev realdevice sets both)")
+	dir, reason := rdSkip(os.Getenv("QRVT_LONG_TESTS") == "1")
+	if reason != "" {
+		t.Skip(reason)
 	}
 	m, err := rdLoad(dir)
 	if err != nil {

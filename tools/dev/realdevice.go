@@ -15,14 +15,14 @@ const recordingsVar = "QRVT_RECORDINGS"
 
 // realdeviceCommand returns the environment and `go test` arguments that run the root package's
 // TestRealDevice over the manifest in dir: alone, uncached, without a time limit (a 4K
-// calibration recording takes most of an hour), with the release build's tags and the long tests
-// on. only, when set, narrows the run to the entries whose subtest name matches it.
+// calibration recording takes most of an hour), with the release build's tags, the long tests on
+// and QRVT_REALDEVICE=1, which only this task sets. only, when set, narrows the run to the entries whose subtest name matches it.
 func realdeviceCommand(dir, only, tags string) (env, goArgs []string) {
 	run := "^TestRealDevice$"
 	if only != "" {
 		run += "/" + only
 	}
-	env = []string{"CGO_ENABLED=0", longTestsVar + "=1", recordingsVar + "=" + dir}
+	env = []string{"CGO_ENABLED=0", longTestsVar + "=1", "QRVT_REALDEVICE=1", recordingsVar + "=" + dir}
 	return env, goTest(tags, "-run", run, "-v", "-count=1", "-timeout=0", ".")
 }
 
