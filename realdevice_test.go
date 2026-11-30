@@ -220,6 +220,12 @@ func (v *rdEvents) see(e Event) {
 	}
 }
 
+func (v *rdEvents) fill(r *rdResult) {}
+
+const realdeviceVar = "QRVT_REALDEVICE"
+
+func rdSkip(long bool) (dir, reason string) { return "", "" }
+
 func (v *rdEvents) warn(c WarningCode) {
 	if !slices.Contains(v.warnings, c) {
 		v.warnings = append(v.warnings, c)

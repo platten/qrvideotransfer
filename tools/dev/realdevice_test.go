@@ -13,7 +13,7 @@ import (
 // folder as given; -run narrows it to the matching entries.
 func TestRealdeviceCommand(t *testing.T) {
 	env, args := realdeviceCommand("/rec", "", "noasm,nounsafe")
-	if !slices.Equal(env, []string{"CGO_ENABLED=0", longTestsVar + "=1", recordingsVar + "=/rec"}) {
+	if !slices.Equal(env, []string{"CGO_ENABLED=0", longTestsVar + "=1", "QRVT_REALDEVICE=1", recordingsVar + "=/rec"}) {
 		t.Errorf("env %v", env)
 	}
 	want := []string{"test", "-tags=noasm,nounsafe", "-run", "^TestRealDevice$", "-v", "-count=1", "-timeout=0", "."}

@@ -59,6 +59,11 @@ func TestRealDeviceManifest(t *testing.T) {
 		{`{"version": 1, "entries": [{"name": "A", "kind": "calibration", "recordings": ["a"], ` + rec + `, "established": {"fps": 30, "cell": 8, "mode": "gray4", "protection": "normal", "kib_per_sec": 1, "measured": true}}]}`, "never measured"},
 		{`{"version": 1, "entries": [{"name": "A", "kind": "decode", "recordings": ["a"]}]}`, `kind "decode"`},
 		{`not json`, rdManifestName},
+		{`{"version": 1, "entries": [` + transfer + `]} {}`, "after the manifest"},
+		{`{"version": 1, "entries": [` + transfer + `]} x`, "after the manifest"},
+		{`{"version": 1, "entries": [{"name": "A/B", "kind": "transfer", "recordings": ["a"], "sha256": "` + sum + `"}]}`, `"A/B" holds a /`},
+		{`{"version": 1, "entries": [{"name": "A B", "kind": "transfer", "recordings": ["a"], "sha256": "` + sum + `"}, ` +
+			`{"name": "A_B", "kind": "transfer", "recordings": ["b"], "sha256": "` + sum + `"}]}`, `entry 2: "A_B" named twice`},
 	} {
 		m, err := rdLoad(writeManifest(t, c.manifest))
 		switch {
@@ -104,6 +109,12 @@ func TestRealDeviceOutputHash(t *testing.T) {
 	h := sha256.Sum256([]byte(two + "  a\n" + one + "  z/b\n"))
 	if got, err := rdOutputHash(dir); err != nil || got != hex.EncodeToString(h[:]) {
 		t.Errorf("two files: %s, %v", got, err)
+	}
+	// The walk visits m/x before m-n; byte order puts m-n first ('-' before '/').
+	x, mn := write("m/x", "third"), write("m-n", "fourth")
+	h = sha256.Sum256([]byte(two + "  a\n" + mn + "  m-n\n" + x + "  m/x\n" + one + "  z/b\n"))
+	if got, err := rdOutputHash(dir); err != nil || got != hex.EncodeToString(h[:]) {
+		t.Errorf("four files: %s, %v", got, err)
 	}
 	if _, err := rdOutputHash(filepath.Join(dir, "missing")); err == nil {
 		t.Error("a missing output accepted")
@@ -171,7 +182,7 @@ func TestRealDeviceTransfer(t *testing.T) {
 	r := got[0]
 	if !r.Pass || !strings.Contains(r.Detail, "SHA-256 as expected") || r.Wall <= 0 || r.Frames != rep.Frames || r.FramesSeen == 0 ||
 		r.FramesSeen > r.Frames || r.Clean <= 0 || r.Clean > 1 || r.Used == 0 || r.Used >= r.Captures || r.Captures != int64(6*rep.Frames) ||
-		r.Ahead < 0 || r.Used+r.Ahead > r.Captures || r.Tail < 0 || r.Tail > time.Minute {
+		r.Ahead <= 0 || r.Used+r.Ahead > r.Captures || r.Tail < 0 || r.Tail > time.Minute {
 		t.Errorf("simulated recording: %+v", r)
 	}
 	if row := r.row(); !strings.HasPrefix(row, "Simulated, recording 1 | transfer | PASS | ") ||
@@ -224,6 +235,16 @@ func TestRealDeviceCalibration(t *testing.T) {
 		!strings.Contains(r.Detail, "established 30 fps, cell 8, gray4 normal, 215.6 KiB/s, want 30 fps, cell 8, gray4 normal, 215.7 KiB/s") {
 		t.Errorf("differing: %+v", r)
 	}
+	for _, c := range []struct {
+		kib  float64
+		pass bool
+	}{{262.44, true}, {262.36, true}, {262.46, false}, {262.34, false}} { // within 0.05 KiB/s
+		e.Recommendation = &rdSetting{FPS: 30, Cell: 8, Mode: "gray4", Protection: "fast", KiBPerSec: c.kib, Measured: true}
+		e.Established = est
+		if r = rdRun(context.Background(), t.TempDir(), testSpec, e, ""); r.Pass != c.pass {
+			t.Errorf("expected %.2f KiB/s against 262.4: %+v", c.kib, r)
+		}
+	}
 	a.Established = nil
 	e.Recommendation, e.Established = want, nil // the best established setting is not checked
 	if r = rdRun(context.Background(), t.TempDir(), testSpec, e, ""); !r.Pass || !strings.HasSuffix(r.Detail, "; established none") {
@@ -239,5 +260,84 @@ func TestRealDeviceCalibration(t *testing.T) {
 	if r = rdRun(context.Background(), t.TempDir(), testSpec, e, ""); r.Pass || !strings.HasPrefix(r.Detail, "calibrate read: ") ||
 		len(r.Warnings) != 1 || r.Warnings[0] != WarnClipping {
 		t.Errorf("calibration error: %+v", r)
+	}
+}
+
+// TestRealDeviceEvents: the harness's counts and tail from canned events, one recording and two:
+// the captures applied are the last progress event's, those read ahead the finished event's
+// beyond them, and the tail runs from the last progress event to the repair's start.
+func TestRealDeviceEvents(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	ms := time.Millisecond
+	for _, c := range []struct {
+		name                  string
+		events                []Event
+		used, ahead, captures int64
+		tail                  time.Duration
+	}{
+		{"one recording", []Event{
+			{Stage: StageDecodeVideo, Kind: KindStarted, Total: 10},
+			{Stage: StageDecodeVideo, Kind: KindProgress, Done: 4, Time: t0.Add(-time.Second)},
+			{Stage: StageDecodeVideo, Kind: KindProgress, Done: 5, Time: t0},
+			{Stage: StageDecodeVideo, Kind: KindFinished, Done: 7, Total: 10, Time: t0.Add(100 * ms)},
+			{Stage: StageRepair, Kind: KindStarted, Time: t0.Add(300 * ms)},
+		}, 5, 2, 10, 300 * ms},
+		{"two recordings", []Event{
+			{Stage: StageDecodeVideo, Kind: KindStarted, Total: 8},
+			{Stage: StageDecodeVideo, Kind: KindProgress, Done: 8, Time: t0.Add(-time.Second)},
+			{Stage: StageDecodeVideo, Kind: KindFinished, Done: 8, Total: 8, Time: t0.Add(-time.Second)},
+			{Stage: StageDecodeVideo, Kind: KindStarted, Total: 10},
+			{Stage: StageDecodeVideo, Kind: KindProgress, Done: 3, Time: t0},
+			{Stage: StageDecodeVideo, Kind: KindFinished, Done: 6, Total: 10, Time: t0.Add(10 * ms)},
+			{Stage: StageRepair, Kind: KindStarted, Time: t0.Add(50 * ms)},
+		}, 11, 3, 18, 50 * ms},
+		{"no repair", []Event{
+			{Stage: StageDecodeVideo, Kind: KindStarted, Total: 4},
+			{Stage: StageDecodeVideo, Kind: KindProgress, Done: 4, Time: t0},
+			{Stage: StageDecodeVideo, Kind: KindFinished, Done: 4, Total: 4, Time: t0},
+		}, 4, 0, 4, -1},
+	} {
+		var v rdEvents
+		for _, e := range c.events {
+			v.see(e)
+		}
+		r := rdResult{Tail: -1}
+		v.fill(&r)
+		if r.Used != c.used || r.Ahead != c.ahead || r.Captures != c.captures || r.Tail != c.tail {
+			t.Errorf("%s: used %d, ahead %d, captures %d, tail %v; want %d, %d, %d, %v", c.name, r.Used, r.Ahead, r.Captures, r.Tail,
+				c.used, c.ahead, c.captures, c.tail)
+		}
+	}
+}
+
+// TestRealDeviceSkips: TestRealDevice runs only when the realdevice task's QRVT_REALDEVICE=1,
+// QRVT_RECORDINGS and the long tests are all set, outside GitHub Actions, and the folder holds a
+// manifest; otherwise it skips, saying why. An exported QRVT_RECORDINGS alone, as the S2 pattern
+// checks use it, does not pull it into a long run.
+func TestRealDeviceSkips(t *testing.T) {
+	dir := writeManifest(t, "{}")
+	for _, c := range []struct {
+		ci, realdevice, recordings string
+		long                       bool
+		reason                     string
+	}{
+		{"", "1", dir, true, ""},
+		{"true", "1", dir, true, "never in CI"},
+		{"", "", dir, true, realdeviceVar},
+		{"", "0", dir, true, realdeviceVar},
+		{"", "1", "", true, recordingsVar},
+		{"", "1", dir, false, "long only"},
+		{"", "1", t.TempDir(), true, rdManifestName},
+	} {
+		t.Setenv("GITHUB_ACTIONS", c.ci)
+		t.Setenv(realdeviceVar, c.realdevice)
+		t.Setenv(recordingsVar, c.recordings)
+		got, reason := rdSkip(c.long)
+		switch {
+		case c.reason == "" && (reason != "" || got != dir):
+			t.Errorf("%+v: %q, skipped: %s", c, got, reason)
+		case c.reason != "" && !strings.Contains(reason, c.reason):
+			t.Errorf("%+v: skipped %q, want a reason naming %q", c, reason, c.reason)
+		}
 	}
 }
