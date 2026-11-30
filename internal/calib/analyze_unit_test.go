@@ -144,37 +144,54 @@ func TestAnalyzeRecompressedAll(t *testing.T) {
 	}
 }
 
-// ExposureTooLong: a capture showing no single code frame counts only in a step whose display
-// rate the camera films (condition 1); at the camera's own rate every capture spans two frames.
+// ExposureTooLong is raised for a step only when the camera films its display rate (condition 1),
+// fewer than PassFrames of its code frames were seen, and more than half its captures show no
+// single code frame. A step whose frames were all seen never raises it: a 60 fps camera on a 12 fps
+// display straddles a frame change in about one capture in five by design.
 func TestAnalyzeExposure(t *testing.T) {
-	plan := &Plan{Segments: []Segment{{Slot: Slot{Rate: 12}}, {Slot: Slot{Rate: 30}}, {Slot: Slot{Rate: 60}}}}
+	// 4-second steps: 48, 120 and 240 code frames; a 60 fps camera takes about 240 captures of each.
+	plan := &Plan{Segments: []Segment{{Slot: Slot{Rate: 12, CodeFrames: 48}}, {Slot: Slot{Rate: 30, CodeFrames: 120}},
+		{Slot: Slot{Rate: 60, CodeFrames: 240}}}}
+	type st struct {
+		captures, unclean int64
+		seen              int
+	}
 	for _, c := range []struct {
-		fps     float64
-		unclean [3]int64
-		want    string
+		name string
+		fps  float64
+		segs [3]st
+		want string
 	}{
-		{59.96, [3]int64{0, 0, 9}, ""},
-		{59.96, [3]int64{0, 2, 9}, "30 fps"},
-		{59.96, [3]int64{1, 0, 0}, "12 fps"},
-		{30, [3]int64{0, 5, 0}, ""},
-		{30, [3]int64{3, 5, 0}, "12 fps"},
-		{120, [3]int64{0, 0, 1}, "60 fps"},
+		{"a real 59.96 fps recording: every frame seen, 1 capture in 5 unclean at 12 fps, half at 30, all at 60", 59.96,
+			[3]st{{240, 48, 48}, {240, 120, 120}, {240, 240, 200}}, ""},
+		{"a long exposure: most captures blend two frames and frames are missed", 59.96,
+			[3]st{{240, 200, 20}, {240, 120, 120}, {240, 240, 0}}, "12 fps"},
+		{"at 30 fps", 59.96, [3]st{{240, 48, 48}, {240, 230, 30}, {240, 240, 0}}, "30 fps"},
+		{"most captures unclean but every frame seen", 59.96, [3]st{{240, 200, 48}, {240, 239, 120}, {240, 240, 0}}, ""},
+		{"frames missed but few captures unclean", 59.96, [3]st{{240, 30, 10}, {240, 60, 30}, {240, 240, 0}}, ""},
+		{"exactly PassFrames seen", 59.96, [3]st{{240, 200, 48}, {240, 200, 108}, {240, 240, 0}}, ""},
+		{"just under PassFrames seen", 59.96, [3]st{{240, 200, 48}, {240, 200, 107}, {240, 240, 0}}, "30 fps"},
+		{"exactly half the captures unclean", 59.96, [3]st{{240, 120, 10}, {240, 0, 120}, {240, 240, 0}}, ""},
+		{"just over half unclean", 59.96, [3]st{{240, 121, 10}, {240, 0, 120}, {240, 240, 0}}, "12 fps"},
+		{"a camera at the display rate", 30, [3]st{{120, 24, 48}, {120, 120, 10}, {}}, ""},
+		{"a 120 fps camera at 60", 120, [3]st{{480, 96, 48}, {480, 240, 120}, {480, 400, 100}}, "60 fps"},
+		{"no captures", 59.96, [3]st{}, ""},
 	} {
 		var got []string
 		var text string
 		a := &analysis{plan: plan, segs: make([]segStats, 3), warn: func(code, t string) { got, text = append(got, code), t }}
-		for i, n := range c.unclean {
-			a.segs[i].unclean = n
+		for i, s := range c.segs {
+			a.segs[i].captures, a.segs[i].unclean, a.segs[i].seen = s.captures, s.unclean, s.seen
 		}
 		a.exposure(Camera{FPS: c.fps})
 		if c.want == "" {
 			if len(got) != 0 {
-				t.Errorf("%v fps, %v: %v", c.fps, c.unclean, got)
+				t.Errorf("%s: %v %q", c.name, got, text)
 			}
 			continue
 		}
 		if len(got) != 1 || got[0] != pipeline.WarnExposureTooLong || !strings.Contains(text, "the "+c.want+" steps") {
-			t.Errorf("%v fps, %v: %v %q", c.fps, c.unclean, got, text)
+			t.Errorf("%s: %v %q", c.name, got, text)
 		}
 	}
 }
