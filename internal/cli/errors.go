@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	qrvt "github.com/platten/qrvideotransfer"
+	"github.com/platten/qrvideotransfer/internal/frame"
 )
 
 // Exit codes, returned by [ExitCode].
@@ -115,6 +116,13 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		} else {
 			g = "No flag raises it: the input is unusual, damaged or hostile."
 		}
+	case errors.Is(err, frame.ErrDescriptor):
+		// Codeword 0 decoded, but the stream descriptor it holds was refused (FORMAT.md section 10):
+		// its CRC, or a field against the frame header. The error and exit 1 stay (designer's ruling,
+		// M5); this says what it means and what to check.
+		g = "The stream descriptor was read but is not one qrvt can read: the video was made by another program or a newer " +
+			"qrvt, or was altered. Nothing was written. Check that the video playing is one qrvt encode wrote, and update " +
+			"qrvt if a newer one made it."
 	case errors.As(err, &ver):
 		g = fmt.Sprintf("The video uses %s %d, which this qrvt cannot read: it was made by a newer qrvt or another program. "+
 			"Update qrvt, or use the program that made the video.", ver.What, ver.Value)

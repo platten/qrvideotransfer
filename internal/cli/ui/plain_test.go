@@ -58,6 +58,20 @@ func TestQuiet(t *testing.T) {
 	}
 }
 
+// TestPlainWarnOnce: a warning printed live is not printed again after the summary; one the
+// summary alone carries, or one of the same code with another text, is.
+func TestPlainWarnOnce(t *testing.T) {
+	a := qrvt.Warning{Code: qrvt.WarnExposureTooLong, Text: "too long"}
+	b := qrvt.Warning{Code: qrvt.WarnClipping, Text: "clips"}
+	c := qrvt.Warning{Code: qrvt.WarnExposureTooLong, Text: "another text"}
+	_, errOut := play(t, Options{Mode: Plain}, Info{Command: "calibrate read"},
+		[]qrvt.Event{{Stage: qrvt.StageDemodulate, Kind: qrvt.KindWarning, Warn: &a}}, &Summary{Title: "t", Warnings: []qrvt.Warning{a, b, c}}, nil)
+	want := "qrvt calibrate read\nwarning: ExposureTooLong: too long\nwarning: Clipping: clips\nwarning: ExposureTooLong: another text\n"
+	if errOut != want {
+		t.Errorf("stderr %q, want %q", errOut, want)
+	}
+}
+
 func TestPause(t *testing.T) {
 	want := errors.New("fn")
 	for _, m := range []Mode{Plain, Quiet, JSON} {

@@ -236,8 +236,9 @@ func (p *PhaseField) Phase(i int) (int, bool) {
 	return 0, false
 }
 
-// Clean reports whether any cell counts for some phase. A capture where none does is unusable and
-// raises the ExposureTooLong warning (DESIGN.md section 7, rule 10).
+// Clean reports whether any cell counts for some phase. A capture where none does is unusable;
+// ExposureTooLong is raised only when most of a recording's captures are unusable, frames were
+// missed and the camera films the display rate (DESIGN.md section 7, rule 10, and section 13).
 func (p *PhaseField) Clean() bool {
 	for i := range p.Weights {
 		if _, ok := p.Phase(i); ok {

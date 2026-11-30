@@ -407,14 +407,17 @@ func stepFields(steps []qrvt.CalibrationStep) []ui.Field {
 			if p.Codewords > 0 {
 				pct = 100 * float64(p.Decoded) / float64(p.Codewords)
 			}
+			// The margin is shown whether or not the setting is established, and the
+			// establishment beside it, so that two steps that decoded alike read alike.
 			mark := ""
 			switch {
-			case p.Passed && p.Established:
-				mark = ", passed"
 			case p.Margin:
 				mark = ", passed with margin"
 			case p.Passed:
-				mark = ", passed, not established"
+				mark = ", passed"
+			}
+			if mark != "" && !p.Established {
+				mark += ", not established"
 			}
 			val += fmt.Sprintf(" %s %.0f%%%s", protectionName(p.Protection), pct, mark)
 		}

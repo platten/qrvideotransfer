@@ -143,8 +143,9 @@ type decoder struct {
 	warnings         []Warning
 	warned           map[string]bool
 
-	diag diagnostics // what the captures showed short of a code
-	lock lockTrack   // the decoded transfer's clean fractions pass after pass
+	diag diagnostics   // what the captures showed short of a code
+	lock lockTrack     // the decoded transfer's clean fractions pass after pass
+	exp  exposureCount // the recording's captures of the transfer, for ExposureTooLong
 }
 
 func (d *decoder) close() {
@@ -168,6 +169,12 @@ func (d *decoder) warn(s Stage, code, text string) {
 	d.emit.warn(s, w)
 }
 
+// exposure raises ExposureTooLong, once per decode, when the recording just read, probed as info,
+// meets calibrate's criterion (ExposureBlends).
+func (d *decoder) exposure(info *video.ClipInfo) {
+	exposureWarn(d.warn, info, d.desc, d.framesSeen, d.stats.FramesTotal, d.exp)
+}
+
 func (d *decoder) sendStats() {
 	if d.located > 0 {
 		d.stats.CleanFraction = d.cleanSum / float64(d.located)
@@ -180,8 +187,10 @@ func (d *decoder) sendStats() {
 	d.emit.send(Event{Stage: StageDemodulate, Kind: KindStats, Stats: &st})
 }
 
-// recording reads one recording through the vision workers, adding every capture's soft bits.
+// recording reads one recording through the vision workers, adding every capture's soft bits,
+// then judges its exposure.
 func (d *decoder) recording(ctx context.Context, path string) error {
+	d.exp = exposureCount{}
 	read, info, err := d.scanRun.recording(ctx, path, func(r *captureResult, read, frames int64) (bool, error) {
 		if err := d.apply(*r); err != nil {
 			return false, err
@@ -198,6 +207,7 @@ func (d *decoder) recording(ctx context.Context, path string) error {
 	if err := d.flush(); err != nil {
 		return err
 	}
+	d.exposure(info)
 	d.emit.stage(StageDecodeVideo, KindFinished, read, info.Frames, UnitFrames)
 	d.sendStats()
 	return nil
@@ -236,13 +246,10 @@ func (d *decoder) add(r captureResult) error {
 		return nil // another transfer, or a false header: counted as a capture, nothing more
 	}
 	d.located++
+	d.exp.see(&r)
 	if r.cells > 0 {
 		d.cleanSum += float64(r.clean) / float64(r.cells)
 		d.lock.see(r.first, r.index, float32(r.clean)/float32(r.cells))
-	}
-	if r.clean == 0 {
-		d.warn(StageDemodulate, WarnExposureTooLong, "No part of a capture shows a single code frame: "+
-			"the exposure is too long for the display rate. Lower the display rate or brighten the screen.")
 	}
 	g := d.geom
 	for _, ph := range r.phases {
