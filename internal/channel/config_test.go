@@ -33,7 +33,7 @@ func presetTables(t *testing.T) (rows map[string][]string, names []string) {
 		for k := range cells {
 			cells[k] = strings.TrimSpace(cells[k])
 		}
-		if len(cells) != 7 || strings.HasPrefix(cells[0], "---") || cells[1] == "Video" {
+		if len(cells) != len(presets)+1 || strings.HasPrefix(cells[0], "---") || cells[1] == "Video" {
 			continue
 		}
 		if cells[0] == "" {

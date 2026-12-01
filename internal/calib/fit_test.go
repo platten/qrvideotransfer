@@ -19,7 +19,7 @@ import (
 	"github.com/platten/qrvideotransfer/internal/video"
 )
 
-// The handheld preset fitted to one phone (DESIGN.md section 15, "Fitted to one phone"): simulated
+// The preset fitted to one phone, handheld-g1 (DESIGN.md section 15, "Fitted to one phone"): simulated
 // calibration of Phone A's plan, a 3200 x 2000 display filmed handheld by a 3840 x 2160 camera at
 // 60 fps, against Phone A's real per-step results.
 
@@ -63,7 +63,7 @@ var phoneA = []phoneAStep{
 
 // Phone A's plan and camera. Fill puts the untilted screen at Phone A's 6.8 camera pixels per
 // cell on 8-pixel cells (6.8 x 400 / 3840); it is the user's distance, not the camera's, so the
-// fit overrides it and the preset keeps section 11's handheld fill.
+// fit overrides it and the presets keep section 11's handheld fill.
 const (
 	phoneAW, phoneAH = 3200, 2000
 	phoneAFill       = 6.8 * 400 / 3840
@@ -293,8 +293,9 @@ func fitTable(rows []fitRow) string {
 }
 
 // The fit's sweep, run once (DESIGN.md section 15, "Fitted to one phone"): defocus blur, the
-// brightness knob, and colour noise reduction, the colour knob, of the handheld preset as it was
-// before the fit (blur 1.5, colour noise reduction 0.5); everything else is the preset's.
+// brightness knob, and colour noise reduction, the colour knob, of the handheld preset (blur 1.5,
+// colour noise reduction 0.5); everything else is handheld's. It chose blur 0.8 and colour noise
+// reduction 0.5, handheld-g1.
 var (
 	sweepBlur     = []float64{1.5, 1.2, 1.0, 0.8, 0.6}
 	sweepChromaNR = []float64{0.5, 1}
@@ -330,19 +331,20 @@ func TestHandheldFitSweep(t *testing.T) {
 	t.Logf("chosen: blur %.1f, colour noise reduction %.1f, %d fitted steps differ", bestBlur, bestNR, best)
 }
 
-// TestHandheldFitsPhoneA (long only): the handheld preset reproduces Phone A's real per-step pass
-// and fail within fitTolerance (DESIGN.md section 15, "Fitted to one phone").
+// TestHandheldFitsPhoneA (long only, about 4 minutes): the preset fitted to one phone,
+// handheld-g1, reproduces Phone A's real per-step pass and fail within fitTolerance (DESIGN.md
+// section 15, "Fitted to one phone").
 func TestHandheldFitsPhoneA(t *testing.T) {
 	if os.Getenv("QRVT_LONG_TESTS") != "1" {
 		t.Skip("long test: QRVT_LONG_TESTS=1")
 	}
-	c, err := channel.Preset("handheld")
+	c, err := channel.Preset("handheld-g1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t0 := time.Now()
 	rows, bad := fitRun(t, c)
-	t.Logf("handheld against Phone A (%.0f s; * fitted, ! differs):\n%s", time.Since(t0).Seconds(), fitTable(rows))
+	t.Logf("handheld-g1 against Phone A (%.0f s; * fitted, ! differs):\n%s", time.Since(t0).Seconds(), fitTable(rows))
 	if bad > fitTolerance {
 		t.Errorf("%d fitted steps differ from Phone A's, more than %d", bad, fitTolerance)
 	}
