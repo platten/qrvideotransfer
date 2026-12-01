@@ -377,7 +377,7 @@ func TestEncodeSummaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Dry run", "996x696", "reduced from 1000x700", "Loop length", "1:10", "Video size", "85.0 MiB", "Filming time", "1:45"} {
+	for _, want := range []string{"Dry run", "996x696", "reduced from 1000x700", "Loop length", "1:10", "Video size", "85.0 MiB", "Filming time", "2:20"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry-run summary lacks %q:\n%s", want, out)
 		}

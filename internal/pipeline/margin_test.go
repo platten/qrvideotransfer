@@ -94,3 +94,24 @@ func TestCapturesRecordedAddUp(t *testing.T) {
 		t.Errorf("enough after %d of %d captures, want after more than %d, of %d", dr.Stats.Captures, dr.CapturesRecorded, cut, 2*cut)
 	}
 }
+
+// TestRecordedCount: the captures recorded are the probes' frame counts summed, and unknown (0)
+// once any probe did not know its count, whichever recording that was.
+func TestRecordedCount(t *testing.T) {
+	for _, c := range []struct {
+		frames []int64
+		want   int64
+	}{
+		{[]int64{41, 0}, 0},
+		{[]int64{0, 41}, 0},
+		{[]int64{41, 41}, 82},
+	} {
+		var r recordedCount
+		for _, f := range c.frames {
+			r.add(f)
+		}
+		if got := r.total(); got != c.want {
+			t.Errorf("frames %v: total %d, want %d", c.frames, got, c.want)
+		}
+	}
+}
