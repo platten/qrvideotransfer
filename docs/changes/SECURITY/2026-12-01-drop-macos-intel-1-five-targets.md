@@ -1,0 +1,1 @@
+Sections 2 and 9.3 (owner's decision of 2026-12-01, which dropped macOS Intel): the scope table says that macOS Intel (darwin/amd64) is not supported, so no binary is built, released or tested for it; the HEVC fast-path tests run on all five runners. The measurements taken on the macos-26-intel runner stay as measured. No bound changes.

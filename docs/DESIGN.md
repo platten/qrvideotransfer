@@ -64,7 +64,7 @@ The tool is written in Go. Security was the reason Rust was raised, and it does 
 | Official guidance | NSA/CISA list both as memory-safe languages | Same |
 | Parsing untrusted video | ffmpeg inside the wazero sandbox; no published sandbox advisories, though less scrutinised. Every codec, HEVC included, is decoded in the sandbox; a pure-Go HEVC decoder outside it is only an opt-in fast path (section 12) | wasmtime is heavily fuzzed but had several sandbox-escape CVEs in 2024-26, two rated critical in October 2026. The pure-Rust H.264 and HEVC decoders are all under 8 months old with single maintainers |
 | Unpacking and crypto | Standard-library tar; the reference age implementation | tar crate: two CVEs in 2026. zstd binding (C code): three advisories in October 2026. age crate still labelled beta |
-| Static binary on six targets | Pure Go, no C in the process | wasmtime is lowest-tier on Linux-musl and Windows-arm64; C libraries need a toolchain per target |
+| Static binary on five targets | Pure Go, no C in the process | wasmtime is lowest-tier on Linux-musl and Windows-arm64; C libraries need a toolchain per target |
 | Decode speed | wazero about 4.7x slower than native in the one benchmark found (cryptography, not video) | wasmtime about 2.4x in the same benchmark |
 | Tooling | Fuzzing and coverage built in; GoReleaser covers every release channel | Good tools, more assembly; fuzzing needs the nightly compiler |
 
@@ -327,7 +327,7 @@ shortened so that each codeword carries exactly one shard and a CRC-32C.
   (5.73 against 6.03 mean iterations) and 19.7 against 18.9 Mbit/s at 3.0 dB (3.55 against 3.67): the
   new decoder is no slower, because it needs fewer iterations.
 - Release builds must not depend on a Go experiment or an amd64-only package. The portable decoder is
-  the default on all six targets; a SIMD path may exist only as an optional build behind a build tag,
+  the default on all five targets; a SIMD path may exist only as an optional build behind a build tag,
   tested to give output identical to the portable decoder.
 - The matrices must come from the standard, not from memory. A wrong table still gives a
   self-consistent code, so the guard is an error-rate test against published curves (`TestErrorRate`):
@@ -1145,7 +1145,7 @@ Costs a user should expect:
       The copy instance's temporary directory may hold at most twice the input's size plus 64 MiB
       (`video.FastPathCopySize`, checked once a second). When the engine takes over, the old decoder
       is abandoned without a flush. A CI step runs the package's tests with
-      `-tags unsandboxedhevc,noasm,nounsafe` on all six runners, and `tools/dev fuzz` adds the tag, so
+      `-tags unsandboxedhevc,noasm,nounsafe` on all five runners, and `tools/dev fuzz` adds the tag, so
       `FuzzFastPathNAL` is fuzzed.
     - The decoder's assembly is excluded, and the flag does not ship until it can be. Its `noasm` build
       tag is global: `klauspost/reedsolomon` and
@@ -2048,7 +2048,7 @@ exemption (section 19). At the preset's 4K camera, 6.4, it meets the condition.
 | | macOS and Linux | Windows | Does |
 | --- | --- | --- | --- |
 | Setup | `scripts/setup.sh` | `scripts/setup.ps1` | Installs or verifies pinned Go from the official go.dev archive (SHA-256 pinned in the script), git through Homebrew, apt, dnf, pacman or winget, and the pinned development tools through `tools/dev install-tools`. Native ffmpeg and wasmtime (`--spike`), zig and qemu (`--cross`) are optional |
-| Build | `scripts/build.sh` | `scripts/build.ps1` | Static build for the host, or all six targets |
+| Build | `scripts/build.sh` | `scripts/build.ps1` | Static build for the host, or all five targets |
 | Test | `scripts/test.sh` | `scripts/test.ps1` | Unit and integration tests with the coverage gate; options for fuzzing, the simulator matrix and real recordings |
 
 The setup scripts stand alone, because Go may not be installed yet: they install or verify Go itself and
@@ -2082,12 +2082,16 @@ section 13).
 
 ## 17. CI and release
 
-- **Each pull request** (`ci.yml`): lint; tests on Linux, macOS and Windows for amd64 and arm64; race
-  detector; coverage gate; vulnerability scan; static-build check for all six targets; release snapshot;
-  licence-compatibility check; workflow policy and actionlint; short fuzz runs (10 s per target); docs
-  build once the website exists (M8). Builds and ordinary tests run with `CGO_ENABLED=0`. The race
+- **Targets.** Five: linux/amd64, linux/arm64, darwin/arm64, windows/amd64 and windows/arm64.
+  **macOS Intel (darwin/amd64) is not supported** (owner's decision, 2026-12-01): no build,
+  release archive, Homebrew artefact or CI runner for it. Measurements below taken on the
+  macos-26-intel runner before then stay as measured.
+- **Each pull request** (`ci.yml`): lint; tests on Linux and Windows for amd64 and arm64 and on
+  macOS for arm64; race detector; coverage gate; vulnerability scan; static-build check for all five
+  targets; release snapshot; licence-compatibility check; workflow policy and actionlint; short
+  fuzz runs (10 s per target); docs build once the website exists (M8). Builds and ordinary tests run with `CGO_ENABLED=0`. The race
   detector needs cgo on most systems and does not support windows/arm64, so race tests run with cgo on
-  the other five runners. Tests, the coverage gate, race tests and fuzzing are built with the release
+  the other four runners. Tests, the coverage gate, race tests and fuzzing are built with the release
   build tags (`RELEASE_TAGS`), so CI tests what ships; one amd64 runner also tests the untagged build.
   Lint runs on both builds. The setup scripts run with `--spike` on Linux, macOS and Windows runners,
   and `setup.sh` without it in Fedora and Arch Linux containers, so that every package-manager path and
@@ -2106,7 +2110,7 @@ section 13).
   and an addition). If every change adds or modifies a file on an allow-list of files that no test,
   build, script, workflow or release configuration reads (`tools/dev/changes.go`: `docs/FORMAT.md`,
   `docs/SECURITY.md`, `docs/IMPLEMENTATION_PROMPT.md`, the Markdown files directly in
-  `docs/spikes/`, and the change-log entries in `docs/changes/<document>/`), the six-runner checks, release snapshot, setup scripts and short fuzzing are
+  `docs/spikes/`, and the change-log entries in `docs/changes/<document>/`), the per-runner checks, release snapshot, setup scripts and short fuzzing are
   skipped; the workflow and licence checks and CodeQL still run. Every other event, every deletion,
   and any other changed file runs everything: code, tests, fixtures, golden files, build and release
   configuration, LICENSE, NOTICE, README, `docs/DESIGN.md` (whose preset tables `internal/channel`'s
@@ -2126,9 +2130,9 @@ section 13).
   other test binaries are not oversubscribing, and the package's tests assert wall-clock bounds
   (`EngineProbeTime`, stall stops) that held alone and failed on 4-vCPU runners when the other
   packages' test binaries ran beside it. CI tests them under that condition (`tools/dev`,
-  `isolatedRuns`). The cost, accepted by the owner, is longer coverage and race steps on the slowest
-  runner (macos-26-intel); the figures first given here could not be tied to a run that retested the
-  packages and are dropped.
+  `isolatedRuns`). The cost, accepted by the owner, is longer coverage and race steps on the then
+  slowest runner (macos-26-intel, since dropped); the figures first given here could not be tied to
+  a run that retested the packages and are dropped.
   Under the race detector `internal/vision` runs a smoke subset: every code path and goroutine
   boundary, with one or two poses or captures each and its concurrency tests in full, while its
   statistical assertions run only in the non-race test step (`raceEnabled`, `raceSize` and
@@ -2219,6 +2223,12 @@ section 13).
   slowest runner; if it grows again, the remedy is to move the heaviest package into the isolated
   step or to trim its always-on race cost, not another raise (section 19, M8). No test was removed
   or made long-only for it.
+  **macos-26-intel dropped (owner's decision, 2026-12-01).** The samples, figures and limits above
+  include that runner, then the slowest, and stay as measured and ruled: no limit was changed when
+  it left. Where its times set a limit (the slowest medians of both coverage steps, the HEVC fast
+  path and both race steps, the static build's cold case, and the job's 2.6 times its median job),
+  the limit probably leaves more room on the five runners than the rule would now give; that is not
+  re-measured, and the rule is reapplied to a new sample only by a designer's ruling.
   **The vulnerability scan** installs the pinned govulncheck (`tools/dev` `install-tools -only
   govulncheck`, v1.9.0, on the manual-update list of `tools.go`) and runs it over the default
   build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
@@ -2396,7 +2406,7 @@ section 13).
   covers the shipped engine. An advisory for either module, whether from a GitHub alert or from the CI
   vulnerability scan, is fixed by hand straight away, with the S1 measurements re-run. govulncheck over
   the default build (the
-  action, on all six runners) and over the release build (`tools/dev vulncheck`, for linux, darwin and
+  action, on all five runners) and over the release build (`tools/dev vulncheck`, for linux, darwin and
   windows). Every action is pinned by a full commit SHA with a
   version comment, every workflow declares top-level permissions (jobs widen them only where needed),
   and nothing runs on `pull_request_target`; a `tools/dev` test enforces this and CI also checks each
@@ -2456,7 +2466,7 @@ section 13).
   `TestStoreWriterProcess`). It is longer than `platforms -full` (about 48 minutes) on its own, so
   folding it into that task would take the pair past two hours; that run counts as the vision test
   trim's long run.
-  - *compile*: `go vet` and `go test -c` of every package for all six targets, `CGO_ENABLED=0`, with
+  - *compile*: `go vet` and `go test -c` of every package for all five targets, `CGO_ENABLED=0`, with
     no tags, the release build tags, and the release tags with the HEVC fast path's
     `unsandboxedhevc` (the set of CI's "HEVC fast-path tests" step). This catches build-constraint files, signature changes and
     code that compiles only on some systems.
@@ -2465,8 +2475,8 @@ section 13).
     -target …"`, `CGO_ENABLED=1`; found through `ZIG` or `PATH`, installed by `scripts/setup.sh
     --cross`). They build for linux/arm64, windows/amd64 (with the import library of
     `WaitOnAddress` and a low image base, without which the race runtime cannot map its shadow
-    memory), darwin/amd64 and darwin/arm64. windows/arm64 has no race detector, and linux/amd64 is the
-    test task's own `-race`. The darwin binaries are only built, and so are the linux/arm64 ones:
+    memory) and darwin/arm64. windows/arm64 has no race detector, and linux/amd64 is the test
+    task's own `-race`. The darwin binaries are only built, and so are the linux/arm64 ones:
     they need an aarch64 C library to run. The release stays pure Go with `CGO_ENABLED=0`.
   - *windows*: the windows/amd64 test binaries run through WSL interop, plain and race, each from
     its package directory in a copy of the module's files (tracked, and untracked but not ignored;

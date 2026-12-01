@@ -31,7 +31,7 @@ Two guarantees are the goal:
 | Hostile content reached through a genuine recording of a hostile screen | Scanning decoded files for malware |
 | Forged or altered transfers | Hiding that a transfer is taking place |
 | Confidentiality of the payload from someone else filming the screen, when a passphrase is used | Protecting a machine whose user account is already compromised |
-| The integrity of released binaries | |
+| The integrity of released binaries | macOS Intel (darwin/amd64): not supported, so no binary is built, released or tested for it (DESIGN.md section 17) |
 
 qrvt never opens, interprets or runs the files it decodes. Whether a decoded file is itself dangerous to
 open is for the receiver and their operating system to judge.
@@ -334,7 +334,7 @@ and of a slice, already fails. `TestCaptureLimits` has the engine write a portra
 and clips one even step over on the longer and the shorter side, refused from the probe (the probe's
 unit test and the fast path's parameter-set test cover one sample over), and a stream whose picture
 size changes, which stops when it does. With the fast-path tag (a CI step runs these
-tests on all six runners): the copy instance is stopped at its size bound, the engine's takeover abandons
+tests on all five runners): the copy instance is stopped at its size bound, the engine's takeover abandons
 the old decoder without flushing it, and two 0.6 s slices of one picture exceed a 1 s picture limit
 together.
 

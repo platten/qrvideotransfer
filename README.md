@@ -19,10 +19,15 @@ scripts/test.sh -race       # race detector (needs cgo)
 scripts/test.sh cover       # tests with the 95% per-package coverage gate
 scripts/test.sh lint        # golangci-lint
 scripts/test.sh fuzz -time 10s
-scripts/build.sh -all       # static builds for the six targets into dist/
+scripts/build.sh -all       # static builds for the five targets into dist/
 ```
 
 On Windows use the `.ps1` scripts. All scripts are thin wrappers around `go run ./tools/dev <task>`.
+
+## Platforms
+
+Linux and Windows on amd64 and arm64, and macOS on Apple silicon (arm64). macOS Intel is not
+supported.
 
 ## Licence
 

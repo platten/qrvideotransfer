@@ -20,8 +20,8 @@ Never without asking in the moment, whatever the table says: publish a release o
 repository settings or secrets, change the repository's visibility, or delete anything outside this repository.
 
 If GitHub is not authorised, work on local branches and run the same checks through the scripts on this
-machine. An exit test that names "six runners" is then met by passing on this machine and
-cross-compiling all six targets; record every measurement that needed a runner as unverified, and say so
+machine. An exit test that names the CI runners ("six runners" before macOS Intel was dropped) is
+then met by passing on this machine and cross-compiling all five targets; record every measurement that needed a runner as unverified, and say so
 in each report. That is not a reason to stop.
 
 If a tool is missing and installing is not authorised, say which, and continue with whatever does not
@@ -51,12 +51,12 @@ documents say.
 
 | Rule | Reason |
 | --- | --- |
-| Go 1.27. Release builds and ordinary tests use `CGO_ENABLED=0`; the binary is static, for linux, darwin and windows on amd64 and arm64 | The owner's first requirement is one binary with no runtime dependencies |
+| Go 1.27. Release builds and ordinary tests use `CGO_ENABLED=0`; the binary is static, for five targets: linux and windows on amd64 and arm64, and darwin on arm64. macOS Intel (darwin/amd64) is not supported (owner's decision, 2026-12-01) | The owner's first requirement is one binary with no runtime dependencies |
 | Licence GPL-3.0-or-later | The embedded ffmpeg includes x264 |
 | Tests first: in each branch, a commit of failing tests comes before the commit that makes them pass | The owner asked for TDD, and the commit order is the evidence |
 | At least 95% statement coverage in every package. Excluded: `cmd/qrvt/main.go`, generated tables, `tools/`, `spikes/` | Owner's requirement |
 | The core does no terminal I/O, never calls `os.Exit`, and reports progress only through typed events | A GUI will link the same core |
-| Workers share no mutable state and communicate through channels. Race tests run on every pull request, with cgo enabled, on the five runners that support the race detector (all but windows/arm64) | Data races are Go's one memory-safety gap, and decoded input is hostile |
+| Workers share no mutable state and communicate through channels. Race tests run on every pull request, with cgo enabled, on the four runners that support the race detector (all but windows/arm64) | Data races are Go's one memory-safety gap, and decoded input is hostile |
 | Within the root package, `cmd/` and `internal/`: only `internal/video` may import `os/exec`, and nothing may import `unsafe`. `tools/` and `spikes/` are exempt | Keeps the attack surface where SECURITY.md expects it; tooling must launch other programs |
 | Everything read from a video is validated before it sizes an allocation or names a file | SECURITY.md section 1 |
 | Concise code. A doc comment on every package and exported name. No abstraction beyond the frozen interfaces until a second use exists | The owner asked for maintainability through brevity and documentation |
@@ -85,7 +85,7 @@ Checked on 2026-11-13. "Verify" means nobody has run it yet; M0 does.
 | golangci-lint | v2.15.0 | Version 2 configuration format; action `golangci/golangci-lint-action` v9 |
 | GoReleaser | v2.20.2 | Action v7. Use `homebrew_casks`, `archives.formats`, `snapshot.version_template`. Notarisation through `notarize.macos` is in the free edition |
 | Other actions | | `actions/checkout` v7, `actions/setup-go` v7, `golang/govulncheck-action` v1, `github/codeql-action` v4, `vladopajic/go-test-coverage` v2, `actions/attest` v4, `googleapis/release-please-action` v5 |
-| Runners | | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` (arm64), `macos-26-intel`, `windows-2025`, `windows-11-arm` |
+| Runners | | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` (arm64), `windows-2025`, `windows-11-arm`. `macos-26-intel` was used until 2026-12-01, when macOS Intel was dropped |
 
 Do not build on these:
 
@@ -411,7 +411,7 @@ changed and why; and anything not verified, said plainly.
 
 ## 8. Done
 
-The work is finished when M7 and M8 have exited cleanly, all checks pass on the six runners, the three
+The work is finished when M7 and M8 have exited cleanly, all checks pass on the five runners, the three
 documents describe what was actually built, and the owner has been asked whether to prepare the
 release candidate tag.
 
