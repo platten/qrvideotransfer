@@ -124,7 +124,8 @@ func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	u := r.Unpacked
 	rep := &DecodeReport{OutputDir: o.OutputDir, Session: r.Session, Files: u.Files, Bytes: u.Bytes, Captures: r.Stats.Captures,
 		FramesSeen: r.Stats.FramesSeen, FramesTotal: r.Stats.FramesTotal, CleanFraction: r.Stats.CleanFraction,
-		Encrypted: u.Header.Encrypted, Signed: u.Header.Signed, Warnings: convertWarnings(r.Warnings)}
+		Encrypted: u.Header.Encrypted, Signed: u.Header.Signed, Warnings: convertWarnings(r.Warnings),
+		CapturesRecorded: r.CapturesRecorded}
 	if u.Signer != nil {
 		rep.SignerKey = []byte(u.Signer)
 	}

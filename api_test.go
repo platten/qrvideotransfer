@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -203,6 +204,13 @@ func TestEncodeDecode(t *testing.T) {
 	}
 	if got.Session != dr.Session || got.Files != dr.Files || got.Bytes != dr.Bytes || got.FramesTotal != dr.FramesTotal {
 		t.Errorf("JSON report %+v, returned %+v", got, dr)
+	}
+	// The margin (additive, M5): the video itself holds one capture per code frame, of which the
+	// decode applied Captures before it had enough.
+	if dr.CapturesRecorded != int64(rep.Frames) || dr.Captures > dr.CapturesRecorded || got.CapturesRecorded != dr.CapturesRecorded ||
+		!strings.Contains(string(b), fmt.Sprintf("\"CapturesRecorded\": %d\n}", dr.CapturesRecorded)) {
+		t.Errorf("enough after %d of %d captures (JSON %d), want of %d:\n%s", dr.Captures, dr.CapturesRecorded, got.CapturesRecorded,
+			rep.Frames, b)
 	}
 }
 

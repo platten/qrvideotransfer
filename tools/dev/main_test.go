@@ -224,9 +224,9 @@ var splitSteps = []struct {
 	{"run: scripts/test.sh cover -part video\n", 7},
 	{"run: scripts/test.ps1 cover -part rest\n", 22},
 	{"run: scripts/test.ps1 cover -part video\n", 7},
-	{"run: scripts/test.sh -race -part others\n", 15},
+	{"run: scripts/test.sh -race -part others\n", 20},
 	{"run: scripts/test.sh -race -part isolated\n", 21},
-	{"run: scripts/test.ps1 -race -part others\n", 15},
+	{"run: scripts/test.ps1 -race -part others\n", 20},
 	{"run: scripts/test.ps1 -race -part isolated\n", 21},
 }
 
@@ -286,8 +286,8 @@ func TestCheckJobLimit(t *testing.T) {
 	}
 	job, race := checkJobLimits(b)
 	// Four race steps: others and isolated on Unix, then the same on windows-2025.
-	if !slices.Equal(race, []int{15, 21, 15, 21}) {
-		t.Fatalf("race-step limits %v, want [15 21 15 21]", race)
+	if !slices.Equal(race, []int{20, 21, 20, 21}) {
+		t.Fatalf("race-step limits %v, want [20 21 20 21]", race)
 	}
 	for i := 0; i < len(race); i += 2 {
 		if job < race[i]+race[i+1]+fixedStepsBudget {
@@ -298,9 +298,11 @@ func TestCheckJobLimit(t *testing.T) {
 	// (2 x 23.6 minutes on ubuntu-24.04 = 47.2), and the job's limit the race pair plus it, 84, rounded up to 5.
 	// Raised for the cold build cache (designer's ruling, M4's exit): the static-build and lint
 	// steps from 5 to 10 minutes each, so the budget gains 5 + 5 = 10, 58; 15 + 21 + 58 = 94, rounded
-	// up to 95.
-	if fixedStepsBudget != 58 || job != 95 {
-		t.Errorf("fixedStepsBudget %d and job limit %d, want 58 and 95", fixedStepsBudget, job)
+	// up to 95. The other packages' race step from 15 to 20 minutes (designer's ruling, 2026-11-30:
+	// main timed out at 15 on macos-26-intel with no test failed): 20 + 21 + 58 = 99, rounded up to
+	// 100.
+	if fixedStepsBudget != 58 || job != 100 {
+		t.Errorf("fixedStepsBudget %d and job limit %d, want 58 and 100", fixedStepsBudget, job)
 	}
 	wf := "jobs:\n  check:\n    timeout-minutes: 50\n    steps:\n      - name: Race tests, other packages (Unix)\n        timeout-minutes: 20\n" +
 		"      - name: Race tests, isolated packages (Windows)\n        timeout-minutes: 15\n      - name: Lint\n        timeout-minutes: 9\n  other:\n    timeout-minutes: 5\n"

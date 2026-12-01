@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +185,10 @@ func TestRealDeviceTransfer(t *testing.T) {
 		r.FramesSeen > r.Frames || r.Clean <= 0 || r.Clean > 1 || r.Used == 0 || r.Used >= r.Captures || r.Captures != int64(6*rep.Frames) ||
 		r.Ahead <= 0 || r.Used+r.Ahead > r.Captures || r.Tail < 0 || r.Tail > time.Minute {
 		t.Errorf("simulated recording: %+v", r)
+	}
+	// The report's margin agrees with the events': captures applied, of those recorded.
+	if want := fmt.Sprintf("; the report: enough after %d of %d captures", r.Used, r.Captures); !strings.HasSuffix(r.Detail, want) {
+		t.Errorf("detail %q, want it to end %q", r.Detail, want)
 	}
 	if row := r.row(); !strings.HasPrefix(row, "Simulated, recording 1 | transfer | PASS | ") ||
 		!strings.Contains(row, " | none | ") || strings.Count(row, " | ") != strings.Count(rdHeader, " | ") {

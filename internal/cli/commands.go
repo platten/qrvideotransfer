@@ -122,6 +122,7 @@ func (a *app) calibrateCmd() *cobra.Command {
 					{Key: "Video", Value: fmt.Sprintf("%dx%d at %d fps, %s, cell %d", p.Width, p.Height, p.FPS, modeName(p.Modulation), p.Cell)},
 					{Key: "Protection", Value: fmt.Sprintf("%s, parity %d%%", protectionName(p.Protection), p.ParityPercent)},
 					{Key: "Planning rate", Value: ui.FormatBytes(int64(rec.BytesPerSec)) + "/s"},
+					{Key: "Filming", Value: "film " + filmingLoops + " of the video that command makes; " + filmingWhy},
 				}...)
 				if rec.Measured {
 					fields = append(fields, ui.Field{Key: "Note", Value: "measured on your device: this setting is not established " +

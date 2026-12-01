@@ -292,6 +292,10 @@ type DecodeReport struct {
 	Signed        bool
 	SignerKey     []byte // the signer's raw 32-byte Ed25519 public key, when signed
 	Warnings      []Warning
+	// CapturesRecorded are the captures the recordings opened hold, as their probes announced; 0
+	// when a probe did not know its frame count. Decode stops reading once it has enough, so it
+	// had enough after Captures of them, and a recording after that one is not opened or counted.
+	CapturesRecorded int64
 }
 
 // Recommendation is the outcome of [AnalyzeCalibration].

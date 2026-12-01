@@ -159,6 +159,13 @@ func profileFields(p qrvt.Profile) []ui.Field {
 	}
 }
 
+// filmingLoops is how much of the loop to film, and filmingWhy why, with the least to plan for
+// (DESIGN.md section 13): a real phone recording had enough after 1,859 of its 2,131 captures.
+const (
+	filmingLoops = "two loops"
+	filmingWhy   = "one loop left a thin margin on real footage, and one and a half loops is the least to plan for"
+)
+
 // encodeSummary describes a finished or planned encode.
 func encodeSummary(rep *qrvt.EncodeReport, o qrvt.EncodeOptions, req [2]int) *ui.Summary {
 	p := rep.Profile
@@ -186,7 +193,7 @@ func encodeSummary(rep *qrvt.EncodeReport, o qrvt.EncodeOptions, req [2]int) *ui
 		size += ", estimated"
 	}
 	add("Video size", size)
-	add("Filming time", ui.FormatDuration(2*rep.Duration)+": two loops; one full loop is the least that can work")
+	add("Filming time", ui.FormatDuration(2*rep.Duration)+": "+filmingLoops+"; "+filmingWhy)
 	add("Session", fmt.Sprintf("%016x", rep.Session))
 	return s
 }
