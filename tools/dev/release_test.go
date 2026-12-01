@@ -259,6 +259,20 @@ func TestCheckDistMissing(t *testing.T) {
 	}
 }
 
+// TestCheckDistCaskIntel: a Homebrew cask that names a darwin_amd64 archive is an error; macOS
+// Intel is not supported.
+func TestCheckDistCaskIntel(t *testing.T) {
+	dist := fakeDist(t, nil)
+	cask := "cask \"qrvt\" do\n  on_macos do\n    on_intel do\n      url \"https://example.invalid/qrvt_1.0.0_darwin_amd64.tar.gz\"\n    end\n  end\nend\n"
+	if err := os.WriteFile(filepath.Join(dist, "qrvt.rb"), []byte(cask), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "Homebrew Cask qrvt.rb names darwin_amd64 (macOS Intel is not supported)"
+	if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+	}
+}
+
 // TestCheckDistStray: macOS Intel is not a target, so a darwin/amd64 binary or archive in the
 // dist, such as one left from a build before it was dropped, is an error that names the stray
 // file and says to remove it.
