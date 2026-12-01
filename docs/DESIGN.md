@@ -1990,6 +1990,7 @@ The table above does not name every parameter the stages need. These complete th
 | Exposure gain, linear signal of display white | 1 | 0.9 | 0.9 | 0.9 | 0.9 | 0.265 | 0.9 |
 | Colour matrix saturation boost | 0 | 0.1 | 0.2 | 0.2 | 0.3 | 0.2 | 0.3 |
 | Colour noise reduction, share | 0 | 0.5 | 0.5 | 0.5 | 1 | 0.5 | 1 |
+| Colour blur sigma, camera pixels | 0 | 0 | 0 | 4 | 0 | 0 | 0 |
 | Veiling glare, share of white | 0 | 0 | 1% | 1% | 2% | 1% | 3% |
 
 How the parameters are read, and the values every preset shares:
@@ -2032,6 +2033,10 @@ How the parameters are read, and the values every preset shares:
   noise, 219/255 for fringes, which are equal in the three channels). For 10-bit output they scale
   by 4. Sharpening is an unsharp mask of brightness against a 3 x 3 binomial blur;
   colour noise reduction mixes the 4:2:0 colour planes with a 5 x 5 binomial blur of themselves.
+  Colour blur, after it, is a Gaussian of the given sigma in camera pixels (half that in colour
+  samples) on the colour planes alone: the camera's colour resolution below its brightness
+  resolution (demosaicing, colour processing and the recorder's colour quantiser together). Every
+  preset but `handheld-g1` sets 0.
 - *Recorder stand-in.* 8 x 8 DCT blocks with a uniform step of 3 / *b* code values, where *b* is the
   bitrate in bits per camera pixel per frame; the step is about 20 for `tripod`, 11 for
   `budget-android` and 23 for `harsh`. It is not calibrated against x264; it only lets unit tests exercise a lossy recorder.
