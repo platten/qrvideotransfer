@@ -248,31 +248,36 @@ func TestCheckDistMissing(t *testing.T) {
 			as[0].Path = "dist/absent"
 			return as
 		}, "absent"},
-		// macOS Intel is not a target: a darwin/amd64 binary or archive in the release is an error.
-		{"macos intel binary", func(as []fakeArtifact) []fakeArtifact {
-			for _, a := range as {
-				if a.Type == "Binary" && a.Goos == "darwin" {
-					a.Name, a.Goarch = "bin_darwin_amd64", "amd64"
-					return append(as, a)
-				}
-			}
-			return as
-		}, "unexpected Binary bin_darwin_amd64 for darwin/amd64"},
-		{"macos intel archive", func(as []fakeArtifact) []fakeArtifact {
-			for _, a := range as {
-				if a.Type == "Archive" && a.Goos == "darwin" {
-					a.Name, a.Goarch = "qrvt_1.0.0_darwin_amd64.tar.gz", "amd64"
-					return append(as, a)
-				}
-			}
-			return as
-		}, "unexpected Archive qrvt_1.0.0_darwin_amd64.tar.gz for darwin/amd64"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			err := checkDist(fakeDist(t, c.mutate), noBinCheck)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("checkDist = %v, want an error containing %q", err, c.want)
+			}
+		})
+	}
+}
+
+// TestCheckDistStray: macOS Intel is not a target, so a darwin/amd64 binary or archive in the
+// dist, such as one left from a build before it was dropped, is an error that names the stray
+// file and says to remove it.
+func TestCheckDistStray(t *testing.T) {
+	for _, c := range []struct{ typ, name, format string }{
+		{"Binary", "bin_darwin_amd64", ""},
+		{"Archive", "qrvt_1.0.0_darwin_amd64.tar.gz", "tar.gz"},
+	} {
+		t.Run(c.typ, func(t *testing.T) {
+			dist := fakeDist(t, func(as []fakeArtifact) []fakeArtifact {
+				return append(as, fakeArtifact{Name: c.name, Path: "dist/" + c.name, Goos: "darwin", Goarch: "amd64",
+					Type: c.typ, Extra: map[string]any{"Format": c.format}})
+			})
+			if err := os.WriteFile(filepath.Join(dist, c.name), []byte("stale"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			want := "stray " + c.typ + " dist/" + c.name + ": darwin/amd64 is not a release target (macOS Intel is not supported); remove it"
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
 			}
 		})
 	}
