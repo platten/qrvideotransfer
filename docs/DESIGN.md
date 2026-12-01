@@ -1402,18 +1402,20 @@ qrvt profiles | version | completion | man
   before the job starts, such as a usage error, is a single error line, and warnings are events. A
   hidden `qrvt demo` command plays a recorded decode through any of the three, for trying the
   display without a recording.
-- **Filming time and the margin (M5).** `encode`'s summary gives the filming time as about one
-  and a half loops, and `calibrate read`'s recommendation says the same of the video its command
-  makes (a `Filming` field): one loop left a thin margin on real footage, where a real phone
-  recording had enough after 1,859 of its 2,131 captures. Before M5, encode advised two loops,
-  one full loop being the least that can work. `decode`'s summary says how much it had to spare in
+- **Filming time and the margin (M5).** `encode`'s summary gives the filming time as two loops,
+  and `calibrate read`'s recommendation says the same of the video its command makes (a
+  `Filming` field), each with the reason and the floor: one loop left a thin margin on real
+  footage, where a real phone recording had enough after 1,859 of its 2,131 captures, and one and
+  a half loops is the least to plan for (designer's ruling, M5; before M5 encode said "one full
+  loop is the least that can work"). `decode`'s summary says how much it had to spare in
   one `Margin` field, after `Frames`: the captures it applied before it had enough, of those the
   recordings it opened hold as their probes announce them (`DecodeReport.CapturesRecorded`, an
   additive field, 0 when a probe did not know its frame count), and the code frames seen of F,
   each with its share: "had enough after 1859 of 2131 captures (87.2%); 895 of 1000 code frames
   seen (89.5%)" for that recording. Decode stops reading once it has enough and opens no recording
-  after that one, so with several recordings the captures are "of the recordings opened"; the
-  total is left out when it is not known or the probes announced fewer captures than were read.
+  after that one, so with several recordings it reads "had enough after N of the M captures in
+  the recordings opened (p%)"; the total is left out when it is not known or the probes
+  announced fewer captures than were read.
   It is a summary field, so in the JSON summary as well; the JSON report (`--report`) gains
   `CapturesRecorded`, and the events schema is unchanged.
 - **Output folder and inputs.** `-o` is required by every command that writes. Inputs, recordings, key
@@ -2814,8 +2816,8 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   request). The calibration read took 39 min 48 s, against G1's 46 min 24 s ("Analysis time",
   above), reading every capture; a calibration has no early stop. **Since M5's third pull
   request** decode reports the margin itself (section 13, `Margin`,
-  `DecodeReport.CapturesRecorded`), and `encode` and `calibrate read` advise filming about one
-  and a half loops, as sample 1's 1,859 of 2,131 captures left a thin margin.
+  `DecodeReport.CapturesRecorded`), and `encode` and `calibrate read` advise filming two loops,
+  one and a half at the least, as sample 1's 1,859 of 2,131 captures left a thin margin.
 - **Does decode run the vision chain after it has enough? (M5, designer's ruling (f)).** No.
   Decode stops reading at the capture that completes the last block (`decoder.complete`, checked
   after every capture applied) and drops the results still on their way; the harness's "tail",
