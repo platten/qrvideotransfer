@@ -2223,12 +2223,9 @@ section 13).
   slowest runner; if it grows again, the remedy is to move the heaviest package into the isolated
   step or to trim its always-on race cost, not another raise (section 19, M8). No test was removed
   or made long-only for it.
-  **macos-26-intel dropped (owner's decision, 2026-12-01).** The samples, figures and limits above
-  include that runner, then the slowest, and stay as measured and ruled: no limit was changed when
-  it left. Where its times set a limit (the slowest medians of both coverage steps, the HEVC fast
-  path and both race steps, the static build's cold case, and the job's 2.6 times its median job),
-  the limit probably leaves more room on the five runners than the rule would now give; that is not
-  re-measured, and the rule is reapplied to a new sample only by a designer's ruling.
+  **macos-26-intel dropped (owner's decision, 2026-12-01).** The figures and limits above were
+  derived with that runner present, and they stay until they are re-derived from five-runner
+  timings (section 19, M8). No limit was changed when it left.
   **The vulnerability scan** installs the pinned govulncheck (`tools/dev` `install-tools -only
   govulncheck`, v1.9.0, on the manual-update list of `tools.go`) and runs it over the default
   build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
@@ -3024,6 +3021,9 @@ removed from help or reported as not available, whichever is additive and safe; 
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
+- **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
+  limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
+  dropped (owner's decision, 2026-12-01) and the limits stay as they are until re-derived.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
   then passed its 15-minute limit at 7047ce1 with no test failed (`internal/payload` 528 s), and
