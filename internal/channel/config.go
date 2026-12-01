@@ -72,7 +72,11 @@ type SensorParams struct {
 	Saturation   float64 // colour matrix saturation boost
 	Sharpen      float64 // unsharp-mask amount on brightness
 	ChromaNR     float64 // share of colour noise reduction, 0 to 1
-	Fringe       float64 // interference fringe amplitude, 8-bit code values
+	// ChromaBlur is the sigma, in camera pixels, of a Gaussian applied to the 4:2:0 colour planes
+	// after colour noise reduction: the camera's colour resolution below its brightness resolution
+	// (demosaicing, colour processing and the recorder's colour quantiser together); 0 means none.
+	ChromaBlur float64
+	Fringe     float64 // interference fringe amplitude, 8-bit code values
 }
 
 // RecorderParams describe stage 6, the phone's video encoder.
@@ -251,6 +255,7 @@ func (c *Config) validate() error {
 		{"saturation", in(s.Saturation, 0, 2)},
 		{"sharpening", in(s.Sharpen, 0, 4)},
 		{"colour noise reduction", in(s.ChromaNR, 0, 1)},
+		{"colour blur", in(s.ChromaBlur, 0, 20)},
 		{"fringe amplitude", in(s.Fringe, 0, 64)},
 		{"recorder bitrate", in(c.Recorder.Bitrate, 0, 1e4)},
 	}

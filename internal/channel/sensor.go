@@ -61,7 +61,8 @@ func newFringe(w, h int, seed uint64) *fringe {
 
 // sensor is stage 5 for one capture: exposure gain and sensor saturation, white balance, colour
 // matrix, tone curve, fringes and noise in code values, conversion to Y'CbCr, sharpening of
-// brightness, 4:2:0 subsampling, colour noise reduction, and quantisation with clipping.
+// brightness, 4:2:0 subsampling, colour noise reduction, colour blur, and quantisation with
+// clipping.
 // Its brightness planes come from buf.
 func (rc *recording) sensor(img *rgb, sh *shot, buf *scratch) *video.Frame {
 	s := &rc.cfg.Sensor
@@ -142,6 +143,10 @@ func (rc *recording) sensor(img *rgb, sh *shot, buf *scratch) *video.Frame {
 				p[i] += float32(nr * (b[i] - p[i]))
 			}
 		}
+	}
+	if s.ChromaBlur != 0 { // sigma in camera pixels, half that in colour samples
+		blur(cb, cw, ch, s.ChromaBlur/2, s.ChromaBlur/2)
+		blur(cr, cw, ch, s.ChromaBlur/2, s.ChromaBlur/2)
 	}
 	f := &video.Frame{W: w, H: h, Bits: uint8(s.Bits), Y: make([]uint16, w*h), Cb: make([]uint16, cw*ch), Cr: make([]uint16, cw*ch)} //nolint:gosec // 8 or 10
 	scale := float32(int(1) << (s.Bits - 8))
