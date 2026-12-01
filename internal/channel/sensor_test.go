@@ -2,6 +2,7 @@ package channel
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -88,6 +89,35 @@ func TestSensorSubsampling(t *testing.T) {
 	wantCb := 128 + 224*0.5*0.5 // half the blocks' pixels at full blue difference 0.5
 	if math.Abs(float64(f.Cb[0])-wantCb) > 0.5 || math.Abs(float64(f.Cr[1])-(128+224*0.5)) > 0.5 || f.Cb[1] >= 128 {
 		t.Errorf("Cb %v Cr %v", f.Cb, f.Cr)
+	}
+}
+
+// Colour blur softens the colour planes alone, by a Gaussian of half its sigma in colour samples:
+// across a blue-to-black edge, the colour sample whose centre is 1 camera pixel from the edge keeps
+// Phi(1 / sigma) of blue's colour difference, while brightness is unchanged and colour far from the
+// edge keeps its value.
+func TestSensorChromaBlur(t *testing.T) {
+	c := still(64, 8)
+	img := newRGB(64, 8)
+	for y := range 8 {
+		for x := range 32 {
+			img.p[2][y*64+x] = 1
+		}
+	}
+	sharp := sensorOf(t, c).sensor(img, &shot{}, &scratch{})
+	c.Sensor.ChromaBlur = 4
+	soft := sensorOf(t, c).sensor(img, &shot{}, &scratch{})
+	if !slices.Equal(sharp.Y, soft.Y) {
+		t.Error("colour blur changed brightness")
+	}
+	blue := float64(sharp.Cb[0]) - 128
+	if math.Abs(float64(soft.Cb[0])-float64(sharp.Cb[0])) > 1 || math.Abs(float64(soft.Cb[31])-128) > 1 {
+		t.Errorf("colour far from the edge %d and %d, unblurred %d and %d", soft.Cb[0], soft.Cb[31], sharp.Cb[0], sharp.Cb[31])
+	}
+	// Colour sample 15 covers camera pixels 30 and 31, centre 1 pixel left of the edge at 32.
+	want := 0.5 * (1 + math.Erf(1/4.0/math.Sqrt2))
+	if got := (float64(soft.Cb[15]) - 128) / blue; math.Abs(got-want) > 0.03 {
+		t.Errorf("colour beside the edge keeps %.3f of blue's, want %.3f", got, want)
 	}
 }
 
