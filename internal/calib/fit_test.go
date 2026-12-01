@@ -331,6 +331,37 @@ func TestHandheldFitSweep(t *testing.T) {
 	t.Logf("chosen: blur %.1f, colour noise reduction %.1f, %d fitted steps differ", bestBlur, bestNR, best)
 }
 
+// The colour diagnosis's sweep, run once (DESIGN.md section 15, "Fitted to one phone"): colour blur,
+// the camera's colour resolution below its brightness resolution, on handheld-g1 as it was (0).
+var sweepChromaBlur = []float64{0, 2, 3, 4}
+
+// TestColourBlurSweep (long only, and only with QRVT_COLOUR_SWEEP=1: about 16 minutes) is the colour
+// diagnosis's one bounded sweep: every point of sweepChromaBlur films Phone A's plan with
+// handheld-g1 otherwise unchanged, and the point chosen is the one with the fewest fitted steps
+// differing from Phone A's; a tie goes to the smaller blur, nearer the preset as it was. It logs
+// every point and the choice, and asserts nothing.
+func TestColourBlurSweep(t *testing.T) {
+	if os.Getenv("QRVT_LONG_TESTS") != "1" || os.Getenv("QRVT_COLOUR_SWEEP") != "1" {
+		t.Skip("the colour diagnosis's sweep, about 16 minutes: QRVT_LONG_TESTS=1 and QRVT_COLOUR_SWEEP=1")
+	}
+	c, err := channel.Preset("handheld-g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	best, bestBlur := -1, 0.0
+	for _, b := range sweepChromaBlur {
+		p := c
+		p.Sensor.ChromaBlur = b
+		t0 := time.Now()
+		rows, bad := fitRun(t, p)
+		t.Logf("colour blur %.0f: %d fitted steps differ (%.0f s)\n%s", b, bad, time.Since(t0).Seconds(), fitTable(rows))
+		if best < 0 || bad < best {
+			best, bestBlur = bad, b
+		}
+	}
+	t.Logf("chosen: colour blur %.0f, %d fitted steps differ", bestBlur, best)
+}
+
 // TestHandheldFitsPhoneA (long only, about 4 minutes): the preset fitted to one phone,
 // handheld-g1, reproduces Phone A's real per-step pass and fail within fitTolerance (DESIGN.md
 // section 15, "Fitted to one phone").
