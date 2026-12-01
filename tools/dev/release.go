@@ -241,6 +241,14 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 			fail("no %s", typ)
 		}
 	}
+	// The cask must not point at a macOS Intel archive, whose name holds darwin_amd64.
+	for _, a := range byType["Homebrew Cask"] {
+		if b, err := os.ReadFile(resolve(a.Path)); err != nil {
+			fail("%s %s: %v", a.Type, a.Name, err)
+		} else if strings.Contains(string(b), "darwin_amd64") {
+			fail("%s %s names darwin_amd64 (macOS Intel is not supported)", a.Type, a.Name)
+		}
+	}
 	if sums := byType["Checksum"]; len(sums) > 0 {
 		errs = append(errs, checkSums(resolve(sums[0].Path), slices.Concat(byType["Archive"], byType["Linux Package"], byType["SBOM"]), resolve)...)
 	}
