@@ -1402,6 +1402,20 @@ qrvt profiles | version | completion | man
   before the job starts, such as a usage error, is a single error line, and warnings are events. A
   hidden `qrvt demo` command plays a recorded decode through any of the three, for trying the
   display without a recording.
+- **Filming time and the margin (M5).** `encode`'s summary gives the filming time as about one
+  and a half loops, and `calibrate read`'s recommendation says the same of the video its command
+  makes (a `Filming` field): one loop left a thin margin on real footage, where a real phone
+  recording had enough after 1,859 of its 2,131 captures. Before M5, encode advised two loops,
+  one full loop being the least that can work. `decode`'s summary says how much it had to spare in
+  one `Margin` field, after `Frames`: the captures it applied before it had enough, of those the
+  recordings it opened hold as their probes announce them (`DecodeReport.CapturesRecorded`, an
+  additive field, 0 when a probe did not know its frame count), and the code frames seen of F,
+  each with its share: "had enough after 1859 of 2131 captures (87.2%); 895 of 1000 code frames
+  seen (89.5%)" for that recording. Decode stops reading once it has enough and opens no recording
+  after that one, so with several recordings the captures are "of the recordings opened"; the
+  total is left out when it is not known or the probes announced fewer captures than were read.
+  It is a summary field, so in the JSON summary as well; the JSON report (`--report`) gains
+  `CapturesRecorded`, and the events schema is unchanged.
 - **Output folder and inputs.** `-o` is required by every command that writes. Inputs, recordings, key
   files and `--ffmpeg` paths are checked before any work starts; every bad flag is a usage error naming
   the flag, the value and the accepted range.
@@ -2357,7 +2371,9 @@ section 13).
   applied of those the recordings' probes announced; for a transfer, the time from the last
   capture applied to the repair's start and the captures read ahead and dropped in that time
   ("tail", an upper bound on the vision a decode runs after it has enough, since it includes
-  closing the video decoder); and the warnings. The unit tests
+  closing the video decoder and the last pending code-frame attempts, `flush`); a passing
+  transfer's detail ends with the report's margin, the captures applied of those recorded
+  (`DecodeReport.Captures` and `CapturesRecorded`, section 13); and the warnings. The unit tests
   (`realdevice_unit_test.go`, always on) run the same code on simulator-made recordings with a
   temporary manifest: a 500-byte transfer filmed by `tripod` at 1600 x 900 passes and stops early,
   a wrong hash and a noise recording fail, and a canned calibration analysis passes or names each
@@ -2796,7 +2812,10 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   30 fps, 8-pixel cells, four greys `fast`, 262.4 KiB/s, measured; best established, four greys
   `normal`, 215.6 KiB/s. `ExposureTooLong` no longer fires on either sample (M5's first pull
   request). The calibration read took 39 min 48 s, against G1's 46 min 24 s ("Analysis time",
-  above), reading every capture; a calibration has no early stop.
+  above), reading every capture; a calibration has no early stop. **Since M5's third pull
+  request** decode reports the margin itself (section 13, `Margin`,
+  `DecodeReport.CapturesRecorded`), and `encode` and `calibrate read` advise filming about one
+  and a half loops, as sample 1's 1,859 of 2,131 captures left a thin margin.
 - **Does decode run the vision chain after it has enough? (M5, designer's ruling (f)).** No.
   Decode stops reading at the capture that completes the last block (`decoder.complete`, checked
   after every capture applied) and drops the results still on their way; the harness's "tail",
