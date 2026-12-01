@@ -273,9 +273,9 @@ func TestCheckDistCaskIntel(t *testing.T) {
 	}
 }
 
-// TestCheckDistStray: macOS Intel is not a target, so a darwin/amd64 binary or archive in the
-// dist, such as one left from a build before it was dropped, is an error that names the stray
-// file and says to remove it.
+// TestCheckDistStray: macOS Intel is not a target, so a darwin/amd64 binary or archive listed in
+// artifacts.json, as GoReleaser would build if the configuration's ignore entry were lost, is an
+// error that names the stray file and says to remove it.
 func TestCheckDistStray(t *testing.T) {
 	for _, c := range []struct{ typ, name, format string }{
 		{"Binary", "bin_darwin_amd64", ""},

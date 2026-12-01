@@ -2089,10 +2089,11 @@ section 13).
 - **Each pull request** (`ci.yml`): lint; tests on Linux and Windows for amd64 and arm64 and on
   macOS for arm64; race detector; coverage gate; vulnerability scan; static-build check for all five
   targets; release snapshot; licence-compatibility check; workflow policy and actionlint; short
-  fuzz runs (10 s per target); docs build once the website exists (M8). Builds and ordinary tests run with `CGO_ENABLED=0`. The race
-  detector needs cgo on most systems and does not support windows/arm64, so race tests run with cgo on
-  the other four runners. Tests, the coverage gate, race tests and fuzzing are built with the release
-  build tags (`RELEASE_TAGS`), so CI tests what ships; one amd64 runner also tests the untagged build.
+  fuzz runs (10 s per target); docs build once the website exists (M8). Builds and ordinary tests
+  run with `CGO_ENABLED=0`. The race detector needs cgo on most systems and does not support
+  windows/arm64, so race tests run with cgo on the other four runners. Tests, the coverage gate,
+  race tests and fuzzing are built with the release build tags (`RELEASE_TAGS`), so CI tests what
+  ships; one amd64 runner also tests the untagged build.
   Lint runs on both builds. The setup scripts run with `--spike` on Linux, macOS and Windows runners,
   and `setup.sh` without it in Fedora and Arch Linux containers, so that every package-manager path and
   the Go download are exercised. The container images are pinned by digest and refreshed by hand at the

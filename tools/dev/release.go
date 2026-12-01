@@ -139,8 +139,9 @@ func fileSHA256(p string) (string, error) {
 
 // checkDist checks a GoReleaser dist directory: a static binary and an archive (zip on Windows,
 // tar.gz elsewhere, holding the binary, LICENSE, NOTICE and README.md) for each of the five
-// targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for both Linux targets; an SBOM per archive; a checksum file
-// that covers them; the Homebrew cask and the Scoop and winget manifests.
+// targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
+// both Linux targets; an SBOM per archive; a checksum file that covers them; the Homebrew cask
+// and the Scoop and winget manifests.
 func checkDist(dir string, checkBin func(path, goos string) error) error {
 	b, err := os.ReadFile(filepath.Join(dir, "artifacts.json"))
 	if err != nil {
@@ -176,8 +177,9 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 		}
 		return out
 	}
-	// A binary or archive for a platform that is not a target, such as one left from a build
-	// before macOS Intel was dropped, is named so that it can be removed.
+	// A binary or archive that GoReleaser built for a platform that is not a target (darwin/amd64,
+	// for example, if the configuration's ignore entry were lost) is an error. Only artifacts.json,
+	// which `--clean` regenerates, is read, so files left in a local dist are not seen.
 	for _, typ := range []string{"Binary", "Archive"} {
 		for _, a := range byType[typ] {
 			if !slices.Contains(targets, [2]string{a.Goos, a.Goarch}) {

@@ -21,8 +21,9 @@ repository settings or secrets, change the repository's visibility, or delete an
 
 If GitHub is not authorised, work on local branches and run the same checks through the scripts on this
 machine. An exit test that names the CI runners ("six runners" before macOS Intel was dropped) is
-then met by passing on this machine and cross-compiling all five targets; record every measurement that needed a runner as unverified, and say so
-in each report. That is not a reason to stop.
+then met by passing on this machine and cross-compiling all five targets; record every
+measurement that needed a runner as unverified, and say so in each report. That is not a reason
+to stop.
 
 If a tool is missing and installing is not authorised, say which, and continue with whatever does not
 need it.
