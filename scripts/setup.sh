@@ -162,6 +162,7 @@ x86_64 | amd64) arch=amd64 warch=x86_64 ;;
 aarch64 | arm64) arch=arm64 warch=aarch64 ;;
 *) die "unsupported architecture $(uname -m)" ;;
 esac
+[ "$os-$arch" != darwin-amd64 ] || die "macOS Intel (darwin/amd64) is not supported; qrvt supports macOS on Apple silicon (arm64)"
 
 pm=""
 if have brew; then
