@@ -389,7 +389,8 @@ None of these is a reason to stop.
 handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at
 two settings (four greys `normal` and four greys `fast`), both decoded. What was not filmed, and so
 is not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB
-and 10 MB samples, a 50 MB sample, a second phone and a deliberate mid-loop start. The simulator stands in for them.
+and 10 MB samples, a 50 MB sample, a second phone and a deliberate mid-loop start. The simulator
+stands in for them.
 
 There is no G2: the owner removed it, with M6, on 2026-11-30.
 
