@@ -133,11 +133,13 @@ section 4.
 
 **Colour on a real phone (G1).** Colour's handheld 5.5-6 above is the simulator's, and it is the
 figure condition 2 uses. On the one real phone filmed (handheld, section 11, "Measured on real
-footage (G1)"), colour failed at 6.8 camera pixels per cell (`fast` 0% of codewords; `normal` 61%
-at 12 fps and 17% at 30 fps) and passed with margin at about 13.5 (13.3-13.7), at `fast`, `normal`
-and `robust`, at 12, 30 and 60 fps display. The true threshold lies between the two and is not
-known. Colour is not planned below about 13.5 camera pixels per cell until M5's colour diagnosis
-(section 19, "Real colour fails where the simulator passes") says otherwise; if that moves the
+footage (G1)"), colour `fast` and `normal` failed at 6.8 camera pixels per cell (`fast` 0% of
+codewords; `normal` 61% at 12 fps and 17% at 30 fps), while `robust` passed with margin. All three
+passed with margin at about 13.5 (13.3-13.7), at 12, 30 and 60 fps display. The thresholds for
+`fast` and `normal` lie between those two figures and are not known. Colour, `robust` included, is
+not planned below about 13.5 camera pixels per cell until M5's colour diagnosis (section 19, "Real
+colour fails where the simulator passes") says otherwise: `robust` passing at 6.8 is one phone's
+measurement and establishes nothing, like four greys `fast` (section 11). If the diagnosis moves the
 number, this evidence moves with it.
 
 Why four greys is the provisional default:
@@ -1081,10 +1083,18 @@ budget-class camera were not filmed and are not verified on real footage.
 - **Four greys `fast` at 6.8 is measured on one phone and is not established.** Condition 2
   keeps `fast` at 10 provisionally, and no planning row uses it. Promoting it needs more devices,
   which is after v1 (section 19).
-- **60 fps display on a 60 fps camera failed**, as condition 1 designs: the camera must run at
-  least twice the display rate.
-- **Colour** failed at 6.8 and passed with margin at about 13.5 camera pixels per cell (section 5,
-  "Colour on a real phone (G1)").
+- **60 fps display on a 60 fps camera is not recommended**: condition 1 needs the camera at
+  twice the display rate. On this phone, at 8-pixel cells (6.7 camera pixels per cell) black and
+  white and four greys failed: four greys saw 166 of 240 frames and decoded 0% at every
+  protection, and black and white decoded `fast` 0%, `normal` 15% and `robust` 56%. At 16-pixel
+  cells black and white mostly failed (`fast` 24%, `normal` 32%, `robust` 90%), while four greys
+  and colour passed with all 240 frames seen (about 13.4). This is evidence of an unreliable
+  regime, not a usable setting.
+- **Colour** `fast` and `normal` failed at 6.8 (`fast` 0%; `normal` 61% at 12 fps and 17% at
+  30 fps), while `robust` passed with margin. All three passed with margin at about 13.5
+  (13.3-13.7). The thresholds for `fast` and `normal` lie between those two figures and are not
+  known. Colour is not planned below about 13.5, `robust` included: one phone's pass establishes
+  nothing (section 5, "Colour on a real phone (G1)").
 - **Black and white** on 4-pixel cells, at 3.4 camera pixels per cell, decoded 100% at 30 fps.
   This is evidence only: the handheld geometry floor stays 4.0.
 
