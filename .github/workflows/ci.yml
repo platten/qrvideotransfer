@@ -66,11 +66,11 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    # The 2 race steps' 15 + 21 minutes + 58 for the rest (tools/dev fixedStepsBudget), rounded up to
-    # 95. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
+    # The 2 race steps' 20 + 21 minutes + 58 for the rest (tools/dev fixedStepsBudget), 99, rounded
+    # up to 100. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
     # passing time on any runner, rounded up, at least 5 minutes; a step whose time depends on the
     # build cache is sized from its cold case (DESIGN.md section 17).
-    timeout-minutes: 95
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,7 +193,7 @@ jobs:
       - name: Race tests, other packages (Unix)
         id: race-others
         if: runner.os != 'Windows'
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: bash
         run: scripts/test.sh -race -part others
       - name: Race tests, isolated packages (Unix)
@@ -204,7 +204,7 @@ jobs:
       - name: Race tests, other packages (Windows)
         id: race-others-windows
         if: matrix.os == 'windows-2025'
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: pwsh
         run: scripts/test.ps1 -race -part others
       - name: Race tests, isolated packages (Windows)
