@@ -125,7 +125,7 @@ func (b *segBackend) NewDecoder(ctx context.Context, path string, _ video.Decode
 		defer close(d.frames)
 		in := channel.Input{Frames: code, Period: time.Duration(len(code)) * time.Second / time.Duration(s.Rate), Cell: s.Cell}
 		seed, _ := strconv.Atoi(path)
-		d.err = channel.Simulate(ctx, in, b.cam, channel.Run{Captures: n, Seed: uint64(0xf17 + seed), Workers: runtime.GOMAXPROCS(0)}, //nolint:gosec // small
+		d.err = channel.Simulate(ctx, in, b.cam, channel.Run{Captures: n, Seed: uint64(0xf17 + seed), Workers: runtime.GOMAXPROCS(0)},
 			func(f *video.Frame, _ *channel.Truth) error {
 				select {
 				case d.frames <- f:
@@ -188,7 +188,7 @@ func codeFrames(s Segment) ([]*video.Frame, error) {
 	out := make([]*video.Frame, s.CodeFrames)
 	for k := range out {
 		f := &video.Frame{Y: make([]uint16, w*h), Cb: make([]uint16, w*h/4), Cr: make([]uint16, w*h/4)}
-		idx := s.FirstIndex + uint32(k) //nolint:gosec // small
+		idx := s.FirstIndex + uint32(k)
 		_ = mapper.Symbols(symbols, idx, cws)
 		if err := r.Render(f, s.Header(idx), symbols); err != nil {
 			return nil, err
