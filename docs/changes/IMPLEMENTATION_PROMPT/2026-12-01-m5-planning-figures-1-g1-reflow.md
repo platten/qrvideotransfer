@@ -1,0 +1,1 @@
+Section 6: the G1 record's last line is wrapped at about 100 columns, its words unchanged. For the log, the reason behind section 5's note that 10-bit recordings are outside version 1 (2026-11-30): G1's one phone recorded 8-bit BT.709 only, so there was no 10-bit footage to tune against.

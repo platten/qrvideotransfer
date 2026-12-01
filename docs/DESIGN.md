@@ -131,6 +131,17 @@ The handheld figures for four greys were re-derived on 2026-11-18 and those for 
 on 2026-11-28 (section 11, condition 2). The other figures are those of the simulation of
 section 4.
 
+**Colour on a real phone (G1).** Colour's handheld 5.5-6 above is the simulator's, and it is the
+figure condition 2 uses. On the one real phone filmed (handheld, section 11, "Measured on real
+footage (G1)"), colour `fast` and `normal` failed at 6.8 camera pixels per cell (`fast` 0% of
+codewords; `normal` 61% at 12 fps and 17% at 30 fps), while `robust` passed with margin. All three
+passed with margin at about 13.5 (13.3-13.7), at 12, 30 and 60 fps display. The thresholds for
+`fast` and `normal` lie between those two figures and are not known. Colour, `robust` included, is
+not planned below about 13.5 camera pixels per cell until M5's colour diagnosis (section 19, "Real
+colour fails where the simulator passes") says otherwise: `robust` passing at 6.8 is one phone's
+measurement and establishes nothing, like four greys `fast` (section 11). If the diagnosis moves the
+number, this evidence moves with it.
+
 Why four greys is the provisional default:
 
 - It delivered the most per recorded bit: 0.29-0.36 against 0.23-0.28 for eight colours.
@@ -925,7 +936,8 @@ Whether a setting works depends on the camera. All of these must hold (simulated
    - S2's real four-grey segments give 0.815 and 0.837 bits per sent bit at 7.2-7.8 camera pixels
      per cell, below the about 0.89 `fast` needs, then 0.879 at 6.4 and 0.949 at 10.1. A segment at
      0.937 had only 27 of its 239 captures located, so it is selection-biased.
-   - Planning uses 10 provisionally until the G1 recordings. The simulator's
+   - Planning uses 10 provisionally. G1's one phone passed and decoded `fast` at 6.8 (below,
+     "Measured on real footage (G1)"), which does not establish it. The simulator's
    `budget-android` at 1080p decodes, per capture through the vision pipeline, every `robust`
    codeword at 4.8, and 9.5% of `normal` codewords at 4.8 against 99% at 5.4. It decodes 11% of
    `fast` codewords at 6.4 against 99.6% at 7.25. S2's real recordings decode `normal` from 6.4
@@ -1055,6 +1067,36 @@ Costs a user should expect:
   37% for 10-bit). The two speed-ups, both outside the sandbox and both for recordings the user made
   themselves, are `--ffmpeg system`, which should bring decoding near real time, and the HEVC
   fast-path flag `--unsandboxed-hevc` of section 12.
+
+### Measured on real footage (G1)
+
+These are measurements, kept apart from the planning rows above, which stay simulated. They come
+from one phone, handheld (Phone A): a 4K60 camera (3840 x 2160 HEVC at 59.96 fps) filming a
+3200 x 2000 display. G1 filmed nothing else (section 19); a second phone, a tripod take and a
+budget-class camera were not filmed and are not verified on real footage.
+
+| Setting (handheld, one phone) | s | Calibration | Real transfer of 18.7 MiB (11.7 MiB stream) | Decode time, embedded engine |
+| --- | --- | --- | --- | --- |
+| 30 fps, cell 8, four greys `normal` | 6.8 | passed; the fastest established step, 215.6 KiB/s | decoded: enough after 1,859 of 2,131 captures; 895 of 1,000 frames seen | about 10 min 41 s under the real-device harness (11 min 22 s as first measured) |
+| 30 fps, cell 8, four greys `fast` | 6.8 | passed with margin; recommended as measured on the device, 262.4 KiB/s | decoded: enough after 1,503 of 1,798 captures; 703 of 816 frames seen | about 8 min 3 s under the real-device harness (9 min 42 s as first measured) |
+
+- **Four greys `fast` at 6.8 is measured on one phone and is not established.** Condition 2
+  keeps `fast` at 10 provisionally, and no planning row uses it. Promoting it needs more devices,
+  which is after v1 (section 19).
+- **60 fps display on a 60 fps camera is not recommended**: condition 1 needs the camera at
+  twice the display rate. On this phone, at 8-pixel cells (6.7 camera pixels per cell) black and
+  white and four greys failed: four greys saw 166 of 240 frames and decoded 0% at every
+  protection, and black and white decoded `fast` 0%, `normal` 15% and `robust` 56%. At 16-pixel
+  cells black and white mostly failed (`fast` 24%, `normal` 32%, `robust` 90%), while four greys
+  and colour passed with all 240 frames seen (about 13.4). This is evidence of an unreliable
+  regime, not a usable setting.
+- **Colour** `fast` and `normal` failed at 6.8 (`fast` 0%; `normal` 61% at 12 fps and 17% at
+  30 fps), while `robust` passed with margin. All three passed with margin at about 13.5
+  (13.3-13.7). The thresholds for `fast` and `normal` lie between those two figures and are not
+  known. Colour is not planned below about 13.5, `robust` included: one phone's pass establishes
+  nothing (section 5, "Colour on a real phone (G1)").
+- **Black and white** on 4-pixel cells, at 3.4 camera pixels per cell, decoded 100% at 30 fps.
+  This is evidence only: the handheld geometry floor stays 4.0.
 
 ## 12. Video engine
 
