@@ -176,10 +176,16 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 		}
 		return out
 	}
+	// A binary or archive for a platform that is not a target, such as one left from a build
+	// before macOS Intel was dropped, is named so that it can be removed.
 	for _, typ := range []string{"Binary", "Archive"} {
 		for _, a := range byType[typ] {
 			if !slices.Contains(targets, [2]string{a.Goos, a.Goarch}) {
-				fail("unexpected %s %s for %s/%s", typ, a.Name, a.Goos, a.Goarch)
+				why := ""
+				if a.Goos == "darwin" && a.Goarch == "amd64" {
+					why = " (macOS Intel is not supported)"
+				}
+				fail("stray %s %s: %s/%s is not a release target%s; remove it", typ, a.Path, a.Goos, a.Goarch, why)
 			}
 		}
 	}
