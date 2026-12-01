@@ -139,6 +139,9 @@ func decodeSummary(rep *qrvt.DecodeReport, o qrvt.DecodeOptions) *ui.Summary {
 	add := func(k, v string) { s.Fields = append(s.Fields, ui.Field{Key: k, Value: v}) }
 	add("Recordings", fmt.Sprintf("%d (%d captures)", len(o.Recordings), rep.Captures))
 	add("Frames", fmt.Sprintf("%d of %d seen, %.1f%% clean", rep.FramesSeen, rep.FramesTotal, 100*rep.CleanFraction))
+	if rep.Captures > 0 {
+		add("Margin", marginText(rep, len(o.Recordings)))
+	}
 	add("Session", fmt.Sprintf("%016x", rep.Session))
 	if rep.Encrypted {
 		add("Encrypted", "yes, with a passphrase")
@@ -157,4 +160,23 @@ func decodeSummary(rep *qrvt.DecodeReport, o qrvt.DecodeOptions) *ui.Summary {
 		add("Report", o.Report)
 	}
 	return s
+}
+
+// marginText says how much a decode of recs recordings had to spare: the captures it applied
+// before it had enough, of those the recordings it opened hold (left out when not known, or when
+// the probes announced fewer than were read), and the code frames seen of F.
+func marginText(rep *qrvt.DecodeReport, recs int) string {
+	enough := fmt.Sprintf("had enough after %d captures", rep.Captures)
+	if rep.CapturesRecorded >= rep.Captures {
+		enough = fmt.Sprintf("had enough after %d of %d captures (%.1f%%)", rep.Captures, rep.CapturesRecorded,
+			100*float64(rep.Captures)/float64(rep.CapturesRecorded))
+		if recs > 1 {
+			enough += " of the recordings opened"
+		}
+	}
+	if rep.FramesTotal <= 0 {
+		return enough
+	}
+	return fmt.Sprintf("%s; %d of %d code frames seen (%.1f%%)", enough, rep.FramesSeen, rep.FramesTotal,
+		100*float64(rep.FramesSeen)/float64(rep.FramesTotal))
 }

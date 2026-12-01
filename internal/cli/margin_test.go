@@ -51,7 +51,7 @@ func TestDecodeMarginSummary(t *testing.T) {
 	}
 	// No captures, as the fake's default report: no margin line.
 	out, _, err := run(t, &fakeAPI{}, nil, "decode", f.r1, "-o", f.dir)
-	if err != nil || strings.Contains(out, "Margin") {
+	if err != nil || strings.Contains(out, "  Margin ") {
 		t.Errorf("%v: a margin without captures:\n%s", err, out)
 	}
 }

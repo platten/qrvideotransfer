@@ -89,7 +89,8 @@ func decode(ctx context.Context, c DecodeConfig, seen **decoder) (*DecodeResult,
 		return nil, err
 	}
 	d.emit.stage(StageUnpack, KindFinished, res.Bytes, res.Bytes, UnitBytes)
-	return &DecodeResult{Session: d.desc.Session, Stats: d.stats, Unpacked: res, Warnings: d.warnings}, nil
+	return &DecodeResult{Session: d.desc.Session, Stats: d.stats, Unpacked: res, Warnings: d.warnings,
+		CapturesRecorded: d.recorded.total()}, nil
 }
 
 // frameAcc holds the summed soft bits of one code frame's codewords.
@@ -142,6 +143,8 @@ type decoder struct {
 	bitErrs, bitsAll int64
 	warnings         []Warning
 	warned           map[string]bool
+
+	recorded recordedCount // the captures the recordings opened hold, by their probes
 
 	diag diagnostics   // what the captures showed short of a code
 	lock lockTrack     // the decoded transfer's clean fractions pass after pass
@@ -207,10 +210,33 @@ func (d *decoder) recording(ctx context.Context, path string) error {
 	if err := d.flush(); err != nil {
 		return err
 	}
+	d.recorded.add(info.Frames)
 	d.exposure(info)
 	d.emit.stage(StageDecodeVideo, KindFinished, read, info.Frames, UnitFrames)
 	d.sendStats()
 	return nil
+}
+
+// recordedCount sums the frame counts the recordings' probes announce; unknown once any probe
+// did not know its count.
+type recordedCount struct {
+	sum     int64
+	unknown bool
+}
+
+func (r *recordedCount) add(frames int64) {
+	if frames <= 0 {
+		r.unknown = true
+	}
+	r.sum += frames
+}
+
+// total is the sum, or 0 when unknown.
+func (r recordedCount) total() int64 {
+	if r.unknown {
+		return 0
+	}
+	return r.sum
 }
 
 // apply adds one capture's soft bits, in capture order.

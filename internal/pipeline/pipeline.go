@@ -64,6 +64,11 @@ type DecodeResult struct {
 	Stats    Stats
 	Unpacked *payload.UnpackResult
 	Warnings []Warning
+	// CapturesRecorded are the captures the recordings opened hold, as their probes announced,
+	// summed; 0 when a probe did not know its frame count. Reading stops once every block can be
+	// reconstructed, so Stats.Captures of it were applied, and a recording after that one is not
+	// opened or counted.
+	CapturesRecorded int64
 }
 
 // Shortfall says how many shards a block lacks.
