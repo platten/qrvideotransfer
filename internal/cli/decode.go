@@ -168,11 +168,12 @@ func decodeSummary(rep *qrvt.DecodeReport, o qrvt.DecodeOptions) *ui.Summary {
 func marginText(rep *qrvt.DecodeReport, recs int) string {
 	enough := fmt.Sprintf("had enough after %d captures", rep.Captures)
 	if rep.CapturesRecorded >= rep.Captures {
-		enough = fmt.Sprintf("had enough after %d of %d captures (%.1f%%)", rep.Captures, rep.CapturesRecorded,
-			100*float64(rep.Captures)/float64(rep.CapturesRecorded))
+		of := fmt.Sprintf("%d captures", rep.CapturesRecorded)
 		if recs > 1 {
-			enough += " of the recordings opened"
+			of = fmt.Sprintf("the %d captures in the recordings opened", rep.CapturesRecorded)
 		}
+		enough = fmt.Sprintf("had enough after %d of %s (%.1f%%)", rep.Captures, of,
+			100*float64(rep.Captures)/float64(rep.CapturesRecorded))
 	}
 	if rep.FramesTotal <= 0 {
 		return enough
