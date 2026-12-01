@@ -22,11 +22,11 @@ import (
 // The platforms task (DESIGN.md section 17) checks, on a developer's machine before every push,
 // what the CI runners would otherwise find first:
 //
-//   - compile: go vet and go test -c of every package for all six targets, with and without the
+//   - compile: go vet and go test -c of every package for all five targets, with and without the
 //     release build tags, CGO_ENABLED=0;
 //   - lint: golangci-lint for linux, darwin and windows, with and without the release tags;
-//   - race: race-enabled test binaries for linux/arm64, windows/amd64, darwin/amd64 and
-//     darwin/arm64, with zig as the C cross-compiler (windows/arm64 has no race detector; the
+//   - race: race-enabled test binaries for linux/arm64, windows/amd64 and darwin/arm64, with
+//     zig as the C cross-compiler (windows/arm64 has no race detector; the
 //     host's own race run is the test task's -race);
 //   - windows: the windows/amd64 test binaries, plain and race, run through WSL interop;
 //   - arm64: the linux/arm64 test binaries, natively on an arm64 host or under user-mode
@@ -64,7 +64,7 @@ var loggedBound = regexp.MustCompile(`^\s+\w+_test\.go:\d+: .*` + emulationMarke
 
 // notCoveredLocally is what only the CI runners check (DESIGN.md section 17).
 var notCoveredLocally = []string{
-	"running anything on macOS (amd64 or arm64)",
+	"running anything on macOS (arm64)",
 	"running the windows/arm64 binaries",
 	"native arm64 timing on the arm runners",
 	"race runs on linux/arm64 and darwin",
@@ -151,14 +151,14 @@ func compileJobs(tags string) []platformJob {
 	return jobs
 }
 
-// zigTarget returns zig's target triple for a race-enabled build, or false where Go has no race
-// detector (windows/arm64).
+// zigTarget returns zig's target triple for a race-enabled build of a target, or false where Go
+// has no race detector (windows/arm64) or for a non-target (darwin/amd64: macOS Intel is not
+// supported).
 func zigTarget(goos, goarch string) (string, bool) {
 	t, ok := map[string]string{
 		"linux/amd64":   "x86_64-linux-gnu",
 		"linux/arm64":   "aarch64-linux-gnu",
 		"windows/amd64": "x86_64-windows-gnu",
-		"darwin/amd64":  "x86_64-macos",
 		"darwin/arm64":  "aarch64-macos",
 	}[goos+"/"+goarch]
 	return t, ok
@@ -440,7 +440,7 @@ func platformsRace(ctx context.Context, r *platformReport, d platformDeps) {
 		r.add(kindNotRun, "race: %s is zig %q, want %s (scripts/setup.sh --cross)", zig, strings.TrimSpace(out), zigVersion)
 		return
 	}
-	for _, t := range [][2]string{{"linux", "arm64"}, {"windows", "amd64"}, {"darwin", "amd64"}, {"darwin", "arm64"}} {
+	for _, t := range [][2]string{{"linux", "arm64"}, {"windows", "amd64"}, {"darwin", "arm64"}} {
 		target, _ := zigTarget(t[0], t[1])
 		env, ldflags := raceEnv(zig, t[0], t[1], target)
 		dir := filepath.Join(d.tempRoot, "race-"+t[0]+"-"+t[1])

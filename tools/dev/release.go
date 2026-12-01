@@ -74,7 +74,7 @@ func releaseSnapshot(args []string) error {
 	if err := checkDist("dist", checkStatic); err != nil {
 		return err
 	}
-	fmt.Println("release snapshot: all six targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
+	fmt.Println("release snapshot: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
 	return nil
 }
 
@@ -138,9 +138,10 @@ func fileSHA256(p string) (string, error) {
 }
 
 // checkDist checks a GoReleaser dist directory: a static binary and an archive (zip on Windows,
-// tar.gz elsewhere, holding the binary, LICENSE, NOTICE and README.md) for each of the six
-// targets; deb, rpm and apk packages for both Linux targets; an SBOM per archive; a checksum file
-// that covers them; the Homebrew cask and the Scoop and winget manifests.
+// tar.gz elsewhere, holding the binary, LICENSE, NOTICE and README.md) for each of the five
+// targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
+// both Linux targets; an SBOM per archive; a checksum file that covers them; the Homebrew cask
+// and the Scoop and winget manifests.
 func checkDist(dir string, checkBin func(path, goos string) error) error {
 	b, err := os.ReadFile(filepath.Join(dir, "artifacts.json"))
 	if err != nil {
@@ -175,6 +176,20 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 			}
 		}
 		return out
+	}
+	// A binary or archive that GoReleaser built for a platform that is not a target (darwin/amd64,
+	// for example, if the configuration's ignore entry were lost) is an error. Only artifacts.json,
+	// which `--clean` regenerates, is read, so files left in a local dist are not seen.
+	for _, typ := range []string{"Binary", "Archive"} {
+		for _, a := range byType[typ] {
+			if !slices.Contains(targets, [2]string{a.Goos, a.Goarch}) {
+				why := ""
+				if a.Goos == "darwin" && a.Goarch == "amd64" {
+					why = " (macOS Intel is not supported)"
+				}
+				fail("stray %s %s: %s/%s is not a release target%s; remove it", typ, a.Path, a.Goos, a.Goarch, why)
+			}
+		}
 	}
 	for _, t := range targets {
 		goos, goarch := t[0], t[1]
@@ -226,6 +241,14 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 	for _, typ := range []string{"Checksum", "Homebrew Cask", "Scoop Manifest", "Winget Manifest"} {
 		if len(byType[typ]) == 0 {
 			fail("no %s", typ)
+		}
+	}
+	// The cask must not point at a macOS Intel archive, whose name holds darwin_amd64.
+	for _, a := range byType["Homebrew Cask"] {
+		if b, err := os.ReadFile(resolve(a.Path)); err != nil {
+			fail("%s %s: %v", a.Type, a.Name, err)
+		} else if strings.Contains(string(b), "darwin_amd64") {
+			fail("%s %s names darwin_amd64 (macOS Intel is not supported)", a.Type, a.Name)
 		}
 	}
 	if sums := byType["Checksum"]; len(sums) > 0 {

@@ -16,6 +16,17 @@ import (
 	"testing"
 )
 
+// TestGoreleaserSkipsMacOSIntel: the release builds the five targets; darwin/amd64 is left out.
+func TestGoreleaserSkipsMacOSIntel(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "    ignore:\n      - goos: darwin\n        goarch: amd64\n"; !strings.Contains(string(b), want) {
+		t.Errorf(".goreleaser.yaml lacks %q", want)
+	}
+}
+
 func TestReleaseTagsFrom(t *testing.T) {
 	cases := []struct {
 		yaml, want string
@@ -189,8 +200,8 @@ func TestCheckDistComplete(t *testing.T) {
 	// The binary check is applied to every binary.
 	var seen []string
 	_ = checkDist(dist, func(p, goos string) error { seen = append(seen, goos); return nil })
-	if len(seen) != 6 {
-		t.Fatalf("binary check ran %d times, want 6", len(seen))
+	if len(seen) != 5 {
+		t.Fatalf("binary check ran %d times, want 5", len(seen))
 	}
 	if err := checkDist(dist, func(string, string) error { return errors.New("dynamic") }); err == nil || !strings.Contains(err.Error(), "dynamic") {
 		t.Fatalf("a failing binary check gave %v", err)
@@ -220,7 +231,7 @@ func TestCheckDistMissing(t *testing.T) {
 		{"rpm", without(func(a fakeArtifact) bool {
 			return a.Type == "Linux Package" && a.Goarch == "arm64" && a.Extra["Format"] == "rpm"
 		}), "no rpm package for linux/arm64"},
-		{"sbom", without(func(a fakeArtifact) bool { return a.Type == "SBOM" && strings.Contains(a.Name, "linux_amd64") }), "5 SBOMs for 6 archives"},
+		{"sbom", without(func(a fakeArtifact) bool { return a.Type == "SBOM" && strings.Contains(a.Name, "linux_amd64") }), "4 SBOMs for 5 archives"},
 		{"cask", without(func(a fakeArtifact) bool { return a.Type == "Homebrew Cask" }), "no Homebrew Cask"},
 		{"scoop", without(func(a fakeArtifact) bool { return a.Type == "Scoop Manifest" }), "no Scoop Manifest"},
 		{"winget", without(func(a fakeArtifact) bool { return a.Type == "Winget Manifest" }), "no Winget Manifest"},
@@ -243,6 +254,44 @@ func TestCheckDistMissing(t *testing.T) {
 			err := checkDist(fakeDist(t, c.mutate), noBinCheck)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("checkDist = %v, want an error containing %q", err, c.want)
+			}
+		})
+	}
+}
+
+// TestCheckDistCaskIntel: a Homebrew cask that names a darwin_amd64 archive is an error; macOS
+// Intel is not supported.
+func TestCheckDistCaskIntel(t *testing.T) {
+	dist := fakeDist(t, nil)
+	cask := "cask \"qrvt\" do\n  on_macos do\n    on_intel do\n      url \"https://example.invalid/qrvt_1.0.0_darwin_amd64.tar.gz\"\n    end\n  end\nend\n"
+	if err := os.WriteFile(filepath.Join(dist, "qrvt.rb"), []byte(cask), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "Homebrew Cask qrvt.rb names darwin_amd64 (macOS Intel is not supported)"
+	if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+	}
+}
+
+// TestCheckDistStray: macOS Intel is not a target, so a darwin/amd64 binary or archive listed in
+// artifacts.json, as GoReleaser would build if the configuration's ignore entry were lost, is an
+// error that names the stray file and says to remove it.
+func TestCheckDistStray(t *testing.T) {
+	for _, c := range []struct{ typ, name, format string }{
+		{"Binary", "bin_darwin_amd64", ""},
+		{"Archive", "qrvt_1.0.0_darwin_amd64.tar.gz", "tar.gz"},
+	} {
+		t.Run(c.typ, func(t *testing.T) {
+			dist := fakeDist(t, func(as []fakeArtifact) []fakeArtifact {
+				return append(as, fakeArtifact{Name: c.name, Path: "dist/" + c.name, Goos: "darwin", Goarch: "amd64",
+					Type: c.typ, Extra: map[string]any{"Format": c.format}})
+			})
+			if err := os.WriteFile(filepath.Join(dist, c.name), []byte("stale"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			want := "stray " + c.typ + " dist/" + c.name + ": darwin/amd64 is not a release target (macOS Intel is not supported); remove it"
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
 			}
 		})
 	}

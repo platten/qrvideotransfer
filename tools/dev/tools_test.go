@@ -15,7 +15,8 @@ import (
 )
 
 // TestPinnedToolsCoverTargets checks that every downloaded tool has a pinned checksum for each of
-// the six development platforms, and that its URL names the version.
+// the five development platforms, and none for another (macOS Intel is not supported), and that
+// its URL names the version.
 func TestPinnedToolsCoverTargets(t *testing.T) {
 	for _, tl := range tools {
 		if tl.asset == nil {
@@ -23,6 +24,9 @@ func TestPinnedToolsCoverTargets(t *testing.T) {
 				t.Errorf("%s: go install path %q does not pin v%s", tl.name, tl.pkg, tl.version)
 			}
 			continue
+		}
+		if len(tl.sha256) != len(targets) {
+			t.Errorf("%s: %d pinned platforms, want the %d targets", tl.name, len(tl.sha256), len(targets))
 		}
 		for _, tg := range targets {
 			key := tg[0] + "/" + tg[1]

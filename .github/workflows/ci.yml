@@ -64,7 +64,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel, windows-2025, windows-11-arm]
+        # One runner per target; macOS Intel is not supported (DESIGN.md section 17).
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     # The 2 race steps' 20 + 21 minutes + 58 for the rest (tools/dev fixedStepsBudget), 99, rounded
     # up to 100. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
@@ -213,12 +214,12 @@ jobs:
         shell: pwsh
         run: scripts/test.ps1 -race -part isolated
 
-      - name: Static build, all six targets (Unix)
+      - name: Static build, all five targets (Unix)
         if: runner.os != 'Windows'
         timeout-minutes: 10
         shell: bash
         run: scripts/build.sh -all
-      - name: Static build, all six targets (Windows)
+      - name: Static build, all five targets (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 10
         shell: pwsh
@@ -367,7 +368,7 @@ jobs:
         timeout-minutes: 5
         run: go run ./tools/dev install-tools -only goreleaser,syft
 
-      # Builds all six targets and every package format without publishing or signing anything,
+      # Builds all five targets and every package format without publishing or signing anything,
       # then checks that each was produced (archives with LICENSE and NOTICE, deb, rpm, apk,
       # SBOMs, checksums, Homebrew cask, Scoop and winget manifests).
       - name: Snapshot release

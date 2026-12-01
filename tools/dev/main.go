@@ -32,10 +32,10 @@ const goVersion = "go1.27.4"
 // section 17). Every test reads it as os.Getenv(...) == "1" or != "1" (TestLongTestGuards).
 const longTestsVar = "QRVT_LONG_TESTS"
 
-// targets are the six release targets.
+// targets are the five release targets. macOS Intel (darwin/amd64) is not supported.
 var targets = [][2]string{
 	{"linux", "amd64"}, {"linux", "arm64"},
-	{"darwin", "amd64"}, {"darwin", "arm64"},
+	{"darwin", "arm64"},
 	{"windows", "amd64"}, {"windows", "arm64"},
 }
 
@@ -118,7 +118,7 @@ func checkGo() error {
 
 func build(args []string) error {
 	fs := newFlags("build")
-	all := fs.Bool("all", false, "build all six targets instead of the host only")
+	all := fs.Bool("all", false, "build all five targets instead of the host only")
 	out := fs.String("o", "dist", "output directory")
 	version := fs.String("version", "dev", "version string embedded in the binary")
 	_ = fs.Parse(args) // ExitOnError: never returns an error
@@ -205,9 +205,9 @@ func testCommand(args []string, tags string) (env, goArgs []string, part string,
 	env = []string{"CGO_ENABLED=0"}
 	var extra []string
 	if *race {
-		// internal/video's engine tests take minutes under the race detector on the slowest runner
-		// (macos-26-intel), past go test's default of 10 minutes per package; 18 minutes stays inside
-		// the isolated race step's 21.
+		// internal/video's engine tests took minutes under the race detector on the then slowest
+		// runner (macos-26-intel, dropped with macOS Intel), past go test's default of 10 minutes
+		// per package; 18 minutes stays inside the isolated race step's 21.
 		// -count=1: a cached race pass reuses one old run's luck for the nondeterministic tests
 		// (internal/fec/conv's parallel test, internal/fec/rs's subprocess test), and setup-go
 		// restores the test cache across runs (DESIGN.md section 17).
@@ -469,7 +469,7 @@ func fuzzAll(ts []fuzzTarget, fuzzOne func(fuzzTarget) error) error {
 const isolated = module + "/internal/video"
 
 // endToEnd are the packages whose always-on end-to-end tests film and decode code videos: each
-// runs on its own after the other packages. Run in parallel with them on the slowest runner
+// runs on its own after the other packages. Run in parallel with them on the then slowest runner
 // (macos-26-intel), they pushed internal/vision past go test's 10-minute default (PR #47; DESIGN.md
 // section 19).
 var endToEnd = []string{module, module + "/internal/pipeline"}

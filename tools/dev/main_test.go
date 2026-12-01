@@ -311,6 +311,38 @@ func TestCheckJobLimit(t *testing.T) {
 	}
 }
 
+// TestTargets: the five release targets; macOS Intel (darwin/amd64) is not supported (DESIGN.md
+// section 17).
+func TestTargets(t *testing.T) {
+	want := [][2]string{
+		{"linux", "amd64"}, {"linux", "arm64"},
+		{"darwin", "arm64"},
+		{"windows", "amd64"}, {"windows", "arm64"},
+	}
+	if !slices.Equal(targets, want) {
+		t.Errorf("targets = %v, want %v", targets, want)
+	}
+}
+
+// TestRunnerMatrix: CI's check job and the nightly per-runner job run on one runner per target,
+// with no macOS Intel runner.
+func TestRunnerMatrix(t *testing.T) {
+	const want = "        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]\n"
+	for _, wf := range []string{"ci.yml", "nightly.yml"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", wf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(b)
+		if !strings.Contains(s, want) {
+			t.Errorf("%s lacks the matrix %q", wf, strings.TrimSpace(want))
+		}
+		if strings.Contains(s, "macos-26-intel") {
+			t.Errorf("%s names macos-26-intel", wf)
+		}
+	}
+}
+
 // TestIsolatedRaceStepFollowsOthers: the isolated packages' race step runs after a failure of the
 // other packages' race step, but not alone after a failure earlier in the job, which skipped it.
 func TestIsolatedRaceStepFollowsOthers(t *testing.T) {
@@ -397,7 +429,7 @@ func TestPackagesNoMatch(t *testing.T) {
 }
 
 // TestColdCacheLimits: the steps whose time depends on the build cache are sized for a cold one
-// (DESIGN.md section 17): lint and the static build of all six targets, 10 minutes each, on Unix
+// (DESIGN.md section 17): lint and the static build of all five targets, 10 minutes each, on Unix
 // and Windows; and the check job's vulnerability scan installs the pinned govulncheck and scans
 // the default build with it, never an action that installs it at @latest.
 func TestColdCacheLimits(t *testing.T) {

@@ -68,7 +68,7 @@ func hashCaptures(fs []*video.Frame, ts []*Truth) string {
 
 // Identical output for identical seeds on every platform: the SHA-256 of each preset's captures
 // and ground truth on a fixed input is frozen in testdata/golden/channel.json, which CI checks on
-// all six runners.
+// all five runners.
 func TestGoldenPresets(t *testing.T) {
 	got := map[string]string{}
 	for _, name := range Presets() {

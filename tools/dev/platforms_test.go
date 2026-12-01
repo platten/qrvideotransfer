@@ -13,23 +13,26 @@ import (
 
 func TestCompileJobs(t *testing.T) {
 	jobs := compileJobs("noasm,nounsafe")
-	if len(jobs) != 18 {
-		t.Fatalf("got %d compile jobs, want 6 targets x 3 tag sets (none, release, release + HEVC fast path)", len(jobs))
+	if len(jobs) != 15 {
+		t.Fatalf("got %d compile jobs, want 5 targets x 3 tag sets (none, release, release + HEVC fast path)", len(jobs))
 	}
 	seen := map[string]bool{}
 	for _, j := range jobs {
 		if !slices.Contains(j.env, "CGO_ENABLED=0") {
 			t.Errorf("%s: env %v lacks CGO_ENABLED=0", j.name, j.env)
 		}
+		if strings.HasPrefix(j.name, "darwin/amd64") {
+			t.Errorf("compile job %q: macOS Intel is not a target", j.name)
+		}
 		seen[j.name] = true
 	}
-	for _, want := range []string{"linux/amd64", "windows/arm64 noasm,nounsafe", "darwin/arm64", "darwin/amd64 noasm,nounsafe",
+	for _, want := range []string{"linux/amd64", "windows/arm64 noasm,nounsafe", "darwin/arm64", "darwin/arm64 noasm,nounsafe",
 		"windows/amd64 noasm,nounsafe,unsandboxedhevc", "linux/arm64 noasm,nounsafe,unsandboxedhevc"} {
 		if !seen[want] {
 			t.Errorf("no compile job %q (have %v)", want, seen)
 		}
 	}
-	if j := compileJobs("")[0]; len(compileJobs("")) != 12 || !slices.Contains(j.env, "GOOS=linux") {
+	if j := compileJobs("")[0]; len(compileJobs("")) != 10 || !slices.Contains(j.env, "GOOS=linux") {
 		t.Errorf("without release tags: %d jobs, first %+v", len(compileJobs("")), j)
 	}
 }
@@ -42,9 +45,9 @@ func TestZigTarget(t *testing.T) {
 		{"linux", "amd64", "x86_64-linux-gnu", true},
 		{"linux", "arm64", "aarch64-linux-gnu", true},
 		{"windows", "amd64", "x86_64-windows-gnu", true},
-		{"darwin", "amd64", "x86_64-macos", true},
 		{"darwin", "arm64", "aarch64-macos", true},
 		{"windows", "arm64", "", false}, // the race detector does not support windows/arm64
+		{"darwin", "amd64", "", false},  // macOS Intel is not a target
 	}
 	for _, c := range cases {
 		got, ok := zigTarget(c.goos, c.goarch)
@@ -251,10 +254,13 @@ func TestRunPlatformsAllPass(t *testing.T) {
 		t.Fatalf("runPlatforms = %v\n%s", err, strings.Join(r.summary(o.strict), "\n"))
 	}
 	s := strings.Join(r.summary(o.strict), "\n")
-	for _, want := range []string{"compile ok linux/amd64", "lint ok windows", "race build ok windows/amd64", "windows/amd64 ok", "linux/arm64 (emulated) ok", "not covered locally"} {
+	for _, want := range []string{"compile ok linux/amd64", "lint ok windows", "race build ok windows/amd64", "race build ok darwin/arm64", "windows/amd64 ok", "linux/arm64 (emulated) ok", "not covered locally"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("summary lacks %q:\n%s", want, s)
 		}
+	}
+	if strings.Contains(s, "darwin/amd64") || strings.Contains(s, "amd64 or arm64") {
+		t.Errorf("summary names macOS Intel, which is not a target:\n%s", s)
 	}
 	for _, item := range notCoveredLocally {
 		if !strings.Contains(s, item) {

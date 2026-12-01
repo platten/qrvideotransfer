@@ -28,12 +28,11 @@ ZIG_VERSION=0.17.1
 PREFIX=${QRVT_PREFIX:-$HOME/.local}
 
 # SHA-256 of the release archives, from https://go.dev/dl/?mode=json and the GitHub release assets
-# of bytecodealliance/wasmtime.
+# of bytecodealliance/wasmtime. macOS Intel is not supported, so it has no pins.
 go_sha256() {
 	case $1 in
 	linux-amd64) echo 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
 	linux-arm64) echo 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
-	darwin-amd64) echo 2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43 ;;
 	darwin-arm64) echo 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4 ;;
 	*) return 1 ;;
 	esac
@@ -42,7 +41,6 @@ wasmtime_sha256() {
 	case $1 in
 	x86_64-linux) echo 685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5 ;;
 	aarch64-linux) echo d737e077416d78fbfb0a008229ec27d6a0fd5a4924874b8c38b293c850cf4094 ;;
-	x86_64-macos) echo ea1818fa8cbb51524847ab2ad22197e0051594fdc96cbd0cc2afb65832e11925 ;;
 	aarch64-macos) echo 960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8 ;;
 	*) return 1 ;;
 	esac
@@ -52,7 +50,6 @@ zig_sha256() {
 	case $1 in
 	x86_64-linux) echo 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a ;;
 	aarch64-linux) echo a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 ;;
-	x86_64-macos) echo 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7 ;;
 	aarch64-macos) echo 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d ;;
 	*) return 1 ;;
 	esac
@@ -165,6 +162,7 @@ x86_64 | amd64) arch=amd64 warch=x86_64 ;;
 aarch64 | arm64) arch=arm64 warch=aarch64 ;;
 *) die "unsupported architecture $(uname -m)" ;;
 esac
+[ "$os-$arch" != darwin-amd64 ] || die "macOS Intel (darwin/amd64) is not supported; qrvt supports macOS on Apple silicon (arm64)"
 
 pm=""
 if have brew; then

@@ -451,6 +451,40 @@ func TestSetupShBoundedMktempFails(t *testing.T) {
 	}
 }
 
+// TestSetupShRefusesMacOSIntel: on an Intel Mac (a stub uname, first on PATH, says Darwin and
+// x86_64) setup.sh stops at once with a plain message, before any package manager runs; macOS
+// Intel is not supported (DESIGN.md section 17). --dry-run keeps a setup.sh without the check from
+// installing anything here.
+func TestSetupShRefusesMacOSIntel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("setup.sh is for Linux and macOS")
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	stub, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	stubs := map[string]string{"uname": "#!/bin/sh\ncase $1 in -s) echo Darwin ;; -m) echo x86_64 ;; *) echo Darwin ;; esac\n"}
+	for _, pm := range []string{"brew", "apt-get", "dnf", "pacman", "sudo"} {
+		stubs[pm] = "#!/bin/sh\necho " + pm + " >> \"$RAN\"\n"
+	}
+	for name, script := range stubs {
+		if err := os.WriteFile(filepath.Join(stub, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("sh", filepath.Join("..", "..", "scripts", "setup.sh"), "--dry-run", "--yes")
+	cmd.Env = append(os.Environ(), "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"RAN="+ran, "QRVT_PREFIX="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	const want = "setup: macOS Intel (darwin/amd64) is not supported; qrvt supports macOS on Apple silicon (arm64)"
+	if err == nil || !strings.Contains(string(out), want) {
+		t.Errorf("setup.sh on an Intel Mac: %v\n%s\nwant a failure saying %q", err, out, want)
+	}
+	if b, err := os.ReadFile(ran); err == nil {
+		t.Errorf("setup.sh ran a package manager on an Intel Mac: %s", b)
+	}
+}
+
 // TestMktempHonoursTMPDIR only logs, and never fails: whether plain mktemp -d, without a template,
 // as setup.sh's bounded runs it, makes its folder in TMPDIR on this system (macOS is expected not
 // to; DESIGN.md section 19). CI's macOS logs answer it.
