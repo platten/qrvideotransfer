@@ -100,6 +100,7 @@ func TestPresetsMatchDesign(t *testing.T) {
 		"Capture-time jitter, ms RMS":                   {1, func(c *Config) []float64 { return []float64{msOf(c.Timing.Jitter)} }},
 		"Colour matrix saturation boost":                {1, func(c *Config) []float64 { return []float64{c.Sensor.Saturation} }},
 		"Colour noise reduction, share":                 {1, func(c *Config) []float64 { return []float64{c.Sensor.ChromaNR} }},
+		"Colour blur sigma, camera pixels":              {1, func(c *Config) []float64 { return []float64{c.Sensor.ChromaBlur} }},
 		"Veiling glare, share of white":                 {1, func(c *Config) []float64 { return []float64{c.Optics.Veil} }},
 		"Exposure gain, linear signal of display white": {1, func(c *Config) []float64 { return []float64{c.Sensor.Gain} }},
 	}
