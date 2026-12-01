@@ -303,7 +303,8 @@ func rdTransfer(ctx context.Context, r *rdResult, v *rdEvents, e rdEntry, recs [
 	if sum != e.SHA256 {
 		return fmt.Errorf("output SHA-256 %s, want %s", sum, e.SHA256)
 	}
-	r.Pass, r.Detail = true, fmt.Sprintf("%d files, %d bytes, SHA-256 as expected", rep.Files, rep.Bytes)
+	r.Pass, r.Detail = true, fmt.Sprintf("%d files, %d bytes, SHA-256 as expected; the report: enough after %d of %d captures",
+		rep.Files, rep.Bytes, rep.Captures, rep.CapturesRecorded)
 	return nil
 }
 
