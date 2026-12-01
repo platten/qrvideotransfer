@@ -16,6 +16,17 @@ import (
 	"testing"
 )
 
+// TestGoreleaserSkipsMacOSIntel: the release builds the five targets; darwin/amd64 is left out.
+func TestGoreleaserSkipsMacOSIntel(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "    ignore:\n      - goos: darwin\n        goarch: amd64\n"; !strings.Contains(string(b), want) {
+		t.Errorf(".goreleaser.yaml lacks %q", want)
+	}
+}
+
 func TestReleaseTagsFrom(t *testing.T) {
 	cases := []struct {
 		yaml, want string
@@ -189,8 +200,8 @@ func TestCheckDistComplete(t *testing.T) {
 	// The binary check is applied to every binary.
 	var seen []string
 	_ = checkDist(dist, func(p, goos string) error { seen = append(seen, goos); return nil })
-	if len(seen) != 6 {
-		t.Fatalf("binary check ran %d times, want 6", len(seen))
+	if len(seen) != 5 {
+		t.Fatalf("binary check ran %d times, want 5", len(seen))
 	}
 	if err := checkDist(dist, func(string, string) error { return errors.New("dynamic") }); err == nil || !strings.Contains(err.Error(), "dynamic") {
 		t.Fatalf("a failing binary check gave %v", err)
@@ -220,7 +231,7 @@ func TestCheckDistMissing(t *testing.T) {
 		{"rpm", without(func(a fakeArtifact) bool {
 			return a.Type == "Linux Package" && a.Goarch == "arm64" && a.Extra["Format"] == "rpm"
 		}), "no rpm package for linux/arm64"},
-		{"sbom", without(func(a fakeArtifact) bool { return a.Type == "SBOM" && strings.Contains(a.Name, "linux_amd64") }), "5 SBOMs for 6 archives"},
+		{"sbom", without(func(a fakeArtifact) bool { return a.Type == "SBOM" && strings.Contains(a.Name, "linux_amd64") }), "4 SBOMs for 5 archives"},
 		{"cask", without(func(a fakeArtifact) bool { return a.Type == "Homebrew Cask" }), "no Homebrew Cask"},
 		{"scoop", without(func(a fakeArtifact) bool { return a.Type == "Scoop Manifest" }), "no Scoop Manifest"},
 		{"winget", without(func(a fakeArtifact) bool { return a.Type == "Winget Manifest" }), "no Winget Manifest"},
@@ -237,6 +248,25 @@ func TestCheckDistMissing(t *testing.T) {
 			as[0].Path = "dist/absent"
 			return as
 		}, "absent"},
+		// macOS Intel is not a target: a darwin/amd64 binary or archive in the release is an error.
+		{"macos intel binary", func(as []fakeArtifact) []fakeArtifact {
+			for _, a := range as {
+				if a.Type == "Binary" && a.Goos == "darwin" {
+					a.Name, a.Goarch = "bin_darwin_amd64", "amd64"
+					return append(as, a)
+				}
+			}
+			return as
+		}, "unexpected Binary bin_darwin_amd64 for darwin/amd64"},
+		{"macos intel archive", func(as []fakeArtifact) []fakeArtifact {
+			for _, a := range as {
+				if a.Type == "Archive" && a.Goos == "darwin" {
+					a.Name, a.Goarch = "qrvt_1.0.0_darwin_amd64.tar.gz", "amd64"
+					return append(as, a)
+				}
+			}
+			return as
+		}, "unexpected Archive qrvt_1.0.0_darwin_amd64.tar.gz for darwin/amd64"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
