@@ -1960,36 +1960,36 @@ passes results through channels to a single goroutine that owns the accumulators
 The presets below are starting values chosen to bracket the simulated cases of section 4. Measurements
 from steps S2 and G1 replace them.
 
-| | `ideal` | `tripod` | `handheld` | `budget-android` | `iphone-hdr` | `harsh` |
-| --- | --- | --- | --- | --- | --- | --- |
-| Camera | 4K60 | 4K60 | 4K60 | 1080p30 | 4K60, 10-bit HLG | 4K30 |
-| Screen fills, of frame width | 0.90 | 0.90 | 0.80 | 0.80 | 0.80 | 0.70 |
-| Tilt up to, degrees | 0 | 5 | 15 | 15 | 15 | 25 |
-| Shake, pixels RMS per capture | 0 | 0 | 3 | 3 | 3 | 8 |
-| Lens distortion k1 | 0 | 0.02 | 0.04 | 0.06 | 0.04 | 0.08 |
-| Blur sigma, camera pixels | 0.5 | 1.0 | 1.5 | 1.5 | 1.5 | 2.0 |
-| Noise sigma, 8-bit code values | 0 | 2 | 4 | 6 | 4 | 8 |
-| Exposure / readout, ms | 1 / 0 | 4 / 8 | 8 / 8 | 16 / 25 | 8 / 8 | 16 / 25 |
-| Gamma error | 0 | 0.1 | 0.2 | 0.2 | 0.2 | 0.3 |
-| White-balance shift | 0 | 2% | 5% | 5% | 5% | 10% |
-| Corner vignetting | 0 | 5% | 10% | 15% | 10% | 25% |
-| Sharpening amount | 0 | 0.3 | 0.5 | 0.8 | 0.5 | 1.0 |
-| Fringe / flicker amplitude | 0 | 0 | 2 codes / 2% | 2 codes / 2% | 2 codes / 2% | 6 codes / 6% |
-| Glare patch, share of code area | 0 | 0 | 0 | 0 | 0 | 2% |
-| Dropped captures | 0 | 0 | 0.5% | 1% | 0.5% | 3% |
-| Recorder bitrate, Mbit/s | lossless | 74 | 74 | 17 | 74 | 32 |
+| | `ideal` | `tripod` | `handheld` | `handheld-g1` | `budget-android` | `iphone-hdr` | `harsh` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Camera | 4K60 | 4K60 | 4K60 | 4K60 | 1080p30 | 4K60, 10-bit HLG | 4K30 |
+| Screen fills, of frame width | 0.90 | 0.90 | 0.80 | 0.80 | 0.80 | 0.80 | 0.70 |
+| Tilt up to, degrees | 0 | 5 | 15 | 15 | 15 | 15 | 25 |
+| Shake, pixels RMS per capture | 0 | 0 | 3 | 3 | 3 | 3 | 8 |
+| Lens distortion k1 | 0 | 0.02 | 0.04 | 0.04 | 0.06 | 0.04 | 0.08 |
+| Blur sigma, camera pixels | 0.5 | 1.0 | 1.5 | 0.8 | 1.5 | 1.5 | 2.0 |
+| Noise sigma, 8-bit code values | 0 | 2 | 4 | 4 | 6 | 4 | 8 |
+| Exposure / readout, ms | 1 / 0 | 4 / 8 | 8 / 8 | 8 / 8 | 16 / 25 | 8 / 8 | 16 / 25 |
+| Gamma error | 0 | 0.1 | 0.2 | 0.2 | 0.2 | 0.2 | 0.3 |
+| White-balance shift | 0 | 2% | 5% | 5% | 5% | 5% | 10% |
+| Corner vignetting | 0 | 5% | 10% | 10% | 15% | 10% | 25% |
+| Sharpening amount | 0 | 0.3 | 0.5 | 0.5 | 0.8 | 0.5 | 1.0 |
+| Fringe / flicker amplitude | 0 | 0 | 2 codes / 2% | 2 codes / 2% | 2 codes / 2% | 2 codes / 2% | 6 codes / 6% |
+| Glare patch, share of code area | 0 | 0 | 0 | 0 | 0 | 0 | 2% |
+| Dropped captures | 0 | 0 | 0.5% | 0.5% | 1% | 0.5% | 3% |
+| Recorder bitrate, Mbit/s | lossless | 74 | 74 | 74 | 17 | 74 | 32 |
 
 The table above does not name every parameter the stages need. These complete the presets:
 
-| | `ideal` | `tripod` | `handheld` | `budget-android` | `iphone-hdr` | `harsh` |
-| --- | --- | --- | --- | --- | --- | --- |
-| Panel black, share of white | 0 | 0.1% | 0.1% | 0.2% | 0.1% | 0.5% |
-| Panel response, ms | 0 | 4 | 4 | 4 | 4 | 8 |
-| Capture-time jitter, ms RMS | 0 | 0.2 | 0.5 | 0.5 | 0.5 | 1 |
-| Exposure gain, linear signal of display white | 1 | 0.9 | 0.9 | 0.9 | 0.265 | 0.9 |
-| Colour matrix saturation boost | 0 | 0.1 | 0.2 | 0.3 | 0.2 | 0.3 |
-| Colour noise reduction, share | 0 | 0.5 | 0.5 | 1 | 0.5 | 1 |
-| Veiling glare, share of white | 0 | 0 | 1% | 2% | 1% | 3% |
+| | `ideal` | `tripod` | `handheld` | `handheld-g1` | `budget-android` | `iphone-hdr` | `harsh` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Panel black, share of white | 0 | 0.1% | 0.1% | 0.1% | 0.2% | 0.1% | 0.5% |
+| Panel response, ms | 0 | 4 | 4 | 4 | 4 | 4 | 8 |
+| Capture-time jitter, ms RMS | 0 | 0.2 | 0.5 | 0.5 | 0.5 | 0.5 | 1 |
+| Exposure gain, linear signal of display white | 1 | 0.9 | 0.9 | 0.9 | 0.9 | 0.265 | 0.9 |
+| Colour matrix saturation boost | 0 | 0.1 | 0.2 | 0.2 | 0.3 | 0.2 | 0.3 |
+| Colour noise reduction, share | 0 | 0.5 | 0.5 | 0.5 | 1 | 0.5 | 1 |
+| Veiling glare, share of white | 0 | 0 | 1% | 1% | 2% | 1% | 3% |
 
 How the parameters are read, and the values every preset shares:
 

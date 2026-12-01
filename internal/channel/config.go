@@ -123,6 +123,17 @@ var presets = []Config{
 		Recorder: RecorderParams{Bitrate: 74},
 	},
 	{
+		// Fitted to one phone, handheld (G1), provisional: handheld with blur 0.8 instead of 1.5
+		// (DESIGN.md section 15, "Fitted to one phone").
+		Name:     "handheld-g1",
+		Display:  DisplayParams{GammaError: 0.2, Black: 0.001, Response: ms(4), ScanOut: defaultScan, FlickerAmp: 0.02, FlickerHz: defaultHz},
+		Timing:   TimingParams{FPS: 60, Jitter: ms(0.5), Exposure: ms(8), Readout: ms(8), Drop: 0.005},
+		Geometry: GeometryParams{Width: 3840, Height: 2160, Fill: 0.80, Tilt: 15, Shake: 3, K1: 0.04},
+		Optics:   OpticsParams{Blur: 0.8, Vignette: 0.10, Veil: 0.01},
+		Sensor:   SensorParams{Bits: 8, Gain: 0.9, Noise: 4, WhiteBalance: 0.05, Saturation: 0.2, Sharpen: 0.5, ChromaNR: 0.5, Fringe: 2},
+		Recorder: RecorderParams{Bitrate: 74},
+	},
+	{
 		Name:     "budget-android",
 		Display:  DisplayParams{GammaError: 0.2, Black: 0.002, Response: ms(4), ScanOut: defaultScan, FlickerAmp: 0.02, FlickerHz: defaultHz},
 		Timing:   TimingParams{FPS: 30, Jitter: ms(0.5), Exposure: ms(16), Readout: ms(25), Drop: 0.01},
