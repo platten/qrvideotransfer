@@ -429,7 +429,7 @@ func TestPackagesNoMatch(t *testing.T) {
 }
 
 // TestColdCacheLimits: the steps whose time depends on the build cache are sized for a cold one
-// (DESIGN.md section 17): lint and the static build of all six targets, 10 minutes each, on Unix
+// (DESIGN.md section 17): lint and the static build of all five targets, 10 minutes each, on Unix
 // and Windows; and the check job's vulnerability scan installs the pinned govulncheck and scans
 // the default build with it, never an action that installs it at @latest.
 func TestColdCacheLimits(t *testing.T) {

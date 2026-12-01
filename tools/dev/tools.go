@@ -58,7 +58,6 @@ var tools = []tool{
 		sha256: map[string]string{
 			"linux/amd64":   "9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea",
 			"linux/arm64":   "b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998",
-			"darwin/amd64":  "767b899a28285e88ded2823d5dcc4bc5ef681173eb2d80f029a7b17ee4ece3b8",
 			"darwin/arm64":  "d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5",
 			"windows/amd64": "cd7ea6063c95de245e17e5246e42bdc14bb221792c429dbd239ab3a6ade6ca6a",
 			"windows/arm64": "4fb8988abf186158e30af1b8a0fb3671cf2cb02bc91d7e6ce6996f4c1e922e9a",
@@ -74,7 +73,6 @@ var tools = []tool{
 		sha256: map[string]string{
 			"linux/amd64":   "f3d24969a7389a46613875711d15a96d8f6ef1553d84c6ace09d69ac1e7d44c0",
 			"linux/arm64":   "f0fa989c3531348e8f975aac647eb187a09046f8a34c54e0b79bed66c84b7f96",
-			"darwin/amd64":  "58814536817f6ad787607ed7dfc9e774b3f1334dcffc87002ae2a54fd7b5c5c1",
 			"darwin/arm64":  "4e68482f6bbdb2d3ce7f835be50a4eb7287ee999cefc563c49c5f42ad3778c78",
 			"windows/amd64": "d230d6def8b6059b277d472a2790501516b429ffe83b91469daad8b7736b8a5d",
 			"windows/arm64": "cf152a7d59e3d7d9cf278c7463e3f2b26cc28555e8fdea95c1dcfa773cb385f1",
@@ -89,7 +87,6 @@ var tools = []tool{
 		sha256: map[string]string{
 			"linux/amd64":   "bb65249542db5fedeeb4d3f9b018b75e7264dbfbbb10486f044581a92f90490d",
 			"linux/arm64":   "929bd163db2d7cd2255d3bcb8967208079813d7b46b0c952f7b794d8e2c7d304",
-			"darwin/amd64":  "e2e5831cbabaec9a36fe65c34755c1113982c842a685edce3ce0b54a0ded8003",
 			"darwin/arm64":  "1217c258bd5eb91ef3189cf22a82e02f9cac07e4ce934350f428e93aff674625",
 			"windows/amd64": "ada4c9b93af575f479ce80fce6629897272a2d41f300a14bc49bace020767ca2",
 			"windows/arm64": "f52f7796e41e4d1ae511c228c99239fd09887077336dcb7a8c2aa7046ed7c816",
@@ -103,7 +100,6 @@ var tools = []tool{
 		sha256: map[string]string{
 			"linux/amd64":   "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8",
 			"linux/arm64":   "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6",
-			"darwin/amd64":  "5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644",
 			"darwin/arm64":  "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f",
 			"windows/amd64": "6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9",
 			"windows/arm64": "cadcf7ea4efe3a68728893813643cebe1185e5b1d4be5b96245f65c9a4d5ea41",

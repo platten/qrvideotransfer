@@ -74,7 +74,7 @@ func releaseSnapshot(args []string) error {
 	if err := checkDist("dist", checkStatic); err != nil {
 		return err
 	}
-	fmt.Println("release snapshot: all six targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
+	fmt.Println("release snapshot: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
 	return nil
 }
 
@@ -138,8 +138,8 @@ func fileSHA256(p string) (string, error) {
 }
 
 // checkDist checks a GoReleaser dist directory: a static binary and an archive (zip on Windows,
-// tar.gz elsewhere, holding the binary, LICENSE, NOTICE and README.md) for each of the six
-// targets; deb, rpm and apk packages for both Linux targets; an SBOM per archive; a checksum file
+// tar.gz elsewhere, holding the binary, LICENSE, NOTICE and README.md) for each of the five
+// targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for both Linux targets; an SBOM per archive; a checksum file
 // that covers them; the Homebrew cask and the Scoop and winget manifests.
 func checkDist(dir string, checkBin func(path, goos string) error) error {
 	b, err := os.ReadFile(filepath.Join(dir, "artifacts.json"))
@@ -175,6 +175,13 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 			}
 		}
 		return out
+	}
+	for _, typ := range []string{"Binary", "Archive"} {
+		for _, a := range byType[typ] {
+			if !slices.Contains(targets, [2]string{a.Goos, a.Goarch}) {
+				fail("unexpected %s %s for %s/%s", typ, a.Name, a.Goos, a.Goarch)
+			}
+		}
 	}
 	for _, t := range targets {
 		goos, goarch := t[0], t[1]

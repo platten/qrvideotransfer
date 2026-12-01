@@ -27,6 +27,10 @@ builds:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
+    # Five targets: macOS Intel is not supported (DESIGN.md section 17).
+    ignore:
+      - goos: darwin
+        goarch: amd64
     flags:
       - -trimpath
       - -tags={{ .Env.RELEASE_TAGS }}

@@ -31,7 +31,7 @@ func excluded(rel string) bool {
 
 // coverArgs returns the `go test` arguments of the coverage step. The per-package limit is set to
 // 15 minutes: go test's 10-minute default was never a chosen limit, and internal/vision reached
-// it on the slowest runner (macos-26-intel) beside the end-to-end packages (DESIGN.md section 19);
+// it on the then slowest runner (macos-26-intel) beside the end-to-end packages (DESIGN.md section 19);
 // the CI steps' own limits and the job's 70 minutes are the real guard.
 func coverArgs(tags string) []string {
 	return goTest(tags, "-timeout=15m", "-coverprofile=PROFILE", "./...")
