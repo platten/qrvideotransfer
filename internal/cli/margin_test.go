@@ -55,3 +55,32 @@ func TestDecodeMarginSummary(t *testing.T) {
 		t.Errorf("%v: a margin without captures:\n%s", err, out)
 	}
 }
+
+// TestFilmingAdvice: encode's summary and calibrate read's recommendation advise filming about one
+// and a half loops, because one loop left a thin margin on real footage (a real phone recording
+// had enough after 1,859 of 2,131 captures).
+func TestFilmingAdvice(t *testing.T) {
+	f := newFiles(t)
+	const why = "about one and a half loops; one loop left a thin margin on real footage"
+	// The fake's loop is 70 s, so one and a half loops are 1:45.
+	for _, args := range [][]string{{"encode", f.a, "-o", "o.mp4"}, {"encode", f.a, "-o", "o.mp4", "--dry-run"}} {
+		out, _, err := run(t, &fakeAPI{}, nil, args...)
+		if want := "  Filming time  1:45: " + why + "\n"; err != nil || !strings.Contains(out, want) {
+			t.Errorf("%v: %v: want %q in\n%s", args, err, want, out)
+		}
+		out, _, err = run(t, &fakeAPI{}, nil, append([]string{"--json"}, args...)...)
+		if want := `{"key":"Filming time","value":"1:45: ` + why + `"}`; err != nil || !strings.Contains(out, want) {
+			t.Errorf("%v: %v: want %s in\n%s", args, err, want, out)
+		}
+	}
+	const advice = "film about one and a half loops of the video that command makes; one loop left a thin margin on real footage"
+	out, _, err := run(t, &fakeAPI{}, nil, "calibrate", "read", f.r1)
+	if err != nil || !strings.Contains(out, "  Filming ") || !strings.Contains(out, "  "+advice+"\n") {
+		t.Errorf("%v: calibrate read lacks the filming advice:\n%s", err, out)
+	}
+	out, _, err = run(t, &fakeAPI{}, nil, "--json", "calibrate", "read", f.r1)
+	if want := `{"key":"Planning rate","value":"488.3 KiB/s"},{"key":"Filming","value":"` + advice + `"}`; err != nil ||
+		!strings.Contains(out, want) {
+		t.Errorf("%v: want %s in\n%s", err, want, out)
+	}
+}
