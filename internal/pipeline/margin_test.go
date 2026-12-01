@@ -34,8 +34,10 @@ func probedFrames(t *testing.T, path string) int64 {
 // applied, so that how much it had to spare can be read (a real phone recording had enough after
 // 1,859 of 2,131 captures). A simulated recording of two passes stops early, with captures to
 // spare; two recordings, of which the first suffices, count the first only, since the second is
-// never opened; and an unknown frame count reports 0.
+// never opened; and an unknown frame count reports 0. Simulator-filmed, so in the non-race step
+// only; TestCapturesRecordedAddUp runs under the race detector.
 func TestCapturesRecordedMargin(t *testing.T) {
+	raceSkipStatistics(t)
 	in, want := writeInputs(t, 71, 3000)
 	path, res := encodeRaw(t, profile480(in))
 	period := time.Duration(res.Frames) * time.Second / 12
