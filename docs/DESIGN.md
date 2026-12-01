@@ -1958,7 +1958,8 @@ passes results through channels to a single goroutine that owns the accumulators
    container; with them, and no edit list, the reader lost a clip's first frame.
 
 The presets below are starting values chosen to bracket the simulated cases of section 4. Measurements
-from steps S2 and G1 replace them.
+from steps S2 and G1 replace them. The one fitted so far is `handheld-g1`, fitted to one phone and
+provisional ("Fitted to one phone", below).
 
 | | `ideal` | `tripod` | `handheld` | `handheld-g1` | `budget-android` | `iphone-hdr` | `harsh` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -2034,6 +2035,47 @@ How the parameters are read, and the values every preset shares:
 - *Recorder stand-in.* 8 x 8 DCT blocks with a uniform step of 3 / *b* code values, where *b* is the
   bitrate in bits per camera pixel per frame; the step is about 20 for `tripod`, 11 for
   `budget-android` and 23 for `harsh`. It is not calibrated against x264; it only lets unit tests exercise a lossy recorder.
+
+**Fitted to one phone (`handheld-g1`): fitted to one phone, handheld (G1); provisional.** It is
+`handheld` with blur 0.8 instead of 1.5, and everything else equal. `handheld` itself is unchanged,
+and so is everything measured on it: section 11's minima under its sigma 1.5, the radiometry
+references, the yield floors and the glare and stripe margins (designer's ruling, M5).
+- *Method.* Simulated calibration of Phone A's plan, its 3200 x 2000 display filmed by a 3840 x
+  2160 camera at 60 fps, read by `calibrate read`'s analysis (`internal/calib`'s
+  `TestHandheldFitsPhoneA`, long only, about 4 minutes). The screen fills 0.708 of the frame
+  width, so that 8-pixel cells give Phone A's 6.8 camera pixels per cell untilted (measured 3.3,
+  6.6 and 13.2 on 4-, 8- and 16-pixel cells). That is the user's distance, not the camera's, so
+  the preset keeps the fill of 0.80. Each segment shows 6 code frames, filmed for its real share
+  of the camera's captures (60 / rate per frame), with the stand-in recorder. Each step's pass or
+  fail is the analysis's own (at least 92% of codewords and 90% of frames).
+- *Steps fitted.* The 12 and 30 fps steps: 15 segments, each decoded with `fast`, `normal` and
+  `robust`, 45 steps. Two exclusions:
+  - the 12 fps, 4-pixel, black-and-white step, because the recording began during it (17 of 48
+    frames seen, every codeword of those decoded);
+  - every 60 fps step, because the simulator's camera at 60 fps is locked to the display, while
+    the real camera ran at 59.96 fps and drifted against it; condition 1 does not hold there
+    either.
+- *Tolerance, fixed before the sweep.* At most 4 of the 45 fitted steps may pass in one and fail
+  in the other, each one recorded as a mismatch.
+- *The one sweep, run once* (`TestHandheldFitSweep`, long only, `QRVT_FIT_SWEEP=1`, 41 minutes).
+  Blur and colour noise reduction (0.5 and 1) were varied, the rest kept as `handheld`. The point
+  with the fewest differing steps wins; a tie goes to the larger blur, then the smaller noise
+  reduction. Colour noise reduction changed no step's outcome:
+
+  | Blur | 1.5 (`handheld`) | 1.2 | 1.0 | 0.8 | 0.6 |
+  | --- | --- | --- | --- | --- | --- |
+  | Fitted steps differing | 10 | 6 | 6 | 4 | 5 |
+
+  Chosen: blur 0.8, colour noise reduction 0.5.
+- *How the chosen point compares.* Every fitted brightness step agrees. Four greys on 4-pixel
+  cells (3.3): `fast` fails, and `normal` and `robust` pass (real: `fast` 29% and 0%, `normal` 100%
+  and 93%). At 1.5 `normal` and `robust` failed there, and four greys `fast` failed on 8-pixel
+  cells (88% and 70%, where the phone decoded 100% and 99%).
+- *The 4 mismatches.* Colour `fast` and `normal` on 8-pixel cells (6.8), at 12 and 30 fps: the
+  simulator decodes 100%, where the phone decoded `fast` 0% and `normal` 61% and 17%. They use the
+  whole tolerance (section 19, "Real colour fails where the simulator passes").
+- *60 fps, not fitted.* On 8-pixel cells the simulator fails every protection, as the phone did.
+  On 16-pixel cells it fails four greys and colour, which the phone passed (section 19).
 
 | Impairment | Asserted property |
 | --- | --- |
@@ -2827,6 +2869,22 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
     per cell, colour `fast` decoded 0% and `normal` 61% and 17%, where the simulator decodes
     colour fully at about 6.2 (the colour item above). That answers part of the colour question:
     colour stays not established.
+    `handheld-g1`, the preset fitted to the phone (section 15), keeps the mismatch: colour `fast`
+    and `normal` decode 100% there at 6.6, at 12 and 30 fps. These are the fit's 4 mismatches,
+    left to M5's colour diagnosis (PR 6), which starts from `handheld-g1`.
+  - **`handheld-g1`'s soft bits are overconfident; the real phone's decoded with margin (M5, for
+    PR 6).** With blur 0.8 in place of `handheld`'s 1.5, the pipeline's soft bits are
+    overconfident: pooled bucket 1 shows 0.105 observed against 0.011 stated (1,346 errors in
+    12,857 bits; buckets 2 and 3 are also over). The glare and stripe tests lose their margins:
+    four greys' glare miss rate is 0.0976 against its bound of 0.050, 0.022 of the cells away
+    from a fringed patch are made unknown against 0.008, and at fringe amplitude 24 every
+    codeword decodes with stripe cancellation off, so the case no longer tests it. Meanwhile, the
+    real phone's four-grey transfers, `normal` and `fast`, decoded with margin (section 11,
+    "Measured on real footage (G1)"). None of these tests runs on `handheld-g1`; they stay on
+    `handheld`. PR 6's brief starts from `handheld-g1`.
+  - **60 fps on 16-pixel cells (G1 evidence).** The simulator's camera rate is locked to the
+    display (60 against 60), so it cannot reproduce the phone's passes there, where the real camera
+    ran at 59.96 fps: four greys and colour passed on the phone and fail in `handheld-g1`.
   - **Black and white below the floor (G1 evidence).** Black and white on 4-pixel cells, at 3.4
     camera pixels per cell, decoded 100% at 30 fps on a real phone, below the handheld floor of
     4.0. The floor is unchanged.
