@@ -46,6 +46,10 @@ type Capture struct {
 	// PaletteClipped is the share of the 32 palette patches (FORMAT.md section 4.3) whose sampling
 	// clipped (modem.Obs.Saturated).
 	PaletteClipped float64
+	// Stripe is the RMS of the stripes stripe cancellation removed from the cells' brightness, as
+	// a share of the span from the darkest level to the lightest (vision.Field.Stripe): moire and
+	// flicker bands.
+	Stripe float64
 }
 
 // Phase is one code frame's soft bits in a capture.
@@ -118,7 +122,8 @@ func Scan(ctx context.Context, c ScanConfig, sink func(*Capture) (stop bool, err
 // capture is r as Scan reports it, the capture being the index-th of recording rec.
 func (r *captureResult) capture(rec, index int) *Capture {
 	c := &Capture{Recording: rec, Index: index, PTS: r.pts, Finders: r.finders, Headers: r.headers, Reject: r.reject,
-		Located: r.located, Cells: r.cells, Clean: r.clean, PixelsPerCell: r.pixelsPerCell, PaletteClipped: r.clipped}
+		Located: r.located, Cells: r.cells, Clean: r.clean, PixelsPerCell: r.pixelsPerCell, PaletteClipped: r.clipped,
+		Stripe: r.stripe}
 	for _, ph := range r.phases {
 		c.Phases = append(c.Phases, Phase{Frame: ph.frame, Soft: ph.soft})
 	}

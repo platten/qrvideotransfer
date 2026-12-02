@@ -67,6 +67,10 @@ func (e *TileEqualiser) Fit(obs []modem.Obs, palette []modem.Obs, l *frame.Layou
 		e.round(f, prior, obs, l, skip)
 	}
 	if e.Stripes {
+		y := make([]float32, len(obs))
+		for i := range obs {
+			y[i] = obs[i].Y
+		}
 		for range stripePasses {
 			if cancelStripes(obs, l, f, e.Mod, skip) == 0 {
 				break
@@ -75,9 +79,33 @@ func (e *TileEqualiser) Fit(obs []modem.Obs, palette []modem.Obs, l *frame.Layou
 				e.round(f, prior, obs, l, skip)
 			}
 		}
+		f.Stripe = stripeShare(y, obs, f, skip)
 	}
 	flagUnknown(obs, l, f, e.Mod, skip)
 	return f
+}
+
+// stripeShare returns Field.Stripe: the RMS difference between the brightness before stripe
+// cancellation, y, and after it, obs, over the usable cells skip does not mark, divided by the
+// tiles' mean span from the darkest level to the lightest; 0 when there is no such cell or span.
+func stripeShare(y []float32, obs []modem.Obs, f *Field, skip []bool) float64 {
+	sum, n := 0.0, 0
+	for i := range obs {
+		if !usable(obs[i]) || skipped(skip, i) {
+			continue
+		}
+		d := float64(y[i] - obs[i].Y)
+		sum += d * d
+		n++
+	}
+	span := 0.0
+	for _, t := range f.Tiles {
+		span += float64(t.Centre[t.Levels-1][0]-t.Centre[0][0]) / float64(len(f.Tiles))
+	}
+	if n == 0 || !(span > 0) {
+		return 0
+	}
+	return math.Sqrt(sum/float64(n)) / span
 }
 
 // start returns the starting statistics of every tile.

@@ -87,7 +87,7 @@ func (a *app) calibrateCmd() *cobra.Command {
 	read := &cobra.Command{
 		Use:     "read <recording>...",
 		Short:   "Measure a recording of the calibration video and recommend settings",
-		Long:    "Measure each step of the calibration video in one or more recordings and print the recommended encode command, with the recordings' size, frame rate and bitrate and warnings for clipping, dropped frames, exposure, a scaled video and a re-compressed copy (moire is not detected yet).",
+		Long:    "Measure each step of the calibration video in one or more recordings and print the recommended encode command, with the recordings' size, frame rate and bitrate and warnings for clipping, dropped frames, exposure, a scaled video, a re-compressed copy and moire, with advice to change the distance (moire detection is tested on simulated recordings only).",
 		Example: "qrvt calibrate read IMG_0420.MOV",
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

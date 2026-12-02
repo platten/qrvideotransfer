@@ -44,6 +44,10 @@ type Field struct {
 	TilesX, TilesY int
 	TileW, TileH   int                // cells per tile
 	Tiles          []modem.LocalStats // row-major
+	// Stripe is the RMS of the stripes TileEqualiser.Fit removed from the brightness of the cells
+	// it fitted, as a share of the span from the darkest level to the lightest: a measure of moire
+	// and flicker bands (DESIGN.md section 10, step 6). It is 0 without TileEqualiser.Stripes.
+	Stripe float64
 }
 
 // PhaseField gives, for each data cell, a weight for each value of frame index mod 4.

@@ -137,6 +137,7 @@ type analysis struct {
 	segs    []segStats
 	errs    Error
 	clipped float64
+	stripe  float64 // the located captures' stripe measures (pipeline.Capture.Stripe), summed
 	located int64
 	warn    func(code, text string)
 	pts     map[int]*ptsSpan // by recording: the span of its captures' presentation times
@@ -290,6 +291,7 @@ func (a *analysis) capture(cp *pipeline.Capture, idx int) {
 	si := slices.Index(a.plan.Segments, seg)
 	a.located++
 	a.clipped += cp.PaletteClipped
+	a.stripe += cp.Stripe
 	if cp.Cells > 0 && cp.Clean == 0 {
 		a.segs[si].unclean++
 	}
@@ -497,6 +499,12 @@ const (
 	// CopyBitrate: so may a recording whose bitrate is known and below this many bits per second,
 	// half of section 11's lowest assumed recording bitrate (1080p30 at 8 Mbit/s HEVC).
 	CopyBitrate = 4e6
+	// MoireWarn is the mean, over the located captures, of the stripes stripe cancellation removed
+	// (pipeline.Capture.Stripe: their RMS as a share of the black-to-white span) above which
+	// Analyze warns of moire. On the simulator (`handheld`, four greys) captures without fringes
+	// measure up to 0.013, fringes of amplitude 8 up to 0.033 and of 16, where decoding without
+	// stripe cancellation starts to fail, from 0.048 (M5; not verified on real footage).
+	MoireWarn = 0.04
 )
 
 // The warning codes Analyze raises besides pipeline.WarnExposureTooLong; the root package has the
@@ -506,6 +514,7 @@ const (
 	WarnFramesDropped = "FramesDropped"
 	WarnDownscaled    = "Downscaled"
 	WarnRecompressed  = "Recompressed"
+	WarnMoire         = "Moire"
 )
 
 // recompressed warns, once, naming every recording that may be a re-compressed copy: smaller than
@@ -553,14 +562,18 @@ func (a *analysis) exposure(c Camera) {
 	}
 }
 
-// warnings adds the recording-wide warnings: clipping and dropped frames. A recording drops frames
-// when its captures' presentation times span more frame periods, at the probe's frame rate, than it
-// has captures.
+// warnings adds the recording-wide warnings: clipping, moire and dropped frames. A recording drops
+// frames when its captures' presentation times span more frame periods, at the probe's frame rate,
+// than it has captures.
 func (a *analysis) warnings(probes []video.ClipInfo) {
 	if a.located > 0 {
 		if share := a.clipped / float64(a.located); share > ClipWarn {
 			a.warn(WarnClipping, fmt.Sprintf("Highlights clip in %.0f%% of the palette patches: lower the screen's brightness or "+
 				"the camera's exposure.", 100*share))
+		}
+		if share := a.stripe / float64(a.located); share > MoireWarn {
+			a.warn(WarnMoire, fmt.Sprintf("Stripes (moire) cross the code, %.1f%% of the black-to-white range on average: move the "+
+				"phone a little closer to or further from the screen, or tilt it slightly, and record again.", 100*share))
 		}
 	}
 	dropped, total := int64(0), int64(0)

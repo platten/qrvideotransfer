@@ -72,6 +72,7 @@ type captureResult struct {
 	headers       []frame.Header // the headers read
 	pixelsPerCell float64        // camera pixels per cell side, from the mesh, when located
 	clipped       float64        // share of the palette patches whose sampling clipped, when located
+	stripe        float64        // the stripes the equaliser removed (vision.Field.Stripe), when located
 	pts           time.Duration  // the capture's presentation time (Scan only)
 }
 
@@ -170,6 +171,7 @@ func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geome
 	}
 	pf := vision.AnchorPhase{Gamma: gamma}.Estimate(anchors, g.layout)
 	fld := (&vision.TileEqualiser{Mod: g.mod, Stripes: true}).Fit(obs, w.pal, g.layout, anchors)
+	r.stripe = fld.Stripe
 	soft := make([]int8, g.mapping.Bits())
 	for p := range 4 {
 		n := vision.SoftBits(soft, obs, g.layout, fld, g.mod, &pf, p)
