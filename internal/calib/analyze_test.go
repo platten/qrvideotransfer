@@ -14,6 +14,7 @@ import (
 	"github.com/platten/qrvideotransfer/internal/channel"
 	"github.com/platten/qrvideotransfer/internal/fec/ldpc"
 	"github.com/platten/qrvideotransfer/internal/frame"
+	"github.com/platten/qrvideotransfer/internal/pipeline"
 	"github.com/platten/qrvideotransfer/internal/prng"
 	"github.com/platten/qrvideotransfer/internal/render"
 	"github.com/platten/qrvideotransfer/internal/video"
@@ -114,6 +115,38 @@ func filmed(t *testing.T, w, h int, cells []int, n, camW, camH int) {
 	// camera pixels per cell (`normal` needs 6).
 	if e := a.Established; e == nil || e.Setting != (Setting{Rate: 30, Cell: 4, Mode: ModeGray4, Inner: Robust}) || e.Measured {
 		t.Errorf("best established %+v", e)
+	}
+	if hasWarning(a, WarnMoire) {
+		t.Errorf("a moire warning without fringes: %+v", a.Warnings)
+	}
+}
+
+// hasWarning reports whether the analysis raised a warning of the code.
+func hasWarning(a *Analysis, code string) bool {
+	return slices.ContainsFunc(a.Warnings, func(w pipeline.Warning) bool { return w.Code == code })
+}
+
+// TestAnalyzeFilmedMoire: the always-on filmed run's recording (TestAnalyzeFilmed) with `ideal`'s
+// camera adding fringes of amplitude 24, as moire draws them, at `handheld`'s gain of 0.9 (at 1,
+// the fringes clip the highlights), raises the Moire warning (6.0% of the span measured in M5,
+// against MoireWarn's 4%); the same recording without fringes does not (TestAnalyzeFilmed).
+func TestAnalyzeFilmedMoire(t *testing.T) {
+	shortSlots(t, 2)
+	frames := makeRaw(t, 848, 480, func(s Segment) bool { return s.Rate == 30 && s.Cell == 4 && s.Mode != ModeColor })
+	c, err := channel.Preset("ideal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = c.Resize(1280, 720)
+	c.Sensor.Fringe = 24
+	c.Sensor.Gain = 0.9
+	a, err := analyzeRaw(t, filmRaw(t, frames, c, len(frames)+2))
+	if a == nil {
+		t.Fatal(err)
+	}
+	t.Logf("warnings %+v", a.Warnings)
+	if !hasWarning(a, WarnMoire) {
+		t.Errorf("no moire warning: %+v (%v)", a.Warnings, err)
 	}
 }
 
