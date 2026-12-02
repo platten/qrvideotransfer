@@ -701,8 +701,8 @@ For each capture:
    candidates, then mirrored quads, six four-finder quads at most; `TestDetectMirroredBudget`,
    `TestDetectMirroredRefusal` and `TestDetectMirroredAfterThree` pin the budget, the refusal left
    as it was and the order after the three-finder path; each rule removed or reordered makes one of
-   them fail. Measured before and after on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`:
-   1,600 Detects, 1,145 located and 455 not, and every capture of eight filmed recordings through
+   them fail (the trace they read is recorded only when a test sets it). Measured before and after
+   on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`: 1,600 Detects, 1,145 located and 455 not, and every capture of eight filmed recordings through
    `Scan` and `Decode`, results, errors and events, all identical. **Limits:** the three-finder path
    is not tried mirrored, so a mirrored capture with a finder hidden is not located; the mirrored
    attempt runs on the last scan only. Simulated only (`TestDetectMirrored`, `TestDecodeMirrored`:
