@@ -59,11 +59,11 @@ type clipSpec struct {
 	Impairment string `json:"impairment,omitempty"` // for `ideal` with one impairment: what it sets
 	Modulation string `json:"modulation"`
 	Protection string `json:"protection"`
-	FPS        int    `json:"fps"`         // the display video's frame rate
-	Camera     int    `json:"camera"`      // the camera's width and height, pixels
-	Passes     int    `json:"passes"`      // passes of the loop filmed, plus 2 captures
-	Bitrate    int    `json:"bitrate"`     // the recorder's bits per second
-	Committed  bool   `json:"committed"`   // the clip is in testdata/testvideos; else generated at test time
+	FPS        int    `json:"fps"`          // the display video's frame rate
+	Camera     int    `json:"camera"`       // the camera's width and height, pixels
+	Passes     int    `json:"passes"`       // passes of the loop filmed, plus 2 captures
+	Bitrate    int    `json:"bitrate"`      // the recorder's bits per second
+	Committed  bool   `json:"committed"`    // the clip is in testdata/testvideos; else generated at test time
 	Always     bool   `json:"alwaysOnTest"` // the always-on test decodes it (committed clips only)
 
 	impair func(*channel.Config)
@@ -76,7 +76,7 @@ func clipStart(fps int) time.Duration { return 16 * time.Second / time.Duration(
 // clipSeed is the simulator's seed for every clip.
 const clipSeed = 0x5eed
 
-// mods and prots name the modulations and protections the clips use.
+// clipMods and clipProts name the modulations and protections the clips use.
 var (
 	clipMods  = map[string]Modulation{"bw": Gray2, "gray4": Gray4, "color": RGB8}
 	clipProts = map[string]Protection{"fast": Fast, "normal": Normal, "robust": Robust}
@@ -178,12 +178,12 @@ type clipEntry struct {
 
 // clipManifest is testdata/testvideos/manifest.json.
 type clipManifest struct {
-	Comment     string      `json:"comment"`
-	Payload     string      `json:"payload"`
-	PayloadSHA  string      `json:"payloadSha256"`
-	Budget      [2]int      `json:"budgetBytes"` // per clip, and the committed set's total
-	Committed   int64       `json:"committedBytes"`
-	Clips       []clipEntry `json:"clips"`
+	Comment    string      `json:"comment"`
+	Payload    string      `json:"payload"`
+	PayloadSHA string      `json:"payloadSha256"`
+	Budget     [2]int      `json:"budgetBytes"` // per clip, and the committed set's total
+	Committed  int64       `json:"committedBytes"`
+	Clips      []clipEntry `json:"clips"`
 }
 
 const clipsComment = "Synthetic \"as filmed\" clips (DESIGN.md section 15, test videos): a fixed transfer, " +
@@ -441,8 +441,13 @@ func TestTestVideosRegenerate(t *testing.T) {
 				copyFile(t, path, clipPath(s.Name))
 			}
 		}
-		if !*updateTestVideos && (i >= len(m.Clips) || !sameJSON(m.Clips[i], e)) {
-			t.Errorf("%s: regenerated %+v; manifest %+v", s.Name, e, m.Clips[min(i, len(m.Clips)-1)])
+		if *updateTestVideos {
+			continue
+		}
+		if i >= len(m.Clips) {
+			t.Errorf("%s: not in the manifest", s.Name)
+		} else if !sameJSON(m.Clips[i], e) {
+			t.Errorf("%s: regenerated %+v; manifest %+v", s.Name, e, m.Clips[i])
 		}
 	}
 	if !withinBudget(sizes) {
