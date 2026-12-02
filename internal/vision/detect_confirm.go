@@ -216,6 +216,13 @@ func (st *confirmation) disagree(check []int, w, h int) []int {
 func (d *FinderDetector) confirms(f *video.Frame, v *geomLuma, q Quad) bool {
 	all := []int{0, 1, 2, 3}
 	d.gateFailed = false
+	if d.trace != nil {
+		e, tl, tr, br := traceClockwise, gpt(q.Centres[0]), gpt(q.Centres[1]), gpt(q.Centres[3])
+		if tr.sub(tl).cross(br.sub(tr)) < 0 {
+			e = traceMirrored
+		}
+		d.trace = append(d.trace, e)
+	}
 	for _, st := range d.locate(f, v, q, all) {
 		if !st.enough() {
 			continue

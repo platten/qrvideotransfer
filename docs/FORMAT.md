@@ -111,8 +111,10 @@ A line through the centre therefore crosses dark, light, dark, light, dark in th
 
 The top-left, top-right and bottom-left finders are as described and their separators are light.
 The **bottom-right finder is inverted**: dark and light are exchanged in the finder and its separator.
-This fixes rotation. A decoder assumes the capture is not mirrored: with one inverted finder, a mirror
-image swaps the top-right and bottom-left finders.
+This fixes rotation. It does not reveal a mirror image, which swaps the top-right and bottom-left
+finders. A decoder may accept mirrored captures by trying both orders of those two finders. The sides
+of the finder rectangle (126 and 231 structure units) tell the orders apart except on a square grid;
+the header, read through the reflected geometry, decides.
 
 ### 4.2 Header slots
 
