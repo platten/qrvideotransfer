@@ -72,7 +72,11 @@ type SensorParams struct {
 	Saturation   float64 // colour matrix saturation boost
 	Sharpen      float64 // unsharp-mask amount on brightness
 	ChromaNR     float64 // share of colour noise reduction, 0 to 1
-	Fringe       float64 // interference fringe amplitude, 8-bit code values
+	// ChromaBlur is the sigma, in camera pixels, of a Gaussian applied to the 4:2:0 colour planes
+	// after colour noise reduction: the camera's colour resolution below its brightness resolution
+	// (demosaicing, colour processing and the recorder's colour quantiser together); 0 means none.
+	ChromaBlur float64
+	Fringe     float64 // interference fringe amplitude, 8-bit code values
 }
 
 // RecorderParams describe stage 6, the phone's video encoder.
@@ -124,13 +128,13 @@ var presets = []Config{
 	},
 	{
 		// Fitted to one phone, handheld (G1), provisional: handheld with blur 0.8 instead of 1.5
-		// (DESIGN.md section 15, "Fitted to one phone").
+		// and colour blur 4 (DESIGN.md section 15, "Fitted to one phone").
 		Name:     "handheld-g1",
 		Display:  DisplayParams{GammaError: 0.2, Black: 0.001, Response: ms(4), ScanOut: defaultScan, FlickerAmp: 0.02, FlickerHz: defaultHz},
 		Timing:   TimingParams{FPS: 60, Jitter: ms(0.5), Exposure: ms(8), Readout: ms(8), Drop: 0.005},
 		Geometry: GeometryParams{Width: 3840, Height: 2160, Fill: 0.80, Tilt: 15, Shake: 3, K1: 0.04},
 		Optics:   OpticsParams{Blur: 0.8, Vignette: 0.10, Veil: 0.01},
-		Sensor:   SensorParams{Bits: 8, Gain: 0.9, Noise: 4, WhiteBalance: 0.05, Saturation: 0.2, Sharpen: 0.5, ChromaNR: 0.5, Fringe: 2},
+		Sensor:   SensorParams{Bits: 8, Gain: 0.9, Noise: 4, WhiteBalance: 0.05, Saturation: 0.2, Sharpen: 0.5, ChromaNR: 0.5, ChromaBlur: 4, Fringe: 2},
 		Recorder: RecorderParams{Bitrate: 74},
 	},
 	{
@@ -251,6 +255,7 @@ func (c *Config) validate() error {
 		{"saturation", in(s.Saturation, 0, 2)},
 		{"sharpening", in(s.Sharpen, 0, 4)},
 		{"colour noise reduction", in(s.ChromaNR, 0, 1)},
+		{"colour blur", in(s.ChromaBlur, 0, 20)},
 		{"fringe amplitude", in(s.Fringe, 0, 64)},
 		{"recorder bitrate", in(c.Recorder.Bitrate, 0, 1e4)},
 	}
