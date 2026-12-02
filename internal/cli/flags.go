@@ -123,8 +123,8 @@ func fitCell(w, h, cell int, larger string, small bool) (int, int, error) {
 		return 0, 0, usagef("--resolution %dx%d: the height must be less than 15 times the width", w, h)
 	case small && (gx < minEncodeGridX || gy < minEncodeGridY):
 		fix := fmt.Sprintf("use a --resolution of at least %dx%d", max(fw, minEncodeGridX*cell), max(fh, minEncodeGridY*cell))
-		for _, c := range []int{12, 8, 4} { // the largest smaller cell that works
-			if c < cell && w/c >= minEncodeGridX && h/c >= minEncodeGridY {
+		for _, c := range []int{12, 8, 4} { // the largest smaller cell that works, within FORMAT's limits too
+			if c < cell && w/c >= minEncodeGridX && h/c >= minEncodeGridY && frame.CheckGrid(w/c, h/c) == nil {
 				fix = fmt.Sprintf("use --cell %d", c)
 				break
 			}
