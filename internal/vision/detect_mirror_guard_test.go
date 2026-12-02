@@ -187,7 +187,7 @@ func TestDetectMirrorIdentity(t *testing.T) {
 	located, failed, both, threeThen := 0, 0, 0, 0
 	for _, s := range shots {
 		var on, off FinderDetector
-		off.mirrorOff = true
+		on.trace, off.mirrorOff = []byte{}, true
 		qa, oka := on.Detect(s.f, nil)
 		qb, okb := off.Detect(s.f, nil)
 		fa, ra := on.Refusal()
@@ -219,12 +219,24 @@ func TestDetectMirrorIdentity(t *testing.T) {
 // with a header, one scan confirms exactly detectQuads four-finder quads, all clockwise: the
 // clockwise ones count against the budget the mirrored ones share.
 func TestDetectMirroredBudget(t *testing.T) {
-	var d FinderDetector
+	d := FinderDetector{trace: []byte{}}
 	if _, ok := d.Detect(geomFinderLattice(2), nil); ok {
 		t.Fatal("a lattice without headers was located")
 	}
 	if cw, _, mirrored := geomTraceOrder(t, "lattice of 2", &d); cw != detectQuads || mirrored != 0 {
 		t.Errorf("%d clockwise and %d mirrored confirmations (%q), want %d and 0", cw, mirrored, d.trace, detectQuads)
+	}
+}
+
+// TestDetectTraceOff: a detector whose trace was not set, as every production detector, records
+// nothing: the trace costs it no allocation and no work beyond a nil check.
+func TestDetectTraceOff(t *testing.T) {
+	var d FinderDetector
+	if _, ok := d.Detect(geomFinderLattice(2), nil); ok {
+		t.Fatal("a lattice without headers was located")
+	}
+	if d.trace != nil {
+		t.Errorf("trace %q recorded without being set", d.trace)
 	}
 }
 
@@ -245,7 +257,7 @@ func TestDetectMirroredRefusal(t *testing.T) {
 	}
 	v, _ := geomView(f)
 	want := frame.HeaderError{Reason: frame.HeaderVersion, Header: frame.Header{Version: 9}}
-	d.finders, d.reject, d.gateFailed, d.tried, d.trace = false, want, true, 0, d.trace[:0]
+	d.finders, d.reject, d.gateFailed, d.tried, d.trace = false, want, true, 0, []byte{}
 	if _, ok := d.mirrored(f, &v); ok {
 		t.Fatal("blank headers located")
 	}
@@ -274,7 +286,7 @@ func TestDetectMirroredAfterThree(t *testing.T) {
 		copy(f.Y[y*w:], fa.Y[y*fa.W:(y+1)*fa.W])
 		copy(f.Y[(y+gap)*w:], fb.Y[y*fb.W:(y+1)*fb.W])
 	}
-	var d FinderDetector
+	d := FinderDetector{trace: []byte{}}
 	q, ok := d.Detect(f, nil)
 	if !ok || d.hidden != 3 {
 		t.Fatalf("located %v with corner %d hidden (confirmations %q), want the first code from three finders", ok, d.hidden, d.trace)
