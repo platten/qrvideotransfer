@@ -123,7 +123,7 @@ so an "RGB or CMYK" code is an 8-colour cell carrying 3 bits. That is the `color
 | Mode | Flag | Bits per cell | Camera pixels per cell needed, steady / handheld (simulated) | Display bits per cell (simulated) | Role |
 | --- | --- | --- | --- | --- | --- |
 | Four greys | `--mode gray4` | 2 | 3.5 (section 4; `normal` re-checked at 3.6, 99.7%; `fast` and `robust` not re-derived) / 6 (`normal`; 4.8 `robust`; `fast` not established, 10 provisionally) | 8.4 | Provisional default |
-| Black and white | `--mode bw` | 1 | 2.6 / 4.8 (`normal`; 4.0 `robust`; `fast` not established; provisional until G1) | 7.3 | Most robust |
+| Black and white | `--mode bw` | 1 | 2.6 / 4.8 (`normal`; 4.0 `robust`; `fast` not established; not settled by G1's one phone) | 7.3 | Most robust |
 | Eight colours | `--mode color` | 3 | 4.3 / 5.5-6 | 28 | Best when the recording bitrate is generous |
 | Eight greys, 10-bit | `--hdr` | 3 | not simulated | not simulated | Experimental; outside v1, not built |
 
@@ -249,8 +249,9 @@ Rules for version 1:
    If two copies give different frame indices, both are kept. If none decodes, the capture is skipped:
    in M2 the detector does not return a quad without a decoded header (section 10, step 1). Inferring
    the index as the last index plus 0 to 3, chosen by the phase markers, when fewer than four frame
-   periods have passed, is deferred to M5, where a tracked quad could carry the header from a
-   neighbouring capture (designer ruling, 2026-11-15; section 18).
+   periods have passed, was deferred to M5, where a tracked quad could carry the header from a
+   neighbouring capture (designer ruling, 2026-11-15; section 18), and is after v1: on real
+   footage it would serve 0.11% of captures (section 19, after v1, "Frame-index inference").
 2. **Phase field.** At each anchor, the four quadrant intensities are linearised using the anchor's own
    black and the palette's gamma and divided by their own total, which is the white reference because the
    weights sum to one (the anchor's white serves when that total is below half of it); the result is
@@ -282,7 +283,8 @@ Rules for version 1:
    passes and other recordings have weight 1. This is what makes merging recordings work.
 8. **Drops.** A code frame never seen becomes missing shards for the outer code.
 9. **Variable frame rate.** Timestamps are never trusted for identity, only for diagnostics and, once
-   M5 adds rule 1's inference of an undecoded index, for its bound of four frame periods.
+   rule 1's inference of an undecoded index is built (after v1), for its bound of four frame
+   periods.
 10. **Long exposure.** If no region of a capture reaches a weight of 0.92, the capture is unusable.
     When most captures of a recording are unusable, frames were missed and the camera films the
     display rate, an `ExposureTooLong` warning is raised (section 13).
@@ -702,8 +704,9 @@ For each capture:
    `TestDetectMirroredRefusal` and `TestDetectMirroredAfterThree` pin the budget, the refusal left
    as it was and the order after the three-finder path; each rule removed or reordered makes one of
    them fail (the trace they read is recorded only when a test sets it). Measured before and after
-   on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`: 1,600 Detects, 1,145 located and 455 not, and every capture of eight filmed recordings through
-   `Scan` and `Decode`, results, errors and events, all identical. **Limits:** the three-finder path
+   on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`: 1,600 Detects, 1,145
+   located and 455 not, and every capture of eight filmed recordings through `Scan` and
+   `Decode`, results, errors and events, all identical. **Limits:** the three-finder path
    is not tried mirrored, so a mirrored capture with a finder hidden is not located; the mirrored
    attempt runs on the last scan only. Simulated only (`TestDetectMirrored`, `TestDecodeMirrored`:
    16:9 and square grids): **not verified on real footage**, since no mirrored recording exists.
@@ -987,14 +990,16 @@ Whether a setting works depends on the camera. All of these must hold (simulated
    the mode-and-code minimum and the camera's geometry floor: 4.0 handheld, 3.6 on
    `budget-android`, 4.4 under 10-bit HLG.
    **Black and white** (re-derived 2026-11-28, replacing section 4's 3.4 from code-value blur):
-   `normal` 4.8 and `robust` at the floor (4.0 handheld, 3.6 on `budget-android`), provisional
-   until G1; `fast` is not established. The simulator's `budget-android` at 1080p decodes, per
+   `normal` 4.8 and `robust` at the floor (4.0 handheld, 3.6 on `budget-android`), not settled by
+   G1's one phone; `fast` is not established. The simulator's `budget-android` at 1080p decodes, per
    capture through the vision pipeline (the method of the four-grey figures, 24 captures at
    12 fps, every capture located), every `robust` codeword from 3.0, `normal` 97.2% at 3.0 and
    every one from 3.2, and `fast` 17.3% at 3.2, 94.8% at 3.4 and every one from 3.6: simulator
    minima of `robust` at most 3.0, `normal` 3.2 and `fast` 3.6. S2's real Gray2 passes `normal`'s
    0.78 bits per sent bit at 3.0, 3.6 and 6.4 and is inconclusive at 4.0, where most captures
-   failed to locate (below); G1 settles the values.
+   failed to locate (below). G1's one phone did not settle the values: black and white decoded
+   100% there at 3.4 on 4-pixel cells at 30 fps, below the floor, which stays 4.0 ("Measured on
+   real footage (G1)", below).
    **Condition 2's `normal` minimum leaves no glare margin.** At 6.0 camera pixels per cell on
    `handheld`, four greys `normal` decodes without glare but with a specular patch over 5% of the
    code at 0 or 1 of 4 patch positions (short, where it fails, by 4 to 54 of the 259 shards
@@ -1022,7 +1027,8 @@ black and white and four greys, each `robust` and `normal`; every `fast` and eve
 setting is not established.
 
 **Black and white at 4.8 camera pixels per cell.** `normal` is established: real recordings reach the
-0.78 bits per sent bit it needs from 3.0. `fast` is not established, and is to be settled at G1:
+0.78 bits per sent bit it needs from 3.0. `fast` is not established, and was not settled by
+G1's one phone:
 - The simulator decoded 513 of 513 `fast` codewords at 4.8.
 - S2's real black-and-white segments with the camera at least twice the display rate give, in bits per
   sent bit against the about 0.89 `fast` needs: 0.858 at 3.0 camera pixels per cell; 0.862 at 3.6
@@ -1442,7 +1448,7 @@ qrvt profiles | version | completion | man
 
 | Flag | Command | Default | Meaning |
 | --- | --- | --- | --- |
-| `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution |
+| `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids") |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
 | `--hdr` | encode | off | Experimental 10-bit output; replaces `--mode`, and giving both is an error. Not built (`ErrNotImplemented`), outside v1 |
@@ -2224,17 +2230,17 @@ impairments that exercise the decoder's own paths beyond the soft bits: 1,810,33
 largest 234,820. The others are generated at test time. **Tests** (root package):
 `TestTestVideosManifest`, always on, checks that the manifest lists exactly the clips
 `clipSpecs` defines, with the same settings, that each committed clip has the size and SHA-256 the
-manifest pins and nothing else is in the folder, and the two budgets (`TestClipBudget` tests that
-check); `TestTestVideosDecode` decodes `handheld-g1`'s committed clip through the public `Decode`
-with the default backend, always on (about 2 s), and checks the file against the payload's
-SHA-256; its long version decodes every clip, generating the fourteen others first;
-`TestTestVideosRegenerate`, long only, regenerates every clip, committed or not, and compares its
-size and SHA-256 with the manifest's (about 100 s). `go run ./tools/dev testvideos` rewrites the
-committed clips and the manifest; with `-o <folder>` it writes every clip there instead and checks
-each against the manifest. The regenerated bytes were identical across runs, at 1 and 16 worker
-threads on linux/amd64, and on linux/arm64 under emulation (section 16). The bytes depend on the
-embedded engine's x264 and muxer, so a change to the engine regenerates the clips, as does any
-change to the encoder, the simulator or the settings.
+manifest pins and nothing else is in the folder, and the two budgets with `withinBudget`, the
+check `TestClipBudget` tests; `TestTestVideosDecode` decodes `handheld-g1`'s committed clip
+through the public `Decode` with the default backend, always on (about 2 s), and checks the file
+against the payload's SHA-256; its long version decodes every clip, generating the fourteen
+others first; `TestTestVideosRegenerate`, long only, regenerates every clip, committed or not,
+and compares its size and SHA-256 with the manifest's (about 100 s). `go run ./tools/dev
+testvideos` rewrites the committed clips and the manifest; with `-o <folder>` it writes every
+clip there instead and checks each against the manifest. The regenerated bytes were identical
+across runs, at 1 and 16 worker threads on linux/amd64, and on linux/arm64 under emulation
+(section 16). The bytes depend on the embedded engine's x264 and muxer, so a change to the engine
+regenerates the clips, as does any change to the encoder, the simulator or the settings.
 
 ## 16. Scripts
 
@@ -2735,7 +2741,7 @@ writing each package format by hand.
 | M3 | Pipeline, public API, merging of recordings, hostile-input suite; check that the digital loopback still passes with margin when the glare rule discards 1.46-2.80% of black-and-white cells of a perfect frame, mean about 2.1% (section 10, step 4). `tools/dev testvideos` and the committed "as filmed" clips moved to M5, and the fuzz corpora to M7 (designer's ruling, 2026-11-19) |
 | M4 | `calibrate`, `inspect`, profiles, failure guidance; seven sequential pull requests, listed in IMPLEMENTATION_PROMPT.md (M4) |
 | G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at two settings (four greys `normal` and four greys `fast`), both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB and 10 MB samples, a 50 MB sample, a second phone, a deliberate mid-loop start |
-| M5 | In progress. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only; inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
+| M5 | In progress. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only; inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1; closed in M5 as after v1, measured on real footage, section 19); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
 | M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
 | M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time |
 
@@ -2818,6 +2824,14 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   then: the simulator's lens is the detector's own model, which extrapolates correctly.
   **Recording 3's regression is assigned to M5** (designer's ruling, 2026-11-19), with the
   real-device tuning that diagnoses it.
+
+  **Deferred in M5's leftovers pull request, both the corners and recording 3's regression:**
+  after v1. Recording 3 and the other laptop recordings are S2's, not G1's; G1's three recordings,
+  which M5's exit requires to decode, are located and decode (the real-device harness, below), so
+  neither item is on version 1's path. The regression is the corners issue on one recording (the
+  check rejects a real corner finder), and diagnosing it means evaluating the candidate fix above,
+  a detector change with its own measurements: an investigation, which M5 does not open (the
+  owner's end-to-end-first rule). Both stay recorded here with their figures.
 - **The acceptance measure is not met on rescaled playback (S2, Phone A, recording 1).** After the
   S2 geometry fix, the confident-error rate (bits with |s| of 39 and more) at the code's edges
   improved but does not match the interior. By segment, the left 10% of columns went from
@@ -2846,6 +2860,16 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   3.2: 192 to 186; iphone-hdr at 3.2: 81 to 71). A wrong quad below the reliable sizes relies on the
   header's CRC and, downstream, on each codeword's CRC to keep wrong cells out of the payload.
   Nothing is tuned to move these numbers. **Assigned to M5** (designer's ruling, 2026-11-19).
+
+  **Deferred in M5's leftovers pull request, after v1, as a camera-pixels-per-cell issue.** The
+  wrong quads occur at 2.8 to 4.8 camera pixels per cell, below the reliable sizes of section 10,
+  step 1, and so below the geometry floor that section 11 builds into condition 2 (4.0 handheld,
+  3.6 on `budget-android`, 4.4 under 10-bit HLG), which `calibrate read` never recommends under.
+  They depend on how many camera pixels a cell gets, not on the grid's size, so `qrvt encode`'s
+  refusal of grids below 120 x 67 (the "Small grids" entry, below) does not cover them. No header
+  was wrong, and the header's and each codeword's CRC keep a wrong quad's cells out of the
+  payload; M7 checks that side ("Overconfident soft bits and wrong output"). Reducing them would
+  mean tuning the detector below its floor, which nothing in version 1 needs.
 - **Infeasible, not a defect (designer's ruling, 2026-11-18): `budget-android` 720p12 Gray4
   `normal`.** The row decoded in 1 of 5 sessions with the stand-in and 0 of 3 with x264 (sessions
   with fixed seeds, but whose transfers changed from run to run until the M3 exit fixed the inputs'
@@ -2903,7 +2927,10 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   changes nothing. So the fault is in what the bench feeds the equaliser (its palette or anchor
   sampling), not in its cell sampling. Not a few-line fix, so not fixed. Results that use the bench
   with blur off should not be trusted until it is. **Assigned to M5** (designer's ruling,
-  2026-11-19).
+  2026-11-19). **Deferred in M5's leftovers pull request, after v1:** finding the fault means
+  tracing the bench's palette and anchor sampling, an investigation, not a small fix. No M5 result
+  rests on the bench with blur off (M5's colour diagnosis ran with the blur on), and the warning
+  above stands until it is fixed.
 - **Coverage margins (M3 part 2).** PR #48's first run failed the coverage gate on windows-11-arm
   alone: `internal/pipeline` at 95.0% (95.2 to 95.4% on the other runners; the error paths of the
   repair, the shard store and the hash check were never covered, and two cancellation returns
@@ -2911,7 +2938,10 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   with the defensive guard in `attemptDue` kept uncovered). `internal/video` stood at 95.8%
   (windows-2025) and 95.6% (windows-11-arm) in that run: a margin item for the next pull request
   that changes `internal/video`, not fixed in this one. **Assigned to M5** (designer's ruling,
-  2026-11-19).
+  2026-11-19). **Deferred in M5's leftovers pull request, a candidate for M8** (CI and test
+  infrastructure): no M5 pull request has changed `internal/video`'s code, and the shortfall
+  showed only on the Windows runners, whose coverage is measured in CI alone, so a fix could not
+  be checked locally within this pull request. The gate fails loudly if the margin is lost.
 - **Round-trip matrix (M3): one row fails.** `TestRoundTripMatrix` with `QRVT_LONG_TESTS=1` runs
   every row of section 15 through the public API with five sessions each (fixed session ids and
   seeds; repeatable since the M3 exit, which fixed the inputs' modification times, below): the
@@ -3084,7 +3114,11 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   each decoded at 3 of 4 patch positions. The likely cause, not traced, is that the cells the glare
   rule gives up around a patch are a fixed number of cells, a larger share of a small code.
   **Assigned to M5:** characterise the glare margin against grid size. No small-grid assertion is
-  made until then.
+  made until then. **Deferred in M5's leftovers pull request, after v1:** characterising it is a
+  sweep of grid sizes, patch sizes and positions with a cause to trace, an investigation, not a
+  small fix. Section 15's glare margins stay stated for the 212 x 120 grid they were measured on;
+  the smallest grid `qrvt encode` now writes, 120 x 67, is smaller than the 120 x 120 that lost a
+  patch position, so no glare margin is claimed for small grids.
 - **Small grids.** The confirmation needs eight located anchors (section 10, step 1), and the
   anchor lattice (every 32 columns and 30 rows) gives small grids fewer, so they are never located,
   even on a perfect capture where the header reads and every anchor is found:
@@ -3095,17 +3129,25 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   | 80 x 45 | 720p at 16 | 2 | no |
   | 80 x 60 | a 960 x 720 test plan at 12 | 4 | no |
   | 106 x 60 | 480p at 8, 720p at 12 | 6 | no |
+  | 120 x 67 | 1080p at 16 | 8 | yes |
   | 120 x 90 | | 12 | yes |
 
   A finder module is H/135 pixels whatever the cell, so the finders and the header are large
   enough; the fix is a denser anchor lattice for small grids, a FORMAT change with its own pull
-  request. `TestDetectSmallGrids` characterises today's behaviour. Encoding does not refuse these
-  grids. **The refusal, in M5's leftovers pull request** (designer's ruling, 2026-11-30): encode
-  refuses a grid below the smallest size the decoder is known to locate, the bound taken from the
-  existing vision tests and tested on both sides, with a clear message naming a `--resolution` or
-  `--cell` that would work. It is encode-side validation with an existing invalid-option error
-  class, and no FORMAT change. The lattice change that would make these grids locatable is after
-  v1 ("Small grids: the denser anchor lattice", below).
+  request. `TestDetectSmallGrids` characterises today's behaviour (120 x 67 added in M5's
+  leftovers pull request, located on its one run). **Done in M5's leftovers pull request
+  (designer's rulings, 2026-11-30 and 2026-12-02): `qrvt encode` refuses a grid below 120 x 67**,
+  the smallest grid the vision tests locate, so 1080p at `--cell 16` is accepted. The bound is
+  taken from the tested points only (not from the eight-anchor rule), and is tested on both sides:
+  120 x 67 is accepted, 119 x 67 and 120 x 66 are refused. The refusal is a usage error (exit 2)
+  naming the grid, the minimum and one fix: the largest smaller `--cell` that works or, when none
+  does, the smallest `--resolution` that works at the cell given, for example "--resolution
+  848x480: 106 x 60 cells at --cell 8; the decoder locates grids of at least 120 x 67: use --cell
+  4". It is encode-side validation in the command line (`fitCell`), with no FORMAT change.
+  `calibrate make`'s own minimum of 120 x 90 (section 13) is unchanged and is the more
+  conservative figure. **The root API does not refuse small grids; a GUI or library caller must
+  apply the same minimum** (a candidate for M8 or after v1). The lattice change that would make
+  the smaller grids locatable is after v1 ("Small grids: the denser anchor lattice", below).
 - **Mirrored recordings (M5; FORMAT.md section 4.1). Done, simulated only.** Deferred from M2. The
   detector tries a mirror image last, within the six confirmations per scan (section 10, step 1);
   FORMAT.md section 4.1 now says that the finders do not reveal a mirror image and that the header
@@ -3662,7 +3704,19 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
 - **Small grids: the denser anchor lattice (designer's ruling, 2026-11-30).** The real fix for
   the small grids that are never located ("Small grids", under M5): a denser anchor lattice, so
   that they get the eight anchors the confirmation needs. It is a FORMAT change with its own pull
-  request, after v1; until then encode refuses those grids (M5).
+  request, after v1; until then `qrvt encode` refuses grids below 120 x 67 (M5, done).
+- **Frame-index inference (section 7, rule 1; the M5 item is closed, designer's ruling,
+  2026-12-02).** Measured on the real four-grey `normal` sample (Phone A, sample 1): 7 of the
+  1,859 captures applied (0.38%) were located without any header copy read, and only 2 of them
+  (0.11%) are cases inference could use, well under the 1% that would have justified it in M5.
+  The rule proposed, kept for when it is built: decode only, once the stream descriptor has given
+  the display rate; a capture is inferred only from the immediately preceding capture of the same
+  recording located with a header read, never from an inferred one (no chaining); it must credit
+  exactly one phase (a blend is dropped); the window runs from that capture's frames to the latest
+  plus the frames its timestamp gap allows and 2 more, and exactly one frame in it may have that
+  phase, or the capture is dropped as today; the carried quad is refitted at the capture's own
+  finders and must pass the anchor confirmation. It would change soft bits only, not diagnostics.
+  **Not built; not verified on real footage.**
 - **Detection time, for the performance pass after the end-to-end path works.** The S2 geometry
   fix widened the header's lens search (up to 25 candidates with k2, against 13) and refits the
   global model as anchors accumulate. On typical captures it is no slower: Detect's median on 12
