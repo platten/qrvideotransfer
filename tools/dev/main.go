@@ -3,9 +3,9 @@
 //
 //	go run ./tools/dev <task> [flags] [-- extra go test arguments]
 //
-// Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, licenses, vulncheck, changes, changelog,
-// check-workflows, release-snapshot, sign-windows, format-vectors, testvideos and realdevice (the owner's machine only). Run a task
-// with -h for its flags.
+// Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, licenses, vulncheck, changes,
+// changelog, check-workflows, release-snapshot, sign-windows, format-vectors, testvideos and
+// realdevice (the owner's machine only). Run a task with -h for its flags.
 // Builds and ordinary tests run with CGO_ENABLED=0; the race detector needs cgo.
 package main
 

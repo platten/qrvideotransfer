@@ -294,8 +294,8 @@ func clipPath(name string) string { return filepath.FromSlash(testVideosDir + "/
 
 // TestTestVideosManifest is the always-on check of the committed clips: the manifest lists exactly
 // the clips clipSpecs defines, with the same settings; every committed clip is in the folder with
-// the size and SHA-256 the manifest pins, and nothing else is; each is within 300 KB and the
-// committed set within 2 MB.
+// the size and SHA-256 the manifest pins, and nothing else is; withinBudget, which TestClipBudget
+// tests, holds each within 300 KB and the committed set within 2 MB.
 func TestTestVideosManifest(t *testing.T) {
 	m := readClipManifest(t)
 	specs := clipSpecs()
@@ -313,6 +313,7 @@ func TestTestVideosManifest(t *testing.T) {
 	}
 	want := map[string]bool{"manifest.json": true}
 	var total int64
+	var sizes []int64
 	always := 0
 	for i, s := range specs {
 		e := m.Clips[i]
@@ -321,9 +322,6 @@ func TestTestVideosManifest(t *testing.T) {
 		}
 		if len(e.SHA256) != 64 || e.Bytes <= 0 || e.Captures <= 0 {
 			t.Errorf("%s: %d captures, %d bytes, SHA-256 %q", e.Name, e.Captures, e.Bytes, e.SHA256)
-		}
-		if e.Bytes > clipBudget && e.Committed {
-			t.Errorf("%s: %d bytes, over the %d-byte budget of a committed clip", e.Name, e.Bytes, clipBudget)
 		}
 		if e.Always && !e.Committed {
 			t.Errorf("%s: the always-on test decodes committed clips only", e.Name)
@@ -340,9 +338,11 @@ func TestTestVideosManifest(t *testing.T) {
 			t.Errorf("%s: %d bytes, SHA-256 %s; manifest %d, %s", e.Name, n, h, e.Bytes, e.SHA256)
 		}
 		total += n
+		sizes = append(sizes, n)
 	}
-	if total > clipsBudget || total != m.Committed {
-		t.Errorf("committed clips: %d bytes (manifest %d), budget %d", total, m.Committed, clipsBudget)
+	if !withinBudget(sizes) || total != m.Committed {
+		t.Errorf("committed clips %v: %d bytes (manifest %d), budget %d a clip and %d in all", sizes, total, m.Committed,
+			clipBudget, clipsBudget)
 	}
 	if always < 1 {
 		t.Error("no committed clip is decoded by the always-on test")
