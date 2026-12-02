@@ -2039,11 +2039,11 @@ How the parameters are read, and the values every preset shares:
   noise, 219/255 for fringes, which are equal in the three channels). For 10-bit output they scale
   by 4. Sharpening is an unsharp mask of brightness against a 3 x 3 binomial blur;
   colour noise reduction mixes the 4:2:0 colour planes with a 5 x 5 binomial blur of themselves.
-  Colour blur, after it, is a Gaussian of the given sigma in camera pixels (half that in colour
-  samples) on the colour planes alone. It is an effective, lumped term for the camera's colour
-  resolution being below its brightness resolution, covering demosaicing, 4:2:0 and the
-  recorder's colour compression together; it is fitted, not a measured optical blur, and its sigma
-  is not a literal lens or sensor property. Every preset but `handheld-g1` sets 0.
+  Colour blur, after it, is a Gaussian of the given sigma in camera pixels, 0 to 20 (0 is none;
+  half that in colour samples), on the colour planes alone. It is an effective, lumped term for
+  the camera's colour resolution being below its brightness resolution, covering demosaicing,
+  4:2:0 and the recorder's colour compression together; it is fitted, not a measured optical blur,
+  and its sigma is not a literal lens or sensor property. Every preset but `handheld-g1` sets 0.
 - *Recorder stand-in.* 8 x 8 DCT blocks with a uniform step of 3 / *b* code values, where *b* is the
   bitrate in bits per camera pixel per frame; the step is about 20 for `tripod`, 11 for
   `budget-android` and 23 for `harsh`. It is not calibrated against x264; it only lets unit tests exercise a lossy recorder.
