@@ -50,7 +50,8 @@ type FinderDetector struct {
 	tried            int
 	mirrorOff        bool // for tests: no mirrored attempt, the detector as it was before it
 	// trace records, for tests, the last scan's confirmations in order: each four-finder quad
-	// confirmed, by its orientation on the image, and each three-finder candidate.
+	// confirmed, by its orientation on the image, and each three-finder candidate. It is recorded
+	// only when a test has set it to a non-nil slice; nil, as in production, costs a nil check.
 	trace []byte
 }
 

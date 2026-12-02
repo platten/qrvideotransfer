@@ -206,7 +206,9 @@ func threeSearch(v *geomLuma, q Quad, k int) (Quad, bool) {
 // anchors and the other two (confirmation.disagree). When that last check fails it also returns the
 // corners of the visible finders that disagree.
 func (d *FinderDetector) confirmThree(f *video.Frame, v *geomLuma, q Quad, k int) (Quad, bool, []int) {
-	d.trace = append(d.trace, traceThree)
+	if d.trace != nil {
+		d.trace = append(d.trace, traceThree)
+	}
 	q, ok := threeSearch(v, q, k)
 	if !ok {
 		return Quad{}, false, nil
