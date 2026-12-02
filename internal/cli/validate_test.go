@@ -48,6 +48,9 @@ func TestFlagValidation(t *testing.T) {
 		{enc("--resolution", "476x1200", "--cell", "8"),
 			"--resolution 476x1200: 59 x 150 cells at --cell 8; the decoder locates grids of at least 120 x 67: " +
 				"use a --resolution of at least 960x1200"},
+		{enc("--resolution", "9000x500", "--cell", "16"), // --cell 4 would be 2250 cells across
+			"--resolution 9000x500: 562 x 31 cells at --cell 16; the decoder locates grids of at least 120 x 67: " +
+				"use a --resolution of at least 8992x1072"},
 		{enc("--fps", "0"), "--fps 0: use 1 to 240"},
 		{enc("--fps", "241"), "--fps 241: use 1 to 240"},
 		{enc("--fps", "abc"), `invalid argument "abc" for "--fps"`},
