@@ -482,7 +482,7 @@ func copyFile(t testing.TB, src, dst string) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(dst, b, 0o600); err != nil {
+	if err := os.WriteFile(dst, b, 0o600); err != nil { //nolint:gosec // G703: the developer names the folder (-testvideos-out)
 		t.Fatal(err)
 	}
 }
