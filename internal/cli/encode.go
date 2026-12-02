@@ -35,7 +35,7 @@ func (a *app) encodeCmd() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVarP(&f.output, "output", "o", "", "The video to write (required).\nExample: -o transfer.mp4")
 	fs.StringVar(&f.resolution, "resolution", "1080p", "Video size: a preset (480p, 720p, 1080p, 1440p, 4k or its other name 2160p) or WxH. "+
-		"The height must be at least 480 and the grid at most 2047 cells each way.\nExample: --resolution 1440p or --resolution 2560x1600")
+		"The height must be at least 480, and the grid at least 120 x 67 cells and at most 2047 each way.\nExample: --resolution 1440p or --resolution 2560x1600")
 	fs.IntVar(&f.fps, "fps", 12, "Display frame rate, 1 to 240. Your camera should record at least twice this rate.\nExample: --fps 30")
 	fs.StringVar(&f.mode, "mode", "gray4", "How cells carry bits: gray4 (four greys, 2 bits), bw (black and white, 1 bit, the most robust) "+
 		"or color (eight colours, 3 bits).\nExample: --mode bw")
@@ -107,7 +107,7 @@ func (a *app) encodeOptions(cmd *cobra.Command, args []string, f *encodeFlags) (
 	case f.passFile != "" && !f.encrypt:
 		return o, req, usagef("--passphrase-file needs --encrypt")
 	}
-	if p.Width, p.Height, err = fitCell(w, h, f.cell, "use a larger --cell"); err != nil {
+	if p.Width, p.Height, err = fitCell(w, h, f.cell, "use a larger --cell", true); err != nil {
 		return o, req, err
 	}
 	if p.Modulation, err = choose("mode", f.mode, modes, "gray4, bw or color"); err != nil {
