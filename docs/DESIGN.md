@@ -694,10 +694,16 @@ For each capture:
    ratios of section 17 measured 0.42, 3.48, 8.41 and 3.19 times before and 0.38, 3.70, 8.23 and
    3.12 after, pinned to 4 CPUs, allocation unchanged); and when none confirms, the
    refusal reported is the one the search before it found. A capture that is not mirrored, located
-   or not, therefore gets the quad, header and refusal it got before (`TestDetectMirrorIdentity`;
-   measured before and after on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`:
+   or not, therefore gets the quad, header and refusal it got before. `TestDetectMirrorIdentity`
+   checks that against a detector without the attempt, on poses where many fail, moustache-lens
+   poses with a decoy finder and finder lattices whose quads of both orientations exceed the six,
+   and checks on every one that the last scan confirms clockwise quads, then three-finder
+   candidates, then mirrored quads, six four-finder quads at most; `TestDetectMirroredBudget`,
+   `TestDetectMirroredRefusal` and `TestDetectMirroredAfterThree` pin the budget, the refusal left
+   as it was and the order after the three-finder path; each rule removed or reordered makes one of
+   them fail. Measured before and after on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`:
    1,600 Detects, 1,145 located and 455 not, and every capture of eight filmed recordings through
-   `Scan` and `Decode`, results, errors and events, all identical). **Limits:** the three-finder path
+   `Scan` and `Decode`, results, errors and events, all identical. **Limits:** the three-finder path
    is not tried mirrored, so a mirrored capture with a finder hidden is not located; the mirrored
    attempt runs on the last scan only. Simulated only (`TestDetectMirrored`, `TestDecodeMirrored`:
    16:9 and square grids): **not verified on real footage**, since no mirrored recording exists.
