@@ -2040,9 +2040,10 @@ How the parameters are read, and the values every preset shares:
   by 4. Sharpening is an unsharp mask of brightness against a 3 x 3 binomial blur;
   colour noise reduction mixes the 4:2:0 colour planes with a 5 x 5 binomial blur of themselves.
   Colour blur, after it, is a Gaussian of the given sigma in camera pixels (half that in colour
-  samples) on the colour planes alone: the camera's colour resolution below its brightness
-  resolution (demosaicing, colour processing and the recorder's colour quantiser together). Every
-  preset but `handheld-g1` sets 0.
+  samples) on the colour planes alone. It is an effective, lumped term for the camera's colour
+  resolution being below its brightness resolution, covering demosaicing, 4:2:0 and the
+  recorder's colour compression together; it is fitted, not a measured optical blur, and its sigma
+  is not a literal lens or sensor property. Every preset but `handheld-g1` sets 0.
 - *Recorder stand-in.* 8 x 8 DCT blocks with a uniform step of 3 / *b* code values, where *b* is the
   bitrate in bits per camera pixel per frame; the step is about 20 for `tripod`, 11 for
   `budget-android` and 23 for `harsh`. It is not calibrated against x264; it only lets unit tests exercise a lossy recorder.
@@ -2093,17 +2094,20 @@ references, the yield floors and the glare and stripe margins (designer's ruling
   (6.8) the phone kept 0.36 (Cb 0.376 and 0.364, Cr 0.349 and 0.343, at 12 and 30 fps), the
   simulator 0.79; on 16-pixel cells (13.7) 0.80 and 0.96. Brightness kept 0.71 and 0.90. A
   Gaussian softening of colour alone of sigma about 3 camera pixels predicts both ratios. The
-  parameter added for it, colour blur, is that Gaussian on the 4:2:0 colour planes, with the
-  physical meaning of the camera's colour resolution below its brightness resolution. One sweep,
-  fixed before it ran and run once (`TestColourBlurSweep`, long only, `QRVT_COLOUR_SWEEP=1`, 19
-  minutes), varied it on `handheld-g1` with everything else unchanged. The point with the fewest
+  parameter added for it, colour blur, is that Gaussian on the 4:2:0 colour planes: an effective,
+  lumped term for the camera's colour resolution being below its brightness resolution
+  (demosaicing, 4:2:0 and the recorder's colour compression together), fitted to one phone and not
+  a measured optical blur. Its sigma of 4 camera pixels is not a literal lens or sensor property.
+  One sweep, fixed before it ran and run once (`TestColourBlurSweep`, long only,
+  `QRVT_COLOUR_SWEEP=1`, about 19 minutes), varied it on `handheld-g1` with everything else
+  unchanged. The point with the fewest
   differing steps wins; a tie goes to the smaller blur. The tolerance stayed at 4 of 45:
 
   | Colour blur, camera pixels | 0 (blur 0.8 alone) | 2 | 3 | 4 |
   | --- | --- | --- | --- | --- |
   | Fitted steps differing | 4 | 4 | 2 | 0 |
 
-  Chosen: 4, the edge of the sweep. Colour on 8-pixel cells now decodes `fast` 0%, `normal` 43%
+  Chosen: 4, the edge of the sweep; larger values were not tried. Colour on 8-pixel cells now decodes `fast` 0%, `normal` 43%
   and 33% and `robust` 100% at 12 and 30 fps (the phone: 0%, 61% and 17%, 100%), and colour on
   16-pixel cells still passes. No other step's outcome changed. At 4 the simulator keeps 0.26 of
   the colour swing at 6.6 and 0.66 at 13.2, less than the phone's 0.36 and 0.80, but 8.2% of the
@@ -2930,35 +2934,10 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
     the failure in `handheld-g1` (section 15, "Fitted to one phone"). The phone's own colour
     threshold between 6.8 and 13.5 is still not measured, so colour stays not planned below about
     13.5 (section 5).
-  - **`handheld-g1`'s soft bits are overconfident; the real phone's decoded with margin (M5).**
-    With blur 0.8 in place of `handheld`'s 1.5, the pipeline's soft bits are overconfident: pooled
-    bucket 1 shows 0.105 observed against 0.011 stated (1,346 errors in 12,857 bits; buckets 2 and
-    3 are also over). The glare and stripe tests lose their margins: four greys' glare miss rate is
-    0.0976 against its bound of 0.050, 0.022 of the cells away from a fringed patch are made
-    unknown against 0.008, and at fringe amplitude 24 every codeword decodes with stripe
-    cancellation off, so the case no longer tests it. Meanwhile, the real phone's four-grey
-    transfers, `normal` and `fast`, decoded with margin (section 11, "Measured on real footage
-    (G1)"). None of these tests runs on `handheld-g1`; they stay on `handheld`. **Localised by M5's
-    colour diagnosis** (one pass, four greys, the honesty tests run on `handheld-g1` at CI size and
-    the diagnosis's 8-pixel steps; measured at blur 0.8, before colour blur, which leaves four greys
-    unchanged):
-    - *At true cell positions* the overconfidence is in the partly mixed cells alone, the blends
-      of two code frames whose variance `SoftBits` widens (section 10, step 7): pooled bucket 1 is
-      0.116 against 0.0108 (10.7 times) there, and 0.0138 against 0.0105 (1.3 times, honest) on
-      the cells wholly one frame.
-    - *Through the pipeline* both are over: 0.156 against 0.0108 (14.4 times) on partly mixed
-      cells and 0.075 against 0.0103 (7.3 times) on clean ones. The geometry stage (detector, mesh,
-      sampler) adds the clean cells' share.
-    - *On Phone A's simulated calibration* (6.6 camera pixels per cell) cells the phase field
-      weighs below 0.99 show 0.296 against 0.0106 (28 times) and those at 0.99 or more 0.0045
-      against 0.0068 (honest).
-    - *The real phone differs.* Its four greys at 6.8 are overconfident in both kinds of cell:
-      bucket 1 shows 0.046 against 0.012 (3.9 times) at weight 0.99 or more and 0.077 against
-      0.013 (6.2 times) below, at 12 fps (3.7 and 5.2 times at 30). Its dark level's errors are
-      one-sided:
-      2.8% of black cells read as the next grey, 0.4% of that grey as black. The decoder copes
-      (the transfers decoded with margin), so nothing is broken; a soft-bit change to address
-      either is not in M5's colour diagnosis and is left to the designer.
+  - **`handheld-g1`'s soft bits are overconfident; the real phone's decoded with margin.** Found
+    in M5 and localised by M5's colour diagnosis; not in M5 and not on version 1's critical path
+    (designer's ruling, M5). Kept, with its localisation, under "After v1" ("Overconfident soft
+    bits").
   - **60 fps on 16-pixel cells (G1 evidence).** The simulator's camera rate is locked to the
     display (60 against 60), so it cannot reproduce the phone's passes there, where the real camera
     ran at 59.96 fps: four greys and colour passed on the phone and fail in `handheld-g1`.
@@ -3054,6 +3033,9 @@ hostile-input memory and time bounds, the 4K and 8K cases and the largest grid, 
 frame mappings outside the cap, the engine's 512 MiB and the fuzz corpora. A bound that cannot be
 met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 
+- **For M7: overconfident soft bits and wrong output.** Confirm that overconfident soft values
+  (section 19, "After v1", "Overconfident soft bits") cannot make the decoder emit wrong output
+  rather than an error. The CRC and the stream hash should already guarantee it; M7 checks it.
 - **For M7: calibrate read's frame mappings sit outside its soft-bit count (`held`).** Up to
   about 81 MiB for the largest plan a header can recover to, within the 1 GiB bound with the cap
   and vision (section 13); counting them, or bounding the sizes a header may recover to, is for
@@ -3536,6 +3518,37 @@ Outside version 1 and not built (owner's decision, 2026-11-30): 1 GB scale work;
 encode and decode; resuming with `--state-dir`; `--hdr` output; 10-bit recordings; and decode and
 analysis speed work. Cheap wins found in M5 may still land. The items below are kept as notes.
 
+- **Overconfident soft bits (quality; found in M5, `handheld-g1` and Phone A).** With blur 0.8
+  in place of `handheld`'s 1.5, the pipeline's soft bits are overconfident: pooled bucket 1 shows
+  0.105 observed against 0.011 stated (1,346 errors in 12,857 bits; buckets 2 and 3 are also
+  over). The glare and stripe tests lose their margins: four greys' glare miss rate is
+  0.0976 against its bound of 0.050, 0.022 of the cells away from a fringed patch are made
+  unknown against 0.008, and at fringe amplitude 24 every codeword decodes with stripe
+  cancellation off, so the case no longer tests it. Meanwhile, the real phone's four-grey
+  transfers, `normal` and `fast`, decoded with margin (section 11, "Measured on real footage
+  (G1)"). None of these tests runs on `handheld-g1`; they stay on `handheld`. **Localised by M5's
+  colour diagnosis** (one pass, four greys, the honesty tests run on `handheld-g1` at CI size and
+  the diagnosis's 8-pixel steps; measured at blur 0.8, before colour blur, which leaves four greys
+  unchanged):
+  - *At true cell positions* the overconfidence is in the partly mixed cells alone, the blends
+    of two code frames whose variance `SoftBits` widens (section 10, step 7): pooled bucket 1 is
+    0.116 against 0.0108 (10.7 times) there, and 0.0138 against 0.0105 (1.3 times, honest) on
+    the cells wholly one frame.
+  - *Through the pipeline* both are over: 0.156 against 0.0108 (14.4 times) on partly mixed
+    cells and 0.075 against 0.0103 (7.3 times) on clean ones. The geometry stage (detector, mesh,
+    sampler) adds the clean cells' share.
+  - *On Phone A's simulated calibration* (6.6 camera pixels per cell) cells the phase field
+    weighs below 0.99 show 0.296 against 0.0106 (28 times) and those at 0.99 or more 0.0045
+    against 0.0068 (honest).
+  - *The real phone differs.* Its four greys at 6.8 are overconfident in both kinds of cell:
+    bucket 1 shows 0.046 against 0.012 (3.9 times) at weight 0.99 or more and 0.077 against
+    0.013 (6.2 times) below, at 12 fps (3.7 and 5.2 times at 30). Its dark level's errors are
+    one-sided: 2.8% of black cells read as the next grey, 0.4% of that grey as black.
+
+  The real transfers decode with margin, so this costs margin, not correctness: a quality item
+  after version 1, not in M5 and not on version 1's critical path (designer's ruling, M5). If the
+  M5-exit run of the three real recordings fails or loses its margin, it returns to the designer.
+  M7 checks the security side ("Overconfident soft bits and wrong output").
 - **Small grids: the denser anchor lattice (designer's ruling, 2026-11-30).** The real fix for
   the small grids that are never located ("Small grids", under M5): a denser anchor lattice, so
   that they get the eight anchors the confirmation needs. It is a FORMAT change with its own pull

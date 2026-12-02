@@ -335,14 +335,14 @@ func TestHandheldFitSweep(t *testing.T) {
 // the camera's colour resolution below its brightness resolution, on handheld-g1 as it was (0).
 var sweepChromaBlur = []float64{0, 2, 3, 4}
 
-// TestColourBlurSweep (long only, and only with QRVT_COLOUR_SWEEP=1: about 16 minutes) is the colour
+// TestColourBlurSweep (long only, and only with QRVT_COLOUR_SWEEP=1: about 19 minutes) is the colour
 // diagnosis's one bounded sweep: every point of sweepChromaBlur films Phone A's plan with
 // handheld-g1 otherwise unchanged, and the point chosen is the one with the fewest fitted steps
 // differing from Phone A's; a tie goes to the smaller blur, nearer the preset as it was. It logs
 // every point and the choice, and asserts nothing.
 func TestColourBlurSweep(t *testing.T) {
 	if os.Getenv("QRVT_LONG_TESTS") != "1" || os.Getenv("QRVT_COLOUR_SWEEP") != "1" {
-		t.Skip("the colour diagnosis's sweep, about 16 minutes: QRVT_LONG_TESTS=1 and QRVT_COLOUR_SWEEP=1")
+		t.Skip("the colour diagnosis's sweep, about 19 minutes: QRVT_LONG_TESTS=1 and QRVT_COLOUR_SWEEP=1")
 	}
 	c, err := channel.Preset("handheld-g1")
 	if err != nil {
