@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"math/big"
 	"os"
@@ -97,9 +98,18 @@ func parseResolution(s string) (w, h int, err error) {
 	return w, h, nil
 }
 
+// The smallest grid qrvt encode writes: the smallest the decoder is known to locate, 1080p at
+// 16-pixel cells (DESIGN.md section 19, "Small grids"; internal/vision TestDetectSmallGrids).
+const (
+	minEncodeGridX = 120
+	minEncodeGridY = 67
+)
+
 // fitCell reduces a requested size to multiples of the cell and checks the grid against the limits
-// of FORMAT.md section 3. larger is the advice when the grid is too large.
-func fitCell(w, h, cell int, larger string) (int, int, error) {
+// of FORMAT.md section 3. larger is the advice when the grid is too large. With small, a grid below
+// minEncodeGridX x minEncodeGridY is refused too, naming a smaller --cell that works or, when none
+// does, the smallest --resolution that works at this cell.
+func fitCell(w, h, cell int, larger string, small bool) (int, int, error) {
 	fw, fh := w-w%cell, h-h%cell
 	gx, gy := fw/cell, fh/cell
 	switch {
@@ -111,6 +121,16 @@ func fitCell(w, h, cell int, larger string) (int, int, error) {
 		return 0, 0, usagef("--resolution %dx%d: %d cells down; the most is %d, %s", w, h, gy, frame.MaxGrid, larger)
 	case frame.CheckGrid(gx, gy) != nil:
 		return 0, 0, usagef("--resolution %dx%d: the height must be less than 15 times the width", w, h)
+	case small && (gx < minEncodeGridX || gy < minEncodeGridY):
+		fix := fmt.Sprintf("use a --resolution of at least %dx%d", max(fw, minEncodeGridX*cell), max(fh, minEncodeGridY*cell))
+		for _, c := range []int{12, 8, 4} { // the largest smaller cell that works, within FORMAT's limits too
+			if c < cell && w/c >= minEncodeGridX && h/c >= minEncodeGridY && frame.CheckGrid(w/c, h/c) == nil {
+				fix = fmt.Sprintf("use --cell %d", c)
+				break
+			}
+		}
+		return 0, 0, usagef("--resolution %dx%d: %d x %d cells at --cell %d; the decoder locates grids of at least %d x %d: %s",
+			w, h, gx, gy, cell, minEncodeGridX, minEncodeGridY, fix)
 	}
 	return fw, fh, nil
 }
