@@ -49,7 +49,17 @@ type FinderDetector struct {
 	normal, inverted []*detectCluster
 	tried            int
 	mirrorOff        bool // for tests: no mirrored attempt, the detector as it was before it
+	// trace records, for tests, the last scan's confirmations in order: each four-finder quad
+	// confirmed, by its orientation on the image, and each three-finder candidate.
+	trace []byte
 }
+
+// Entries of FinderDetector.trace.
+const (
+	traceClockwise byte = 'c'
+	traceMirrored  byte = 'm'
+	traceThree     byte = 't'
+)
 
 var _ Detector = (*FinderDetector)(nil)
 
@@ -379,7 +389,7 @@ func (d *FinderDetector) choose(f *video.Frame, v *geomLuma, s int, three bool) 
 	slices.SortStableFunc(inverted, byHits)
 	normal = detectVerify(v, s, normal, detectNormal)
 	inverted = detectVerify(v, s, inverted, detectInverted)
-	d.normal, d.inverted, d.tried = normal, inverted, 0
+	d.normal, d.inverted, d.tried, d.trace = normal, inverted, 0, d.trace[:0]
 	top := detectTop(normal, inverted, false)
 	// Data cells can mimic a finder at the finder's own scale (on a grid of 135 rows or fewer a finder
 	// module is at most one cell), so the best quads are confirmed by their header, best first. A
