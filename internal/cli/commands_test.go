@@ -284,9 +284,9 @@ func TestPassphraseFileContent(t *testing.T) {
 }
 
 // TestCalibrateSuggestsOnlyItsFlags checks that calibrate make, which has no --cell, does not
-// suggest it.
+// suggest it, not even for a grid below encode's small-grid bound.
 func TestCalibrateSuggestsOnlyItsFlags(t *testing.T) {
-	for _, res := range []string{"9000x2000", "2000x9000"} {
+	for _, res := range []string{"9000x2000", "2000x9000", "476x480"} {
 		_, errOut, err := run(t, &fakeAPI{}, nil, "calibrate", "make", "-o", "c.mp4", "--resolution", res)
 		if err == nil || strings.Contains(err.Error()+errOut, "--cell") || !strings.Contains(err.Error(), "--resolution") {
 			t.Errorf("%s: %v", res, err)
