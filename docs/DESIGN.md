@@ -2214,8 +2214,9 @@ recorder stand-in (section 15, recorder codec), at the preset's bits per camera 
 | `ideal` with one impairment: a mirror image, tilt to 25 degrees, a 16 ms exposure, 10% dropped captures, a glare patch over 5% of the code | four greys `normal`, 30 fps, 908 x 908 | yes |
 | `ideal` with one impairment: lens k1 0.08, shake 8 pixels, a 25 ms readout, blur 1.5, noise 8, gamma error 0.3, white balance 10%, vignetting 25%, veil 3%, fringes 6 codes, flicker 6% | the same | no: the budget |
 
-The impairments take `harsh`'s value, or the one this section asserts (5% glare); blur takes
-`handheld`'s 1.5, since at `harsh`'s 2.0 the clip falls short by 8 shards. **Budget** (designer's
+The impairments take `harsh`'s value but three: the glare patch the 5% this section asserts;
+blur `handheld`'s 1.5, since at `harsh`'s 2.0 the clip falls short by 8 shards; and 10% dropped
+captures, so that the clip's 10 slots lose one. **Budget** (designer's
 ruling, 2026-11-30): at most 300 KB a committed clip and 2 MB in all, in decimal units. Every
 clip but `budget-android`'s and `harsh`'s fits 300 KB, but all of them would not fit 2 MB
 (about 190 KB each), so the committed set is the four 8-bit presets that film at 60 fps and the

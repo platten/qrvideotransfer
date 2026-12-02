@@ -97,7 +97,9 @@ func impairmentClip(name, what string, f func(*channel.Config)) clipSpec {
 }
 
 // clipSpecs lists every synthetic clip, in the manifest's order: one per simulator preset, then
-// one per single impairment, each at harsh's value or at the value section 15 asserts.
+// one per single impairment, each at harsh's value except three (DESIGN.md section 15): the glare
+// patch at the 5% section 15 asserts, blur at handheld's 1.5 (at harsh's 2.0 the clip falls short),
+// and 10% dropped captures, so that the clip's 10 slots lose one.
 func clipSpecs() []clipSpec {
 	ms := func(v float64) time.Duration { return time.Duration(v * float64(time.Millisecond)) }
 	specs := []clipSpec{
