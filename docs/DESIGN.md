@@ -200,7 +200,7 @@ At 1080p (480 x 270 cells):
 | Element | Purpose | Share |
 | --- | --- | --- |
 | Mid-grey border, 2 cells | Separates the code from the bezel and player controls without biasing exposure | 2.3% |
-| Four finders, 14 x 14 cells plus separator | Concentric squares giving a 1:1:3:1:1 signature at any scale or angle. The bottom-right one is inverted to fix rotation; a decoder assumes the capture is not mirrored | 0.8% |
+| Four finders, 14 x 14 cells plus separator | Concentric squares giving a 1:1:3:1:1 signature at any scale or angle. The bottom-right one is inverted to fix rotation. It does not reveal a mirror image, which qrvt's decoder tries last (section 10, step 1) | 0.8% |
 | Four header copies, 59 x 4 slots of 2 x 2 cells | Frame identity. Four copies because a capture can show two code frames at once | 2.9% |
 | Four palette strips, 8 patches | A reference patch for every level | 0.4% |
 | 131 anchors every 32 x 30 cells | A checker corner for sub-pixel geometry and a four-quadrant phase marker | 3.2% |
@@ -679,9 +679,28 @@ For each capture:
    a far finder can measure under 3 pixels per module at 1280 pixels wide. On 1,000 simulated 4K poses
    of the handheld preset tilted up to 25 degrees (seeds 10000 to 10999), the 1280-pixel scan alone
    found 997 quads; with the rescan, 1,000. Tripod and handheld found 1,000 of 1,000 either way.
-   Clockwise order assumes a capture that is not mirrored (section 4.1 of FORMAT.md); a mirrored
-   capture swaps the top-right and bottom-left finders and its header does not decode. Mirrored
-   recordings are left to M5.
+   **Mirrored captures (M5).** A capture mirrored left to right, as a front camera films it, swaps
+   the top-right and bottom-left finders, and its quad runs anticlockwise on the image; the inverted
+   finder does not reveal it (FORMAT.md section 4.1). When everything above has failed, the clockwise
+   quads, the finer scan and the three-finder path, the detector tries the last scan's candidates
+   once more as anticlockwise quads, the corners named as the code's, confirmed as above: header,
+   anchors and every finder within the tolerance. The header, the mesh and the sampling then read
+   through the reflected geometry unchanged. On a grid that is not square the finder rectangle's
+   sides (126 and 231 structure units, against the factor 1/0.65 above) tell the two orders apart; on
+   a square grid both orders pass and the header decides. The mirrored quads take only what the
+   clockwise ones left of the six confirmations on that scan, so the work per scan is bounded as
+   before (`TestDetectMirroredHostile4K`: a mirrored code at 4K whose copies claim a grid at the
+   gate, a median of 4.18 times the reference's Detect, against the bound of 6; the four hostile-cost
+   ratios of section 17 measured 0.42, 3.48, 8.41 and 3.19 times before and 0.38, 3.70, 8.23 and
+   3.12 after, pinned to 4 CPUs, allocation unchanged); and when none confirms, the
+   refusal reported is the one the search before it found. A capture that is not mirrored, located
+   or not, therefore gets the quad, header and refusal it got before (`TestDetectMirrorIdentity`;
+   measured before and after on `handheld`, `tripod`, `handheld-g1`, `budget-android` and `harsh`:
+   1,600 Detects, 1,145 located and 455 not, and every capture of eight filmed recordings through
+   `Scan` and `Decode`, results, errors and events, all identical). **Limits:** the three-finder path
+   is not tried mirrored, so a mirrored capture with a finder hidden is not located; the mirrored
+   attempt runs on the last scan only. Simulated only (`TestDetectMirrored`, `TestDecodeMirrored`:
+   16:9 and square grids): **not verified on real footage**, since no mirrored recording exists.
 2. **Read the header.** Fit a homography to the four finder centres and sample the header slots at their
    fixed fractions, using the adjacent finder's black and white as references. Soft Viterbi decoding per
    copy, then per pair, then all four.
@@ -856,7 +875,7 @@ For each capture:
 
 | Distortion | Handled by |
 | --- | --- |
-| Perspective, rotation | Finders and homography (the capture is assumed not to be mirrored) |
+| Perspective, rotation, mirroring | Finders and homography; a mirror image is tried last (step 1; simulated only, not verified on real footage) |
 | Lens distortion, shake, stabilisation warping | Anchor mesh, refitted for every capture |
 | Moire, backlight flicker | Footprint averaging, scrambling, stripe cancellation |
 | Exposure, white balance, tone mapping, vignetting | Per-tile level calibration |
@@ -2654,7 +2673,7 @@ writing each package format by hand.
 | M3 | Pipeline, public API, merging of recordings, hostile-input suite; check that the digital loopback still passes with margin when the glare rule discards 1.46-2.80% of black-and-white cells of a perfect frame, mean about 2.1% (section 10, step 4). `tools/dev testvideos` and the committed "as filmed" clips moved to M5, and the fuzz corpora to M7 (designer's ruling, 2026-11-19) |
 | M4 | `calibrate`, `inspect`, profiles, failure guidance; seven sequential pull requests, listed in IMPLEMENTATION_PROMPT.md (M4) |
 | G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at two settings (four greys `normal` and four greys `fast`), both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB and 10 MB samples, a 50 MB sample, a second phone, a deliberate mid-loop start |
-| M5 | In progress. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only; inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1); mirrored recordings (FORMAT.md section 4.1); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used, their size budget (the 2 MB class) ruled then |
+| M5 | In progress. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only; inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used, their size budget (the 2 MB class) ruled then |
 | M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
 | M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time |
 
@@ -3025,6 +3044,13 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   `--cell` that would work. It is encode-side validation with an existing invalid-option error
   class, and no FORMAT change. The lattice change that would make these grids locatable is after
   v1 ("Small grids: the denser anchor lattice", below).
+- **Mirrored recordings (M5; FORMAT.md section 4.1). Done, simulated only.** Deferred from M2. The
+  detector tries a mirror image last, within the six confirmations per scan (section 10, step 1);
+  FORMAT.md section 4.1 now says that the finders do not reveal a mirror image and that the header
+  decides on a square grid (decoder guidance only, no layout change, format version unchanged).
+  Ordinary captures get the quad and result they got before. **Not verified on real footage**: no
+  mirrored recording exists. **Limit:** a mirrored capture with a finder hidden is not located (no
+  mirrored three-finder path).
 
 #### M7: final security pass
 
