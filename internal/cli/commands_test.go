@@ -373,11 +373,11 @@ func TestOutputModes(t *testing.T) {
 
 func TestEncodeSummaries(t *testing.T) {
 	f := newFiles(t)
-	out, _, err := run(t, &fakeAPI{}, nil, "encode", f.a, "-o", "o.mp4", "--dry-run", "--resolution", "1000x700", "--cell", "12")
+	out, _, err := run(t, &fakeAPI{}, nil, "encode", f.a, "-o", "o.mp4", "--dry-run", "--resolution", "2000x1400", "--cell", "12")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Dry run", "996x696", "reduced from 1000x700", "Loop length", "1:10", "Video size", "85.0 MiB", "Filming time", "2:20"} {
+	for _, want := range []string{"Dry run", "1992x1392", "reduced from 2000x1400", "Loop length", "1:10", "Video size", "85.0 MiB", "Filming time", "2:20"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry-run summary lacks %q:\n%s", want, out)
 		}
