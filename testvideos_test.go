@@ -491,8 +491,14 @@ func copyFile(t testing.TB, src, dst string) {
 
 // TestTestVideosDecode decodes clips through the public Decode, with the default backend, and
 // checks the file each gives against the payload's SHA-256: always on, the committed clips marked
-// for it; long only, every committed clip and every clip generated at test time.
+// for it; long only, every committed clip and every clip generated at test time. It checks no
+// generated clip's own bytes: only TestTestVideosRegenerate does. Skipped under the race detector.
 func TestTestVideosDecode(t *testing.T) {
+	if raceEnabled {
+		// 13.5 s under the race detector locally, against 1.9 s without; the decode path's
+		// concurrency is covered by the pipeline's own race tests.
+		t.Skip("asserted in the non-race test step")
+	}
 	long := os.Getenv("QRVT_LONG_TESTS") == "1"
 	m := readClipManifest(t)
 	_, want := clipPayload(t)
