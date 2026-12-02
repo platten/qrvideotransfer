@@ -294,8 +294,10 @@ recordings, which the detector assumes away in M2 (FORMAT §4.1).
 
 Build `tools/dev testvideos` and commit the small set of synthetic "as filmed" clips (DESIGN §15,
 test videos), moved here from M3 because M5 is where they are used (designer's ruling,
-2026-11-19). Their size budget, in the same 2 MB class as M3's reference video and vectors, is ruled
-then.
+2026-11-19). Their size budget, in the same 2 MB class as M3's reference video and vectors, was
+ruled on 2026-11-30: at most 300 KB a committed clip and 2 MB in all, a useful clip that cannot fit
+being generated at test time instead. Done: nine clips committed, the rest generated at test time
+(DESIGN §15, test videos).
 
 M5's exit does not stop for an owner step. After it, plan M7 and bring the plan to the designer.
 
