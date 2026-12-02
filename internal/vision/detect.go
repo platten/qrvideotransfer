@@ -44,6 +44,11 @@ type FinderDetector struct {
 	hidden     int               // the corner the last located quad predicted, or -1 with four in view
 	finders    bool              // a quad's header was read during this Detect (Refusal)
 	reject     frame.HeaderError // the strongest header refusal of this Detect (Refusal)
+	// The last scan's verified candidates and the four-finder quads confirmed on it, clockwise and
+	// then mirrored, for the mirrored attempt (mirrored).
+	normal, inverted []*detectCluster
+	tried            int
+	mirrorOff        bool // for tests: no mirrored attempt, the detector as it was before it
 }
 
 var _ Detector = (*FinderDetector)(nil)
@@ -77,7 +82,8 @@ func (c *detectCluster) mod() float64 { return c.module / float64(c.hits) }
 // cells can mimic a finder at the finder's own scale, and a wrong quad is worse than none. Given
 // the previous capture's quad it first scans only around its finders, and falls back to the whole
 // capture. When the whole capture yields no quad and it was downscaled, it scans once more one
-// step finer. Refusal then says what it saw.
+// step finer. Last of all it looks on that scan for a mirror image of the code (mirrored). Refusal
+// then says what it saw.
 func (d *FinderDetector) Detect(f *video.Frame, prev *Quad) (Quad, bool) {
 	d.finders, d.reject = false, frame.HeaderError{}
 	q, ok := d.detect(f, prev)
@@ -112,8 +118,10 @@ func (d *FinderDetector) detect(f *video.Frame, prev *Quad) (Quad, bool) {
 	}
 	d.clusters = d.clusters[:0]
 	d.scan(0, 0, d.sw, d.sh)
-	if q, ok := d.choose(f, &v, s, s == 1); ok || s == 1 {
-		return q, ok
+	if q, ok := d.choose(f, &v, s, s == 1); ok {
+		return q, true
+	} else if s == 1 {
+		return d.mirrored(f, &v)
 	}
 	// A far finder at 25 degrees of tilt can measure under 3 pixels per module after downscaling;
 	// one finer scan catches it.
@@ -121,7 +129,35 @@ func (d *FinderDetector) detect(f *video.Frame, prev *Quad) (Quad, bool) {
 	d.downscale(&v, s)
 	d.clusters = d.clusters[:0]
 	d.scan(0, 0, d.sw, d.sh)
-	return d.choose(f, &v, s, true)
+	if q, ok := d.choose(f, &v, s, true); ok {
+		return q, true
+	}
+	return d.mirrored(f, &v)
+}
+
+// mirrored looks for a mirror image of the code, as a front camera films it, among the last
+// scan's candidates, once everything else has failed (FORMAT.md section 4.1). A mirror image swaps
+// the top-right and bottom-left finders, so its quad runs anticlockwise on the image; the sides of
+// the finder rectangle tell it apart on a grid that is not square, and the header, read through
+// the reflected geometry, on a square one. It confirms at most what the clockwise quads left of
+// detectQuads on that scan, so the work per scan is bounded as before, and it has no three-finder
+// path: a mirrored capture with a finder hidden is not located. When nothing confirms, Refusal
+// reports what the search before it found, so a capture that is not mirrored reports what it
+// always did.
+func (d *FinderDetector) mirrored(f *video.Frame, v *geomLuma) (Quad, bool) {
+	if d.mirrorOff || d.tried >= detectQuads {
+		return Quad{}, false
+	}
+	finders, reject, gate := d.finders, d.reject, d.gateFailed
+	top := detectTop(d.normal, d.inverted, true)
+	for _, t := range top[:min(len(top), detectQuads-d.tried)] {
+		d.tried++
+		if q := detectQuad(t.q); d.confirms(f, v, q) {
+			return q, true
+		}
+	}
+	d.finders, d.reject, d.gateFailed = finders, reject, gate
+	return Quad{}, false
 }
 
 // downscale box-filters the brightness by s into d.small and marks the pixels darker than
@@ -343,49 +379,8 @@ func (d *FinderDetector) choose(f *video.Frame, v *geomLuma, s int, three bool) 
 	slices.SortStableFunc(inverted, byHits)
 	normal = detectVerify(v, s, normal, detectNormal)
 	inverted = detectVerify(v, s, inverted, detectInverted)
-	type scored struct {
-		q     [4]*detectCluster
-		score float64
-	}
-	var top []scored // the best detectQuads quads, best first
-	for _, br := range inverted {
-		for _, tl := range normal {
-			if !detectSizes(tl, br) {
-				continue
-			}
-			for _, tr := range normal {
-				if tr == tl || !detectSizes(tr, br) || !detectSizes(tr, tl) {
-					continue
-				}
-				for _, bl := range normal {
-					if bl == tl || bl == tr || !detectSizes(bl, br) || !detectSizes(bl, tl) || !detectSizes(bl, tr) {
-						continue
-					}
-					q := [4]*detectCluster{tl, tr, bl, br}
-					sc, ok := detectScore(q)
-					if !ok || (len(top) == detectQuads && sc <= top[len(top)-1].score) {
-						continue
-					}
-					i, _ := slices.BinarySearchFunc(top, sc, func(a scored, t float64) int {
-						if a.score >= t {
-							return -1
-						}
-						return 1
-					})
-					top = slices.Insert(top, i, scored{q, sc})
-					top = top[:min(len(top), detectQuads)]
-				}
-			}
-		}
-	}
-	quad := func(best [4]*detectCluster) Quad {
-		var q Quad
-		for k, c := range best {
-			q.Centres[k] = Point(c.at)
-			q.Module += c.chord / 4
-		}
-		return q
-	}
+	d.normal, d.inverted, d.tried = normal, inverted, 0
+	top := detectTop(normal, inverted, false)
 	// Data cells can mimic a finder at the finder's own scale (on a grid of 135 rows or fewer a finder
 	// module is at most one cell), so the best quads are confirmed by their header, best first. A
 	// quad whose header does not decode is not reported: a wrong quad would feed wrong cells on.
@@ -396,7 +391,8 @@ func (d *FinderDetector) choose(f *video.Frame, v *geomLuma, s int, three bool) 
 	// rejected (three).
 	excluded := map[*detectCluster]bool{}
 	for _, t := range top {
-		if q := quad(t.q); d.confirms(f, v, q) {
+		d.tried++
+		if q := detectQuad(t.q); d.confirms(f, v, q) {
 			return q, true
 		}
 		if d.gateFailed {
@@ -430,6 +426,59 @@ func detectVerify(v *geomLuma, s int, cs []*detectCluster, n int) []*detectClust
 	return out
 }
 
+// detectScored is a candidate quad (top-left, top-right, bottom-left, bottom-right) and its score.
+type detectScored struct {
+	q     [4]*detectCluster
+	score float64
+}
+
+// detectTop returns the best detectQuads quads of one inverted and three normal candidates, best
+// first, those scoring alike in the order found; mirrored asks for mirror images (detectScore).
+func detectTop(normal, inverted []*detectCluster, mirrored bool) []detectScored {
+	var top []detectScored
+	for _, br := range inverted {
+		for _, tl := range normal {
+			if !detectSizes(tl, br) {
+				continue
+			}
+			for _, tr := range normal {
+				if tr == tl || !detectSizes(tr, br) || !detectSizes(tr, tl) {
+					continue
+				}
+				for _, bl := range normal {
+					if bl == tl || bl == tr || !detectSizes(bl, br) || !detectSizes(bl, tl) || !detectSizes(bl, tr) {
+						continue
+					}
+					q := [4]*detectCluster{tl, tr, bl, br}
+					sc, ok := detectScore(q, mirrored)
+					if !ok || (len(top) == detectQuads && sc <= top[len(top)-1].score) {
+						continue
+					}
+					i, _ := slices.BinarySearchFunc(top, sc, func(a detectScored, t float64) int {
+						if a.score >= t {
+							return -1
+						}
+						return 1
+					})
+					top = slices.Insert(top, i, detectScored{q, sc})
+					top = top[:min(len(top), detectQuads)]
+				}
+			}
+		}
+	}
+	return top
+}
+
+// detectQuad returns the quad of four refined candidates.
+func detectQuad(cs [4]*detectCluster) Quad {
+	var q Quad
+	for k, c := range cs {
+		q.Centres[k] = Point(c.at)
+		q.Module += c.chord / 4
+	}
+	return q
+}
+
 // detectSizes reports whether two candidates' module sizes agree within a factor of 3: at 25
 // degrees of tilt the near finders' modules measure about twice the far ones'.
 func detectSizes(a, b *detectCluster) bool {
@@ -441,13 +490,18 @@ func detectSizes(a, b *detectCluster) bool {
 // bottom-left), nearly a parallelogram, with sides of at least detectMinSides modules, and its
 // left and right sides must each measure 126 modules (FORMAT.md section 4: Dy = 126 Uy) within a
 // factor of 1/0.65, measured in the mean module of their ends. The score is the total number of hits.
-func detectScore(q [4]*detectCluster) (float64, bool) {
+// With mirrored set the order must be anticlockwise instead: a mirror image of the code.
+func detectScore(q [4]*detectCluster, mirrored bool) (float64, bool) {
 	tl, tr, bl, br := q[0].at, q[1].at, q[2].at, q[3].at
 	m := (q[0].fm + q[1].fm + q[2].fm + q[3].fm) / 4
 	ring := [4]gpt{tl, tr, br, bl}
+	turn := 1.0
+	if mirrored {
+		turn = -1
+	}
 	for i := range 4 {
 		a, b, c := ring[i], ring[(i+1)%4], ring[(i+2)%4]
-		if b.sub(a).norm() < detectMinSides*m || b.sub(a).cross(c.sub(b)) <= 0 {
+		if b.sub(a).norm() < detectMinSides*m || turn*b.sub(a).cross(c.sub(b)) <= 0 {
 			return 0, false
 		}
 	}

@@ -85,7 +85,7 @@ func threeBest(normal, inverted []*detectCluster, excluded map[*detectCluster]bo
 			return
 		}
 		c[k] = &detectCluster{at: threePredict(at, mod, k), fm: fm, chord: chord, inv: k == 3}
-		sc, ok := detectScore(c)
+		sc, ok := detectScore(c, false)
 		if !ok || (len(top) == 1 && sc <= top[0].score) {
 			return
 		}
