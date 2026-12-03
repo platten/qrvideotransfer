@@ -125,7 +125,7 @@ func TestMergeStopRestart(t *testing.T) {
 			a := tr.span(t, c, 0, 0.6, 0x3e1)
 			b := tr.span(t, c, 1.5, 0.6, 0x3e2) // the first stopped at 0.6; 0.9 periods later, mid-loop
 			alone := tr.shortAlone(t, "first alone", a)
-			tr.shortAlone(t, "second alone", b)
+			_ = tr.shortAlone(t, "second alone", b)
 			tr.decodeMerged(t, "first, then second", a, b)
 			tr.decodeMerged(t, "second, then first", b, a)
 
@@ -162,9 +162,9 @@ func TestMergeThree(t *testing.T) {
 			c := preset(t, s.preset, s.camW, s.camH)
 			recs := []string{tr.span(t, c, 0, 0.4, 0x3e3), tr.span(t, c, 1.3, 0.4, 0x3e4), tr.span(t, c, 2.65, 0.4, 0x3e5)}
 			for i, r := range recs {
-				tr.shortAlone(t, fmt.Sprintf("recording %d alone", i+1), r)
+				_ = tr.shortAlone(t, fmt.Sprintf("recording %d alone", i+1), r)
 				j := (i + 1) % len(recs)
-				tr.shortAlone(t, fmt.Sprintf("recordings %d and %d", i+1, j+1), r, recs[j])
+				_ = tr.shortAlone(t, fmt.Sprintf("recordings %d and %d", i+1, j+1), r, recs[j])
 			}
 			tr.decodeMerged(t, "in order", recs...)
 			reversed := slices.Clone(recs)
