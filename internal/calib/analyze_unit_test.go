@@ -40,6 +40,31 @@ func TestAnalyzeWarnings(t *testing.T) {
 	}
 }
 
+// Moire: the stripes stripe cancellation removed (pipeline.Capture.Stripe) averaging over MoireWarn
+// of the black-to-white span over the located captures; none at or below it, or with no capture
+// located.
+func TestAnalyzeMoire(t *testing.T) {
+	for _, c := range []struct {
+		located int64
+		stripe  float64
+		want    bool
+	}{{10, 0.41, true}, {1, MoireWarn, false}, {10, 0.12, false}, {0, 0, false}} {
+		var got []string
+		var text string
+		a := collect(&got)
+		a.warn = func(code, tx string) { got, text = append(got, code), tx }
+		a.located, a.stripe = c.located, c.stripe
+		a.warnings(nil)
+		if (len(got) == 1 && got[0] == WarnMoire) != c.want || len(got) > 1 {
+			t.Errorf("%d located, stripes %v in all: %v", c.located, c.stripe, got)
+		}
+		if c.want && text != "Stripes (moire) cross the code, 4.1% of the black-to-white range on average: move the phone a little "+
+			"closer to or further from the screen, or tilt it slightly, and record again." {
+			t.Errorf("text %q", text)
+		}
+	}
+}
+
 // Downscaled: 4-pixel cells failing with every code where 8-pixel cells pass, at enough camera
 // pixels per cell; not when the 4-pixel cells had too few pixels, or pass with some code.
 func TestAnalyzeDownscaled(t *testing.T) {

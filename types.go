@@ -220,8 +220,9 @@ const (
 	// WarnRecompressed: a calibration recording is smaller than 1920x1080, or its bitrate is below
 	// 4 Mbit/s, so it may be a re-compressed copy rather than the camera's own file.
 	WarnRecompressed WarningCode = "Recompressed"
-	// WarnMoire: not raised yet; the vision chain cancels stripes without measuring them
-	// (DESIGN.md section 19, for M5).
+	// WarnMoire: calibrate read found stripes (moire) across the code, those stripe cancellation
+	// removed averaging over 4% of the black-to-white range; the text advises changing the
+	// distance. Accepted on the simulator only; not verified on real footage (DESIGN.md section 19).
 	WarnMoire WarningCode = "Moire"
 	// WarnEngineInProcess: no engine worker process could be started (the host did not call
 	// EngineWorker first in main, or starting one failed), so the video engine runs in this process

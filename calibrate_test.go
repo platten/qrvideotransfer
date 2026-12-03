@@ -260,8 +260,8 @@ func TestAnalyzeCalibrationConverts(t *testing.T) {
 	if len(r.Recordings) != 1 || r.Recordings[0] != (CalibrationRecording{Width: 3840, Height: 2160, FPS: 59.96, Bitrate: 64e6}) {
 		t.Errorf("recordings %+v", r.Recordings)
 	}
-	if string(WarnRecompressed) != calib.WarnRecompressed {
-		t.Errorf("warning %q in calib, %q in the root", calib.WarnRecompressed, WarnRecompressed)
+	if string(WarnRecompressed) != calib.WarnRecompressed || string(WarnMoire) != calib.WarnMoire {
+		t.Errorf("warnings %q and %q in calib, %q and %q in the root", calib.WarnRecompressed, calib.WarnMoire, WarnRecompressed, WarnMoire)
 	}
 	if e := r.BestEstablished; e == nil || e.FPS != 30 || e.Cell != 4 || e.Modulation != Gray4 || e.Protection != Robust ||
 		!e.Established || !e.Passed || e.BytesPerSec != 63360 {

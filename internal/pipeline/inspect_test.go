@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"reflect"
 	"runtime"
@@ -22,7 +23,8 @@ import (
 // TestScanCaptures: Scan hands a capture to the sink with what the vision chain found: the
 // headers, the camera pixels per cell, the palette's clipped share and each code frame's soft bits
 // by bit position, which, put in codeword order, are exactly the soft bits Decode sums; an
-// overexposed capture (brightness times 1.2) reports its clipped palette patches. With stubbed
+// overexposed capture (brightness times 1.2) reports its clipped palette patches, and a striped one
+// the stripes the equaliser removed. With stubbed
 // captures: every capture in order, recording after recording, with its presentation time; a sink
 // that stops, or fails, ends the scan.
 func TestScanCaptures(t *testing.T) {
@@ -32,7 +34,14 @@ func TestScanCaptures(t *testing.T) {
 	for i, v := range tr.frames[1].Y {
 		bright.Y[i] = uint16(min(255, float64(v)*1.2))
 	}
-	a := writeRaw(t, []*video.Frame{tr.frames[0], &bright}, 30)
+	// Stripes, as moire draws them: a plane wave of amplitude 20 code values, 13 by 29 pixels.
+	striped := *tr.frames[0]
+	striped.Y = make([]uint16, len(striped.Y))
+	for i, v := range tr.frames[0].Y {
+		x, y := float64(i%striped.W), float64(i/striped.W)
+		striped.Y[i] = uint16(max(0, min(255, float64(v)+20*math.Sin(2*math.Pi*(x/13+y/29)))))
+	}
+	a := writeRaw(t, []*video.Frame{tr.frames[0], &bright, &striped}, 30)
 	want := (&captureWorker{}).process(tr.frames[0], 0)
 	g, err := newGeometry(want.key)
 	if err != nil {
@@ -49,7 +58,7 @@ func TestScanCaptures(t *testing.T) {
 		got = append(got, c)
 		return false, nil
 	})
-	if err != nil || sr.Captures != 2 || len(got) != 2 || progress != 2 || len(sr.Probes) != 1 || sr.Probes[0].Width != 480 {
+	if err != nil || sr.Captures != 3 || len(got) != 3 || progress != 3 || len(sr.Probes) != 1 || sr.Probes[0].Width != 480 {
 		t.Fatalf("scan: %v, %+v, %d captures, %d progress events", err, sr, len(got), progress)
 	}
 	c := got[0]
@@ -59,6 +68,11 @@ func TestScanCaptures(t *testing.T) {
 	}
 	if c.PixelsPerCell < 3.9 || c.PixelsPerCell > 4.1 || c.PaletteClipped != 0 {
 		t.Errorf("%.3f pixels per cell (cells of 4), %.2f of the palette clipped", c.PixelsPerCell, c.PaletteClipped)
+	}
+	// The equaliser's stripe measure (vision.Field.Stripe): next to nothing on the code video's own
+	// frame, and the wave on the striped one.
+	if s0, s2 := c.Stripe, got[2].Stripe; s0 >= 0.01 || s2 < 0.04 || !got[2].Located {
+		t.Errorf("stripes %.4f of the span on the frame, %.4f on the striped frame (located %v)", s0, s2, got[2].Located)
 	}
 	cw := make([]int8, g.cpf*g.sent)
 	g.gather(cw, c.Phases[0].Soft, c.Phases[0].Frame)
