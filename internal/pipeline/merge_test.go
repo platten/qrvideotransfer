@@ -17,11 +17,11 @@ import (
 // order, and a recording of another transfer passed among them is ignored. Accepted on the
 // simulator only; not verified on real footage (G1 filmed no stopped and restarted pair, section
 // 19). A four greys `normal` code at 30 fps, parity 20 (a budget of 16.7% of frames), filmed at 60
-// fps. Always on: the stopped and restarted pair, with another transfer between them, on
+// fps. Always on: the stopped and restarted pair, each alone and together in one order, on
 // `handheld-g1` with a 480 x 480 code (120 x 120 grid, a loop of 12 frames) filmed at 1020 x 1020,
-// as the committed test clips are. Long (QRVT_LONG_TESTS=1): that and three recordings, on
-// `handheld`, `tripod` and `handheld-g1`, with an 848 x 480 code (212 x 120 grid, 40 frames) filmed
-// at 1600 x 900. Statistical: skipped under the race detector, where TestPartialRecordingsAddUp
+// as the committed test clips are. Long (QRVT_LONG_TESTS=1): the pair in both orders, another
+// transfer between them, and three recordings, on `handheld`, `tripod` and `handheld-g1`, with an
+// 848 x 480 code (212 x 120 grid, 40 frames) filmed at 1600 x 900. Statistical: skipped under the race detector, where TestPartialRecordingsAddUp
 // keeps two recordings crossing the goroutines.
 
 // mergeSetting is one camera and code size for the merging tests.
@@ -115,7 +115,7 @@ func (tr rateTransfer) decodeMerged(t *testing.T, what string, recs ...string) {
 // order. A pass of another transfer passed between them is ignored (SECURITY.md T2: the decode
 // keeps to the transfer of its first located capture): the two still decode, and with the first
 // alone the error is the same ShortError, naming the same blocks, the other transfer counted in
-// Other.
+// Other. Always on: each alone and the pair in one order; the rest long only.
 func TestMergeStopRestart(t *testing.T) {
 	raceSkipStatistics(t)
 	for _, s := range mergeSettings() {
@@ -127,6 +127,9 @@ func TestMergeStopRestart(t *testing.T) {
 			alone := tr.shortAlone(t, "first alone", a)
 			_ = tr.shortAlone(t, "second alone", b)
 			tr.decodeMerged(t, "first, then second", a, b)
+			if !rateLong() {
+				return // the other order and the other transfer: long only (CI budget)
+			}
 			tr.decodeMerged(t, "second, then first", b, a)
 
 			other := mergeCode(t, 54, s.width, s.frames)
