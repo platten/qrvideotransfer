@@ -1687,9 +1687,10 @@ qrvt profiles | version | completion | man
     when the stripes stripe cancellation removed (section 10, step 6; `pipeline.Capture.Stripe`)
     average over 0.04 of the black-to-white span over the located captures (`calib.MoireWarn`),
     advising the user to move the phone a little closer or further, or tilt it, and record again.
-    On the simulator, captures without fringes measure up to 0.013, and fringes of amplitude 16,
-    where decoding without cancellation starts to fail, from 0.048; moire is accepted on the
-    simulator only, not verified on real footage (section 19). The
+    The threshold is simulator-derived and not established: on `handheld` captures with the
+    preset's own fringes measure about 0.012, and fringes of amplitude 16, where decoding without
+    cancellation starts to fail, about 0.05. It is not checked on real footage, and moire is
+    accepted on the simulator only (section 19). The
     warnings also ride on a `CalibrationError` (`Warnings`), and its guidance ends with them, so
     that a step's failure shows what may explain it in the final output. `calibrate read` prints
     each recording's size, frame rate and bitrate first (`Recommendation.Recordings`, added at G1;
@@ -3128,11 +3129,14 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   and, since at blur 0.8 amplitude 24 decodes every codeword with it off, on `handheld-g1` at 32
   (section 10, step 6, and section 15, with the figures). **Accepted on the simulator only; not
   verified on real footage:** G1 filmed no tripod or shaky take, and nothing is known of moire in
-  the one handheld calibration recording; the 0.04 threshold is set between the simulator's
-  fringes of amplitude 8 (up to 0.033) and 16 (from 0.048), and a real phone's sharpening, noise
-  reduction or a glare patch (which stripe cancellation answers with waves, section 10, step 5)
-  may measure differently. The simulator's fringes are plane waves of one period; real moire of
-  several beats, and the sub-pixel stripes the simulator can draw, are not tested.
+  the one handheld calibration recording. The 0.04 threshold is simulator-derived, not
+  established and not checked on real footage: `handheld` with its own fringes measures about
+  0.012, and fringes of amplitude 16 about 0.05. A real phone's sharpening, noise reduction or a
+  glare patch (which stripe cancellation answers with waves, section 10, step 5) may measure
+  differently. The simulator's fringes are plane waves of one period; real moire of several
+  beats, and the sub-pixel stripes the simulator can draw, are not tested.
+  **A false `Moire` warning on a real recording is possible and unmeasured.** It is to be looked
+  at when the real recordings are next run at M5's exit, if the owner permits that run.
 - **Glare margin against grid size (M3 exit, 2026-11-19).** Section 15's glare margins were
   measured on a 212 x 120 grid (`normal` with a 5% patch decodes at 6.4 camera pixels per cell,
   `robust` with 20% at 1600 x 900) and do not carry over to the smallest grids: on a 120 x 120 grid
