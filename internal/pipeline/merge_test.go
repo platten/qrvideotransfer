@@ -21,8 +21,8 @@ import (
 // `handheld-g1` with a 480 x 480 code (120 x 120 grid, a loop of 12 frames) filmed at 1020 x 1020,
 // as the committed test clips are. Long (QRVT_LONG_TESTS=1): the pair in both orders, another
 // transfer between them, and three recordings, on `handheld`, `tripod` and `handheld-g1`, with an
-// 848 x 480 code (212 x 120 grid, 40 frames) filmed at 1600 x 900. Statistical: skipped under the race detector, where TestPartialRecordingsAddUp
-// keeps two recordings crossing the goroutines.
+// 848 x 480 code (212 x 120 grid, 40 frames) filmed at 1600 x 900. Statistical: skipped under the
+// race detector, where TestPartialRecordingsAddUp keeps two recordings crossing the goroutines.
 
 // mergeSetting is one camera and code size for the merging tests.
 type mergeSetting struct {
