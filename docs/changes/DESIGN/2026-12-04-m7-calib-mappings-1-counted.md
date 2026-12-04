@@ -5,4 +5,6 @@ plan a header can recover to (7680 x 4320)" was not the largest: the tables are 
 at 8016 x 2592, and 105.6 MiB within the 8K capture limit, at 6768 x 3072 (81 MiB at 7680 x 4320,
 69 MiB at 4K, 29 MiB at 1080p). The grid-cell limit of M7's third pull request does not bind here,
 because condition 4 caps a segment first. Section 13 states what a frame decoded early reports;
-section 19's M7 item is marked done, with its tests.
+section 19's M7 item is marked done, with its tests, and records the caveat, accepted without a
+warning: under a cap below the mappings, frames decoded as they arrive can understate decoded
+counts on noisy captures, which no real plan reaches.

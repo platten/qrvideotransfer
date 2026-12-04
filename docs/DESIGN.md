@@ -3333,7 +3333,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   long-only `TestPlanMappingsBound` sweeps every recoverable size's upper bound against it); real
   plans never decode a frame early (`TestRealPlansSoftRoom`, `TestAnalyzeFilmed`), and a run forced
   to, with a small cap, reports the same steps and recommendation (`TestAnalyzeEarly`; section 13).
-  Bounding the sizes a header may recover to was not taken.
+  Bounding the sizes a header may recover to was not taken. **Caveat, accepted without a warning
+  (designer's ruling):** with a cap below the mappings, frames are decoded as they arrive instead
+  of after their captures are summed, which on noisy captures can understate the decoded counts,
+  with no warning; an understated count errs on the safe side for a recommendation, and no real
+  plan reaches it (`TestRealPlansSoftRoom`, `TestPlanMappingsBound`, `early == 0` in
+  `TestAnalyzeFilmed`).
 - **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
   decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
   the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each
