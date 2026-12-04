@@ -67,17 +67,58 @@ func TestFitFinderOff(t *testing.T) {
 	}
 }
 
-// TestDetectHostileGrid4K: the worst case inside the 1.5-pixel gate and MaxGridCells at 4K. A real
-// 480 x 270 code at 8 pixels per cell whose four header copies claim 2047 x 1012, the most grid
-// cells within the limit at the widest grid, alternating with 2046 x 1012, so that a layout is
-// built and the anchors are searched on every call. It is never located; each Detect allocates at
-// most 32 MB and takes at most 6 times as long as locating the real code in the same process.
+// TestDetectHostileGrid4K: the costliest of the claims measured inside the 1.5-pixel gate and
+// MaxGridCells at 4K (docs/SECURITY.md section 9.1). A real 480 x 270 code at 8 pixels per cell
+// whose four header copies claim, call by call, each grid of a case of hostileGrid4KCases in turn.
+// Every claim passes the gate, so a layout is built and the anchors are searched, and a case cycles
+// more claims than layoutFor keeps, so the layout is built afresh on every call. It is never
+// located; each Detect allocates at most 32 MB and takes at most hostileGrid4KMost times as long as
+// locating the real code in the same process.
 func TestDetectHostileGrid4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 37)
-	a := geomFakeCopies(t, c, 2047, 1012, 0, 1, 2, 3)
-	b := geomFakeCopies(t, c, 2046, 1012, 0, 1, 2, 3)
-	geomCostRatio(t, "4K header at the gate", geomCostReference(t, c), geomPlain(c, 0), [][]uint16{a, b}, 6, 32<<20)
+	ref := geomCostReference(t, c)
+	v, _ := geomView(geomPlain(c, 0))
+	for _, k := range hostileGrid4KCases {
+		var planes [][]uint16
+		for _, g := range k.claims {
+			var d FinderDetector
+			if _, ok := d.locateGrid(&v, geomPlainQuad(c), []int{0, 1, 2, 3}, g[0], g[1]); !ok {
+				t.Fatalf("%s: no layout built for the claim %d x %d (gate failed: %v)", k.name, g[0], g[1], d.gateFailed)
+			}
+			planes = append(planes, geomFakeCopies(t, c, g[0], g[1], 0, 1, 2, 3))
+		}
+		geomCostRatio(t, k.name, ref, geomPlain(c, 0), planes, hostileGrid4KMost, 32<<20)
+	}
+}
+
+// TestHostileGrid4KClaims: each case of TestDetectHostileGrid4K cycles more distinct claims than
+// layoutFor keeps (confirmMaxLayouts), each within MaxGridCells, so that every call of the cycle,
+// as every frame of a hostile stream can, builds its layout afresh: a claim's layout is never the
+// one its previous call built.
+func TestHostileGrid4KClaims(t *testing.T) {
+	for _, k := range hostileGrid4KCases {
+		if len(k.claims) <= confirmMaxLayouts {
+			t.Errorf("%s: %d claims, want more than layoutFor keeps (%d)", k.name, len(k.claims), confirmMaxLayouts)
+		}
+		var d FinderDetector
+		built := map[[2]int]*frame.Layout{}
+		for i := range 2 * len(k.claims) {
+			g := k.claims[i%len(k.claims)]
+			if g[0]*g[1] > MaxGridCells {
+				t.Errorf("%s: the claim %d x %d exceeds MaxGridCells", k.name, g[0], g[1])
+			}
+			d.grids = d.grids[:0] // a new Detect, as detect starts one
+			l, ok := d.layoutFor(g[0], g[1])
+			if !ok {
+				t.Fatalf("%s: no layout for %d x %d", k.name, g[0], g[1])
+			}
+			if prev, ok := built[g]; ok && prev == l {
+				t.Errorf("%s: call %d reused the layout of %d x %d: the cycle does not rebuild it", k.name, i, g[0], g[1])
+			}
+			built[g] = l
+		}
+	}
 }
 
 // TestHeaderConflictingGrid: when copies 0 and 1 decode a header with the same frame index but

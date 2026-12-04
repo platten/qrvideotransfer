@@ -1,9 +1,11 @@
 package vision
 
 import (
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +54,44 @@ func TestGeomPairRatios(t *testing.T) {
 		lo, med, hi := geomPairRatios(k.real, k.hostile)
 		if math.Abs(lo-k.lo) > 1e-9 || math.Abs(med-k.med) > 1e-9 || math.Abs(hi-k.hi) > 1e-9 {
 			t.Errorf("real %v, hostile %v: ratios %.3f / %.3f / %.3f, want %.3f / %.3f / %.3f", k.real, k.hostile, lo, med, hi, k.lo, k.med, k.hi)
+		}
+	}
+}
+
+// geomRecorder records a test's log and error lines, for TestGeomRatioReport.
+type geomRecorder struct {
+	testing.TB
+	logs, errs []string
+}
+
+func (r *geomRecorder) Helper()                        {}
+func (r *geomRecorder) Logf(format string, a ...any)   { r.logs = append(r.logs, fmt.Sprintf(format, a...)) }
+func (r *geomRecorder) Errorf(format string, a ...any) { r.errs = append(r.errs, fmt.Sprintf(format, a...)) }
+
+// TestGeomRatioReport: a cost ratio over its bound fails the test natively; under emulation
+// (QRVT_EMULATED=1) it is logged instead, with the phrase tools/dev platforms collects
+// (emulationMarker there). A ratio within its bound does neither.
+func TestGeomRatioReport(t *testing.T) {
+	const marker = "logged rather than asserted under emulation"
+	for _, k := range []struct {
+		env        string
+		ratio      float64
+		logs, errs int
+	}{
+		{"", 7.5, 0, 1},
+		{"1", 7.5, 1, 0},
+		{"", 5.5, 0, 0},
+		{"1", 5.5, 0, 0},
+	} {
+		t.Setenv("QRVT_EMULATED", k.env)
+		r := &geomRecorder{TB: t}
+		geomRatioReport(r, "case", k.ratio, 6)
+		if len(r.logs) != k.logs || len(r.errs) != k.errs {
+			t.Errorf("QRVT_EMULATED=%q, ratio %.1f over a bound of 6: logged %q, failed %q; want %d logged, %d failed", k.env, k.ratio, r.logs, r.errs, k.logs, k.errs)
+			continue
+		}
+		if k.logs == 1 && (!strings.Contains(r.logs[0], marker) || !strings.Contains(r.logs[0], "7.50")) {
+			t.Errorf("logged %q: want the ratio and %q", r.logs[0], marker)
 		}
 	}
 }
