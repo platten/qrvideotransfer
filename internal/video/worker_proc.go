@@ -86,7 +86,8 @@ func (p *procRunner) exec(ctx context.Context, j *job, m *meter, cacheDir string
 		return 0, fmt.Errorf("%w: job too large", ErrEngine)
 	}
 	tokens := workerSlots // the token goes back where it came from, even if a test swaps the channel
-	if err := ctx.Err(); err != nil { // a select picks a free slot as readily as an ended context
+	// A select picks a free slot as readily as an ended context.
+	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	select {
