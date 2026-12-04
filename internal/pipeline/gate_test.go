@@ -86,6 +86,11 @@ func TestSeeConfirmedGrid(t *testing.T) {
 		t.Errorf("capture key %d x %d, located %v; want %d x %d, located", r.key.gridX, r.key.gridY, r.located,
 			want.GridX, want.GridY)
 	}
+	// Scan's callers read the first header (calibrate read, the diagnostics' sample): it is the one
+	// that keyed the capture, the forged one after it.
+	if len(r.headers) != 2 || r.headers[0] != want || r.headers[1].GridX != fake.GridX {
+		t.Errorf("headers %v, want the true one first and the forged one", r.headers)
+	}
 }
 
 // forgedFrames encodes a transfer with the 480 profile (a 212 x 120 grid at 4 pixels a cell) and
