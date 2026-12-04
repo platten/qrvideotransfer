@@ -1540,7 +1540,14 @@ qrvt profiles | version | completion | man
   pass the CRC-16 by chance, then fail `Validate` with a random value, but not with the same value
   in most captures, and a still frame repeating one false pass names one index. An agreed
   unsupported format version, modulation or inner code is an `UnsupportedVersionError` naming the
-  value (exit 5, FORMAT.md section 14), another agreed refusal is named in the guidance. A crafted
+  value (exit 5, FORMAT.md section 14), another agreed refusal is named in the guidance. **Grid
+  cells (M7).** A capture whose header claims more grid cells than any encode writes (2,073,600,
+  1920 x 1080: the video frame cap at 4-pixel cells; SECURITY.md section 5) is refused before any
+  layout is built for its grid, counted by the same rule as a refused header, and never located or
+  locked onto; an agreed one is a `LimitError` "grid cells" naming the cells claimed and the limit
+  (exit 5), whose guidance says the recording is damaged or hostile, that nothing was written and
+  that no flag raises the limit. It is not a `frame.HeaderError` reason (FORMAT.md is unchanged).
+  `inspect` and `calibrate read` (whose `NoHeader` case it replaces) end the same. A crafted
   video can therefore turn a decode's "not enough data" (exit 3) into a refusal (exit 5), which
   writes nothing either (SECURITY.md section 4, T2). **Locked rate.** When the camera is locked to
   the display rate, every pass repeats the same frame mixing (section 15), so the shortfall's
@@ -1600,8 +1607,8 @@ qrvt profiles | version | completion | man
   are printed first as a partial summary, titled as such (`StreamInfo.Descriptor` false); with
   `--json` only the error line is printed, the events schema allowing one summary or error line,
   and the header's frame count is in the `stats` events. An agreed unsupported format version,
-  modulation or inner code is an `UnsupportedVersionError` (exit 5), by the same rule as `decode`.
-  The guidance follows decode's failure classes with inspect's own actions: record at least one
+  modulation or inner code is an `UnsupportedVersionError` (exit 5), and an agreed grid over the
+  grid-cell limit a `LimitError` (exit 5), by the same rule as `decode`. The guidance follows decode's failure classes with inspect's own actions: record at least one
   whole loop in one recording and run `qrvt inspect` on it, run `qrvt inspect` again, and, for
   another transfer, film one transfer at a time; it never asks to pass recordings to `qrvt
   decode`.
@@ -1670,7 +1677,7 @@ qrvt profiles | version | completion | man
     longest ago decoded first. The frame mappings, one per segment and inner code, sit outside that
     count: up to about 81 MiB for the largest plan a header can recover to (7680 x 4320; 29 MiB at
     1080p, 69 MiB at 4K), so read's memory is the cap, the mappings and the vision workers' budget,
-    under 1 GiB (SECURITY.md section 9.5). Several recordings add up: a frame counts as seen, and a
+    all in the process figure of SECURITY.md section 9.5. Several recordings add up: a frame counts as seen, and a
     codeword as decoded, once any recording gives it. The camera is the recordings' lowest frame
     rate and bitrate (file size over duration), H.264 if any is, and the geometry floor of 10-bit
     HLG when any is HLG. Warnings: `ExposureTooLong`, naming the step's display rate, for a step
@@ -2742,7 +2749,7 @@ linux/amd64. darwin/arm64 and Windows were not run.
     `scripts/setup.sh --cross` where the script has usable root rights), with `QRVT_EMULATED=1` and
     a 90-minute limit per test binary; `internal/video` runs with the fast-path tag set too. qemu without binfmt is reported as NOT RUN, because tests
     that start their own binary again need binfmt. Under emulation `internal/video`'s
-    `TestHostileFiles` logs instead of asserting its 60 s bound per hostile file (`nostsd.mp4` took
+    `TestHostileFiles` logs instead of asserting its time threshold per hostile file (`nostsd.mp4` took
     65 s); the step prints that list and every bound it logged. Every other test asserts as it
     does natively.
   - An interrupt (Ctrl-C, SIGTERM) stops the running command, kills a Windows test binary and its
@@ -3306,9 +3313,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   (section 19, "After v1", "Overconfident soft bits") cannot make the decoder emit wrong output
   rather than an error. The CRC and the stream hash should already guarantee it; M7 checks it.
 - **For M7: calibrate read's frame mappings sit outside its soft-bit count (`held`).** Up to
-  about 81 MiB for the largest plan a header can recover to, within the 1 GiB bound with the cap
-  and vision (section 13); counting them, or bounding the sizes a header may recover to, is for
-  the security pass.
+  about 81 MiB for the largest plan a header can recover to, counted with the cap and vision in
+  the process figure of SECURITY.md section 9.5 (section 13); counting them in the cap, or bounding
+  the sizes a header may recover to, is for the security pass.
 - **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
   decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
   the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each
@@ -3324,15 +3331,15 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   already stored, are not counted twice (`TestBookkeepingUnderCap`, `TestDroppedRecordCountsOnce`).
   **Re-examine, for M7:** a hostile or looping recording that keeps the decode at the cap made every
   capture evict, rescan everything held (up to 256 MB) and decode codewords again: 489 ms a capture,
-  beyond 60 s after about 120. Since PR B of M3 part 2 the eviction order lives in two heaps updated
+  59 s for 120 of them. Since PR B of M3 part 2 the eviction order lives in two heaps updated
   as soft bits are added (least confident first, then least recently seen, as before): 0.2 ms a
-  capture at the full cap, and 200 captures there within 60 s and 1 GiB, asserted in the long run
-  (`TestEvictionLoopCost`); the steps per capture do not grow with what is held, nor does a
+  capture at the full cap, and 200 captures there within the test's time and heap thresholds,
+  asserted in the long run (`TestEvictionLoopCost`); the steps per capture do not grow with what is held, nor does a
   capture's time, which tells a rescan from the heaps (`TestEvictionWorkBounded`: 47 times at 1,600
   frames against 40 for the rescan, about 1.1 for the heaps; `TestEvictionCycle`, always).
   Re-decoding a frame whose record went is bounded per capture by the codewords of the frames it
   credits. **Decode memory (PR B):** the vision workers had been one per CPU, about 50 MiB each at
-  4K, so a 4K noise recording grew the heap by 836 MiB at 16 CPUs and would pass 1 GiB at about 24;
+  4K, so a 4K noise recording grew the heap by 836 MiB at 16 CPUs and would reach about 1.2 GiB at 24;
   they are now capped by memory from the probed capture size, at half the decode's 640 MiB budget
   (SECURITY.md section 5: 6 at 4K, 1 at 8K; 360 MiB for 4K noise at 16 and 32 CPUs). That model held
   for noise only (review of PR B): a capture that shows a code runs the grid stage, sampling, the
@@ -3353,24 +3360,24 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   limit change, with its own design). Each capture's weight is its own grid's, so alternating grids
   cannot raise the concurrency (`TestStageGateGridChange`); `TestStageConcurrencyByGrid` asserts
   fewer at once as the grid grows, never fewer than one. The stage's buffers are the capture's, not
-  kept by the worker. **Measured (long run, `TestLocatedRecordingResources`):** 24 captures of the
-  4K output at 3840 x 2160, 834 MiB of heap growth at GOMAXPROCS 16 and 883 at 32, one capture in
-  the stage at a time, the soft-bit store nearly empty; the 1 GiB holds up to there. Beyond it, not
-  met: the same decode with 256 MiB held to stand for a full store, as a hostile or a long poor
-  recording reaches, 1,121 MiB of growth at GOMAXPROCS 16 and 1,106 at 32 besides the store
-  (reviewer's measurement); and, logged: 8 captures at 7680 x 4320 of the 4K grid, one worker, 1,096
-  MiB (1,114 in a first run: the reader's three capture buffers at 99.5 MB each and the GC's
-  headroom over them; the memory model therefore counts three captures a worker, not two, as
-  measured; the code's estimate, 6 x width x height, is unchanged); 6 captures at 3840 x 2160 of the
-  largest grid a header can claim, 2,047 x 1,393 (2,567,107 cells, a model weight of 1,484 MiB, so
-  alone), 1,799 MiB and 107 s, about 18 s a capture alone, so a recording of 4 or more such captures
-  exceeds the 60 s bound as well. **Both bounds hold** for the encoder's 4K output with the soft-bit
-  store nearly empty (12.3 and 12.6 s for 24 captures, 834 and 883 MiB) and for noise (848 x 480:
-  0.3 s, 126 MiB; 3840 x 2160: 1.7 s, 360 MiB). No refusal and no time limit in this PR (designer's
-  ruling): M7 decides between a refusal rule, a time limit and a tighter cap on the claimable grid,
-  and for memory between a refusal rule and a stated limit (M6's allocation work is outside version
-  1, owner's decision of 2026-11-30), and whether the soft-bit store counts against the decode's
-  budget. Outside the gate besides: each capture's soft bits per phase wait to be applied, at most
+  kept by the worker. **Measured in M3 (long run, `TestLocatedRecordingResources`), corrected in
+  M7:** M3 recorded 24 captures of the 4K output at 3840 x 2160, 834 MiB of heap growth at
+  GOMAXPROCS 16 and 883 at 32 in 12.3 and 12.6 s, as a recording within the bounds. That transfer
+  completed at its third capture, so the figures are an early completion's, not 24 captures'; M7's
+  measurements (below) found an ordinary 4K-preset recording that falls short at 112 s and 1,294
+  MiB. Also measured in M3: the same decode with 256 MiB held to stand for a full store, 1,121 MiB
+  of growth at GOMAXPROCS 16 and 1,106 at 32 besides the store (reviewer's measurement); 8 captures
+  at 7680 x 4320 of the 4K grid, one worker, 1,096 MiB (1,114 in a first run: the reader's three
+  capture buffers at 99.5 MB each and the GC's headroom over them; the memory model therefore counts
+  three captures a worker, not two, as measured; the code's estimate, 6 x width x height, is
+  unchanged); 6 captures at 3840 x 2160 of a 2,047 x 1,393 grid (2,567,107 cells, a model weight
+  of 1,484 MiB, so alone), 1,799 MiB and 107 s, about 18 s a capture alone; and noise (848 x 480:
+  0.3 s, 126 MiB; 3840 x 2160: 1.7 s, 360 MiB). M3 added no refusal and no time limit (designer's
+  ruling). **Settled in M7's third pull request:** a grid-cell limit refuses a header claiming more
+  than any encode writes (2,073,600 cells), which a 2,047 x 1,393 grid does, and the time and memory
+  are stated limits, not bounds: per capture and linear in captures, and about 2 GiB of heap, the
+  soft-bit store counting in that figure and not in the 640 MiB model (SECURITY.md sections 5 and
+  9.5; "Resource limits stated", below). Outside the gate besides: each capture's soft bits per phase wait to be applied, at most
   workers + 2 results of up to four phases of the frame's bits, about 2 MB a phase at the 4K grid in
   modulation 1 and up to 7.7 MB at the largest grid in modulation 3; detection and fitting before
   the gate, about 46 MiB live and 85 MiB allocated for a capture of the largest grid; and each
@@ -3383,7 +3390,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   s with 861 MiB after (6 workers, one capture in the stage at a time). **Engine memory:** the
   budget assumes the engine decodes in its worker processes; a job that falls back to running in
   process puts its 512 MiB reservation in the Go heap besides (SECURITY.md section 5), not
-  re-budgeted. **`FuzzDecode`, for M7:** slow and of limited reach as built: 46 executions in 45 s
+  re-budgeted; M7 measured the probe's and the decoding instance live together, 1,027 to 1,541 MiB
+  (median 1,054), and states when the fallback happens (SECURITY.md section 5, "Vision workers per
+  decode"). **`FuzzDecode`, for M7:** slow and of limited reach as built: 46 executions in 45 s
   on the development machine, each a whole decode of four 480p frames; it patches only the
   brightness plane; it had no committed corpus beyond its seeds. **Done in M7's first pull
   request:** every target's corpus is committed (section 17). `FuzzDecode`, unchanged, measured
@@ -3448,6 +3457,76 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     `wasm.Run` (line 208), and the 512 MiB allocation of linear memory (`memory.go:36`).
 
   The bound they affect is how long a cancel can take before any frame is read.
+- **Resource limits stated (M7's second and third pull requests, 2026-12-04).** M7's second pull
+  request measured the decode on the development machine (16 CPUs, 15.4 GiB, Linux under WSL2;
+  per capture pinned to 4 CPUs, the warm median of 5; whole decodes at GOMAXPROCS 16, the median of
+  3, as `HeapInuse` growth) and stopped with proposals; the designer ruled them, and the third
+  pull request implements them.
+  - *Findings.* The M3 record of the 4K case was an early completion (above). An ordinary
+    4K-preset recording that falls short took 112 s and 1,294 MiB with the store nearly empty,
+    1,806 MiB with it full. Vision costs about 8 µs a data cell in modulation 1 and 19 µs in
+    modulation 3, single-threaded per capture: 0.16 s a capture at 480p, 0.35 s at 720p, 0.95 s
+    at 1080p, 1.81 s at 1440p, 4.06 s at the 4K preset in modulation 1 and 9.05 s in modulation
+    3, 13.6 s for the encoder's largest grid at 4K and 25.9 s for 2,047 x 1,393. The LDPC decoder
+    is serial: a failing codeword costs 0.5 to 0.56 ms, and a capture 4 x (C - 1) of them, 0.72 s
+    at C = 304 and about 2.2 s for the 4K preset in modulation 3, `robust` (C = 928). The
+    in-process engine held two or three 512 MiB reservations at once (1,027 to 1,541 MiB, median
+    1,054). The 1.5-pixel gate alone admits far more than any encode writes at 4K: 2,047 x 1,439 was
+    located (26.7 s a capture) and about 2,047 x 1,542 may be admitted by code reading; grids of
+    the encoder's maximum rendered natively at 6,400 x 3,600 and 7,680 x 4,320 were not located.
+    Whole decodes: 8K captures of the 4K grid 1,110 MiB (1,436 with a full store); six captures at
+    the encoder's largest grid 96 s and 1,381 MiB (1,917); six of 2,047 x 1,393 177 s and 1,976
+    MiB (2,596).
+  - *Rulings and what was built.* (a) The grid-cell limit, `vision.MaxGridCells` and
+    `pipeline.MaxDecodeGridCells`, 2,073,600 cells: the video frame cap at 4-pixel cells, derived
+    from its constants (`TestMaxGridCells`, `TestMaxDecodeGridCells`: the encoder accepts that frame
+    at 4-pixel cells and nothing finer or larger). It is checked from the header in the detector's
+    confirmation, before `layoutFor`, so no layout is built for an over-limit grid on any path
+    (four finders, mirrored, three finders; `TestDetectGridLimit`, `TestGridLimitEveryPath`), and
+    reported by `FinderDetector.GridLimit`, apart from `Refusal`. The capture is counted as a refused
+    header is and never located; an agreed refusal is `ShortError.GridLimit`, the root's
+    `LimitError` "grid cells", exit 5, for decode, inspect and calibrate read (section 13). The
+    presets and the calibration video at 1080p and 4K are at least 4 times inside it
+    (`TestGridLimitMargins`). The vision cost tests at 4K now claim 2,047 x 1,012, the most cells
+    within the limit at the widest grid. Alternative B (the 640 MiB stage budget, or condition 4's
+    ceiling, as the limit) stays rejected: it would refuse what custom encode and calibrate settings
+    write. (b) Memory is a stated limit, about 2 GiB of heap, the soft-bit store counting in it and
+    not in the 640 MiB model; nothing new is refused. (c) The in-process engine's reservations and
+    when the fallback happens are stated (SECURITY.md section 5). The time bound is stated per
+    capture and linear in captures (SECURITY.md section 9.5). `TestLocatedRecordingResources`
+    asserts each case's applied captures.
+- **The 1.5-pixel gate could be bypassed (M7's third pull request, 2026-12-04; found by M7's second
+  pull request, checked first in the third, test first).** `captureWorker.see` keyed a capture on
+  the first header it read, `hs[0]`, and built the geometry (layout and mapping) and fitted the mesh
+  for that header's grid, while `Detect` had confirmed the quad through whichever grid passed the
+  gate and agreed with the anchors. Header copies decode in order, copy 0 first, so a forged (or
+  falsely CRC-passing) copy 0 chose the grid. `TestSeeConfirmedGrid`: copies 0 and 1 of a 212 x
+  120 code at 4 pixels a cell repainted to claim 2,047 x 1,393 (about 0.4 pixel a cell, far under
+  the gate, and never located with all four copies claiming it); `Detect` located the code through
+  212 x 120 from copies 2 and 3, and `see` built a 2,047 x 1,393 geometry. **Measured effect**
+  (848 x 480, pinned to 4 CPUs, one run each): `see` took 0.31 to 0.38 s for forged 2,045 to
+  2,047 x 1,393 grids and 0.45 to 0.50 s for 2,045 to 2,047 x 2,047 (the format's largest), against
+  0.21 s for the whole vision chain of the plain capture; 51 to 75 MiB allocated a capture when
+  the forged grid changed, which three rotating grids made happen every capture past the worker's
+  two-geometry cache; about 35 MiB a cached geometry of the format's largest grid, so up to about
+  1.1 GiB for 16 workers holding two each; and the real code in the capture was lost, not located.
+  So the gate's promise, work in proportion to the image before anything is sized by the grid, did
+  not hold past `Detect`. **The fix (designer's ruling):** `Detect` records the grid it confirmed
+  the quad through (in `confirms` and on the three-finder path's success), resets it at every
+  `Detect`, and reports it as `FinderDetector.Grid`; `see` keys the capture on the first header of
+  that grid, which also leads the capture's headers (so `calibrate read` and the diagnostics' sample
+  read the same header), and a capture with none is not located. It is not a repeated pitch check.
+  An ordinary capture's headers all name the confirmed grid, so it is keyed as before. Tests:
+  `TestDetectGrid` (the confirmed grid through the four-finder, mirrored and three-finder paths),
+  `TestDetectGridReset` (it does not carry over to a `Detect` that locates nothing),
+  `TestDecodeForgedCopy` (a transfer with copy 0 of every frame forged decodes byte-identically
+  through all three paths), `TestSeeRotatingForgedGrids` (no geometry for any unconfirmed grid, on
+  the worker's cache after every capture). Headers that agree on the grid but differ in another
+  field (session, modulation, inner code, frame count) are unchanged by the fix: the capture is
+  keyed on the first header of the confirmed grid, whatever its other fields, and only headers with
+  exactly that key give phases; work stays bounded by the confirmed grid. Of the portrait grids,
+  a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
+  writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 
 #### M8: documentation, packaging and release
 
@@ -3457,6 +3536,12 @@ and API entry points that return `ErrNotImplemented` (`--hdr`, `--state-dir` and
 removed from help or reported as not available, whichever is additive and safe; an honest
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
+
+- **Performance, noted and not tuned (from M7's measurements, designer's ruling).** An ordinary
+  4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
+  LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
+  1) a capture); the vision chain runs single-threaded per capture (about 4 s a 4K-preset capture
+  in modulation 1). No optimisation in M7 (M7, "Resource limits stated").
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -3568,7 +3653,7 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `internal/pipeline` 95 to 119 s). This PR's heavier always-on cases moved to the long run, where
   they still execute, keeping one small case per property always (designer's ruling): the located
   recordings' resources at 4K (always, one pass of the transfer's captures at 848 x 480, decoded
-  correctly within 1 GiB and the grid stage's budget, 0.7 s pinned), signing end to end with an
+  correctly within its heap threshold and the grid stage's budget, 0.7 s pinned), signing end to end with an
   unsigned recording (`TestTypedErrors` refuses one always), the tampered stream beyond the stream
   as signed, a flipped body bit without a trusted key and a flipped signature bit with one, the
   second order of the interleaved sessions; `TestEvictionCycle` runs 1,000 captures, not 3,000.

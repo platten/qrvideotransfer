@@ -6,8 +6,9 @@ import (
 	"sync"
 )
 
-// decodeMemBudget is the memory the decode's vision workers may hold together, inside the 1 GiB a
-// hostile input may make a process use (SECURITY.md sections 5 and 9.5). At most half of it goes
+// decodeMemBudget is the memory the decode's vision workers may hold together (SECURITY.md section
+// 5); the soft-bit store is outside it, and the process figure is SECURITY.md section 9.5's stated
+// limit. At most half of it goes
 // to the workers' captures (decodeWorkers); the rest, and whatever the captures leave, to the
 // grid stage (stageGate).
 const decodeMemBudget = 640 << 20
