@@ -205,8 +205,21 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
 
 ### 9.1 Fuzz targets
 
-Each runs briefly on every pull request and for longer nightly, with its corpus committed. The
-committed corpora of the 9 targets that have none yet moved to M7 (DESIGN.md section 18).
+Each runs briefly on every pull request and for longer nightly, with its corpus committed. Every
+target has a committed corpus (M7) under its package's `testdata/fuzz/<Target>/`, run as seeds by
+every `go test` and by the fuzz runs. The budget: at most 64 KiB per target and 1 MiB in all,
+counted in bytes of file content; `tools/dev`'s `TestFuzzCorpusBudget` fails a target without a
+corpus and either limit exceeded. At M7 the 13 corpora held 37,004 bytes, the largest 9,441
+(`FuzzFastPathNAL`). The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
+one fuzzing run from its seeds and committed corpus, with the fuzzer's cache in a fresh temporary
+folder, so that it holds only the inputs that run kept for new coverage, minimised by the fuzzer;
+the smallest are added, ties by name, while the target stays within `-budget` (32 KiB by default,
+counting what the folder already holds; empty it first to rebuild rather than extend).
+M7's runs: `-time 60s` for every target but the full-pipeline `FuzzDecode`, `-time 5m` for it
+(`-run 'pipeline/FuzzDecode$'`), 4 workers. The choice is deterministic given a run's inputs; the
+run itself is not, since the fuzzer's mutations are random, so a rebuild gives a comparable corpus,
+not the same one. A failing input is written to the corpus folder by `go test` and fails the task:
+it is a finding, reported and ruled before anything changes, not committed as a corpus entry.
 
 | Target | Must hold |
 | --- | --- |
@@ -219,6 +232,7 @@ committed corpora of the 9 targets that have none yet moved to M7 (DESIGN.md sec
 | Finder detection and mesh fitting on arbitrary images | No panic; time bounded by image size. As measured (M2 Geometry, one core, quiet machine): the worst case found is random noise with three finder patterns and no code, which searches for a fourth finder and then rescans at full resolution. Per frame (fastest of five runs, historical M2 figures measured before the S2 geometry fix; the same frame measured 375 ms at 1080p in the comparison below) it took 146 ms at 960 x 540, 315 ms at 1920 x 1080 and 271 ms at 3840 x 2160, against about 27 ms (1080p) and 55 ms (4K) to locate the rendered real code that was then the cost reference. Its memory, as allocated per Detect: a detector's first call allocates its buffers, 24.2 MB at 1080p and 27.1 MB at 4K; once they exist, a call allocates 1.7 MB and 1.2 MB. `TestDetectThreeHostile` bounds the mean of a fresh detector's first two calls at 1080p, which it logs as 13.0 MB. Time is a fixed part plus a part linear in the pixels: at most three three-finder candidates, each searching up to 121 header positions, and the scans and refinement, whose work and buffers grow with the image (the scan runs at most 1920 pixels wide). Memory grows with the image and stays under 32 MB. A header claiming the largest grid the 1.5-pixel gate admits at 4K (2047 x 1393) costs about 200 ms and 19 MB per frame: one layout of that grid per capture at most twice, and the anchor search gives up after 64 tries. `TestDetectThreeHostile`, `TestDetectThreeHostile4K`, `TestDetectHostileGrid` and `TestDetectHostileGrid4K` assert these as ratios to the cost reference's Detect in the same process (16, 6, 2 and 6 times) and as allocation bounds, and log each hostile frame's milliseconds. **The cost reference** (changed by the S2 geometry fix, 2026-11-17) stands for the slowest legitimate frame the detector is specified to accept: the real code filmed by the ideal camera through a lens at the edge of the supported range (k1 = k2 = +0.1, the code filling 70% of the width), so that the header's lens search runs to its later stages and the anchors are refitted. It is the slowest of the range's corners that is located, within noise of the slowest located lens (the corners with both terms at -0.1 fold the image and are outside the supported range). It was the rendered frame itself; the fix made that frame's Detect faster (its header now reads through the first lens tried) while making no hostile frame slower, and the ratio against it rose above its bound. Quiet machine, fastest runs, before (M2 at de1d1c4) and after: noise with three finders 375 and 301 ms, against the old reference's 27 and 18 ms and the new reference's 33 ms (1080p); the 4K gate header 184 and 196 ms, against 52 and 44 ms (old) and 56 ms (new). Medians of the ratios after: 9-10, 3.5, 0.37 and 3.0-3.3 times against the bounds of 16, 6, 2 and 6. The noise case's 301 ms is the figure to beat. M7's security pass should re-examine the reference and the bounds independently |
 | HEVC fast path only (`FuzzFastPathNAL` in `internal/video`, built with the `unsandboxedhevc` tag): HEVC decoding (`gen2brain/h265`, pure Go, `Threads(1)`) of arbitrary NAL units, seeded with the test clips and the HEVC conformance streams | No panic escapes the recover boundary; every stream refused by the parameter-set check of section 5 is handed to the engine; no picture larger than 7680 x 4320 is allocated. The fuzzer reports inputs that take longer than the per-picture limit or allocate more than the worker budget; it bounds neither. The fuzz task (`tools/dev fuzz`) adds the tag, so the CI and nightly runs fuzz it |
 | Whole decode from arbitrary raw frames, seeded with valid and near-valid frames | No panic; reports success only when the recovered stream matches the descriptor's hash; writes nothing outside the root |
+| Whole decode from arbitrary soft bits (`FuzzDecodeSoft` in `internal/pipeline`, M7): the vision chain replaced, everything after it run as `Decode` runs it (the accumulators, the inner and outer codes, the descriptor, the shard store, the repair, the stream hash and the unpacking), on up to 64 captures of a four-frame transfer, each true, confidently wrong, arbitrary, patched, weak, of another transfer or showing no code | The whole-decode row's must-holds |
 
 ### 9.2 Hostile corpus
 

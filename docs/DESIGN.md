@@ -2296,7 +2296,8 @@ over the release build), `check-workflows` (the
 action-pinning and permissions policy, then actionlint), `release-snapshot` (the whole release without
 publishing, then a check that every target and package format was produced), `sign-windows` (called
 by GoReleaser), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
-section 13) and `testvideos` (regenerates the committed synthetic "as filmed" clips and their
+section 13), `fuzz-corpus` (builds the committed fuzz corpora, SECURITY.md section 9.1) and
+`testvideos` (regenerates the committed synthetic "as filmed" clips and their
 manifest, or with `-o` writes every clip to a folder; section 15, test videos). Only the long
 `TestTestVideosRegenerate` compares regenerated clips with pinned hashes; the always-on tests hash
 the committed files as stored, and the long decode checks the generated clips by their payload's
@@ -2634,6 +2635,15 @@ linux/amd64. darwin/arm64 and Windows were not run.
   long-test job (section 19). The 1 GB loopback and the benchmarks were M6's; they are outside
   version 1, with the scale and speed work (owner's decision, 2026-11-30), and their steps stay
   placeholders. The workflow's skip notices still name M6 until a pull request changes it.
+- **Fuzz corpora** (M7's first pull request): every Fuzz target has a committed corpus, within 64
+  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 13 corpora, 37,004 bytes. They are
+  built and rebuilt with `tools/dev fuzz-corpus` (SECURITY.md section 9.1). They run as seeds in
+  every test step: measured locally, pinned to 4 CPUs, they add about 5.3 s to `internal/pipeline`
+  (17 entries of `FuzzDecode`, a whole decode each, about 0.3 s; skipped under race as before), and
+  under 0.5 s to every other package; `FuzzDecodeSoft`, the second whole-decode target, adds about
+  1 s, most of it encoding its transfer. In the fuzz step the corpus is the fuzzer's baseline, run
+  inside each target's 10 s, so the corpora add nothing there; the new target adds one run, about 12
+  s. The whole fuzz task took 2 min 42 s locally, pinned, against the step's 25-minute limit.
 - **Security**: CodeQL (`codeql.yml`, security-extended queries, on pull requests, on main and weekly);
   Dependabot for Go modules and actions, except wazero and go-ffmpreg: every engine speed, memory and
   sandbox figure of spike S1 was measured on their pinned versions, so they are updated by hand, with
@@ -2768,7 +2778,7 @@ writing each package format by hand.
 | M4 | `calibrate`, `inspect`, profiles, failure guidance; seven sequential pull requests, listed in IMPLEMENTATION_PROMPT.md (M4) |
 | G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at two settings (four greys `normal` and four greys `fast`), both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB and 10 MB samples, a 50 MB sample, a second phone, a deliberate mid-loop start |
 | M5 | Done (2026-12-03; the exit check is in section 19, "M5's exit"). Every G1 recording decodes on the real-device harness; merging, stripe cancellation, moire detection and mirrored recordings are done on the simulator only, not verified on real footage. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only (merging done, simulated only, section 19); moire detection and distance advice in `calibrate read` (done, simulated only, section 19); inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1; closed in M5 as after v1, measured on real footage, section 19); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
-| M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
+| M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19; done in M7's first pull request, with a second, cheaper whole-decode target); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
 | M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time |
 
 The owner removed M6 (1 GB scale, resuming with `--state-dir`, experimental `--hdr`) and G2 (one
@@ -3373,7 +3383,15 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   process puts its 512 MiB reservation in the Go heap besides (SECURITY.md section 5), not
   re-budgeted. **`FuzzDecode`, for M7:** slow and of limited reach as built: 46 executions in 45 s
   on the development machine, each a whole decode of four 480p frames; it patches only the
-  brightness plane; it has no committed corpus beyond its seeds. **Frame headers:**
+  brightness plane; it had no committed corpus beyond its seeds. **Done in M7's first pull
+  request:** every target's corpus is committed (section 17). `FuzzDecode`, unchanged, measured
+  now: 136 executions counted in a 5-minute run with 4 workers (the fuzzer does not count the ones
+  that minimise a new input), 17 inputs kept for new coverage; as a plain test, about 0.3 s an input
+  pinned to 4 CPUs. `FuzzDecodeSoft` is a second, cheaper whole-decode target with the same
+  must-holds (SECURITY.md section 9.1): arbitrary soft bits for up to 64 captures, the vision chain
+  replaced, the rest as `Decode` runs it; 30,450 executions in 60 s with 4 workers, about 500 a
+  second, 69 inputs kept. The colour planes and the vision chain on arbitrary frames remain
+  `FuzzDecode`'s and `FuzzGeometry`'s alone. **Frame headers:**
   `frame.DecodeHeader` refuses a header without saying why (a CRC or a `Validate` failure); the
   reason is a candidate for M4's `inspect`, its first consumer (designer's ruling). **Done in M4's
   second pull request:** `frame.DecodeHeaderReason` returns the reason (section 14); its consumers
