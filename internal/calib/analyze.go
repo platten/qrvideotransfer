@@ -324,7 +324,10 @@ func (a *analysis) capture(cp *pipeline.Capture, idx int) {
 // soft-bit cap: its permutation, 4 bytes per bit position, and 8 KiB for the rest.
 func mappingBytes(bits int) int64 { return 4*int64(bits) + 8<<10 }
 
-// mapping returns the mapping of segment si decoded with inner code k.
+// mapping returns the mapping of segment si decoded with inner code k. Each mapping built is
+// counted in held, against the soft-bit cap, and stays counted: the plan's mappings are kept to the
+// end. The worst plan's are 106.0 MiB of tables (DESIGN.md section 13), so at least about 149 MiB
+// of the 256 MiB cap is left for soft bits, more than any plan's open frames need.
 func (a *analysis) mapping(si int, seg Segment, k int) *frame.Mapping {
 	key := [2]int{si, k}
 	m := a.maps[key]
@@ -333,6 +336,7 @@ func (a *analysis) mapping(si int, seg Segment, k int) *frame.Mapping {
 		h.InnerCode = Inners[k]
 		m, _ = frame.NewMapping(h) // a plan's segment fits every inner code
 		a.maps[key] = m
+		a.held += mappingBytes(m.Bits())
 	}
 	return m
 }
@@ -380,7 +384,9 @@ func (a *analysis) finalise(idx int, all bool) {
 }
 
 // finaliseOldest decodes the open frame seen longest ago, the lowest index of those, to stay
-// within the soft-bit cap. A cap below one frame's soft bits decodes each frame as it comes.
+// within the soft-bit cap. A cap below one frame's soft bits and the mappings decodes each frame as
+// it comes, without summing its captures; a frame seen again is decoded again, and a codeword
+// counts once it decodes in any. No real plan comes near the cap (TestRealPlansSoftRoom).
 func (a *analysis) finaliseOldest() {
 	var oldest uint32
 	best := -1
