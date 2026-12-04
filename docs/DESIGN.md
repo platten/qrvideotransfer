@@ -2640,8 +2640,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
   built and rebuilt with `tools/dev fuzz-corpus` (SECURITY.md section 9.1). They run as seeds in
   every test step: measured locally, pinned to 4 CPUs, they add about 5.3 s to `internal/pipeline`
   (17 entries of `FuzzDecode`, a whole decode each, about 0.3 s; skipped under race as before), and
-  under 0.5 s to every other package; `FuzzDecodeSoft`, the second whole-decode target, adds about
-  1 s, most of it encoding its transfer. In the fuzz step the corpus is the fuzzer's baseline, run
+  under 0.5 s to every other package; `FuzzDecodeSoft`, the second whole-decode target, and its
+  test add about 1.3 s, most of it encoding their shared transfer once. Under race: about 10 s for
+  `FuzzDecodeSoft` and its test in `internal/pipeline`, and 2 s for `FuzzGeometry`'s 151 entries in
+  `internal/vision`. In the fuzz step the corpus is the fuzzer's baseline, run
   inside each target's 10 s, so the corpora add nothing there; the new target adds one run, about 12
   s. The whole fuzz task took 2 min 42 s locally, pinned, against the step's 25-minute limit.
 - **Security**: CodeQL (`codeql.yml`, security-extended queries, on pull requests, on main and weekly);
