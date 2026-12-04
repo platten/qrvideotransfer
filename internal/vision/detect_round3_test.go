@@ -67,17 +67,80 @@ func TestFitFinderOff(t *testing.T) {
 	}
 }
 
-// TestDetectHostileGrid4K: the worst case inside the 1.5-pixel gate at 4K. A real 480 x 270 code at
-// 8 pixels per cell whose four header copies claim 2047 x 1393, alternating with 2046 x 1393, so
-// that a layout is built and the anchors are searched on every call. It is never located; each
-// Detect allocates at most 32 MB and takes at most 6 times as long as locating the real code in the
-// same process.
+// hostileGrid4KCases are TestDetectHostileGrid4K's claims, each case cycled call by call. Cost
+// follows a claim's implied pitch against the real code's cells, not its cell count: the anchor
+// search gives up after confirmGiveUp tries only while fewer than confirmMinAnchors are located,
+// and some pitches find that many false saddles early, after which every anchor is tried
+// (docs/SECURITY.md section 9.1). 960 x 540, 4 pixels per claimed cell against the real 8, was the
+// costliest in the run of cycled claims (1280 x 720 alternating read highest in the first, uncycled
+// run); 2047 x 1012, the most cells within MaxGridCells at the widest grid, allocates the most. Three claims per case, more than layoutFor keeps (confirmMaxLayouts),
+// so that the cache never hides a layout's rebuild.
+var hostileGrid4KCases = []struct {
+	name   string
+	claims [][2]int
+}{
+	{"4K header at the gate, 960 x 540 cycled", [][2]int{{960, 540}, {959, 540}, {958, 540}}},
+	{"4K header at the gate, 2047 x 1012 cycled", [][2]int{{2047, 1012}, {2046, 1012}, {2045, 1012}}},
+}
+
+// hostileGrid4KMost is TestDetectHostileGrid4K's bound on the median cost ratio, for both cases:
+// the costliest claims measured read medians of 4.9 to 5.5 natively on the development machine,
+// single pairs up to 7.2, and the CI runners read about 1.05 times that machine's ratios
+// (docs/SECURITY.md section 9.1).
+const hostileGrid4KMost = 8
+
+// TestDetectHostileGrid4K: the costliest claims measured inside the 1.5-pixel gate and
+// MaxGridCells at 4K (docs/SECURITY.md section 9.1). A real 480 x 270 code at 8 pixels per cell
+// whose four header copies claim, call by call, each grid of a case of hostileGrid4KCases in turn.
+// Every claim passes the gate, so a layout is built and the anchors are searched, and a case cycles
+// more claims than layoutFor keeps, so the layout is built afresh on every call. It is never
+// located; each Detect allocates at most 32 MB and takes at most hostileGrid4KMost times as long as
+// locating the real code in the same process.
 func TestDetectHostileGrid4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 37)
-	a := geomFakeCopies(t, c, 2047, 1393, 0, 1, 2, 3)
-	b := geomFakeCopies(t, c, 2046, 1393, 0, 1, 2, 3)
-	geomCostRatio(t, "4K header at the gate", geomCostReference(t, c), geomPlain(c, 0), [][]uint16{a, b}, 6, 32<<20)
+	ref := geomCostReference(t, c)
+	v, _ := geomView(geomPlain(c, 0))
+	for _, k := range hostileGrid4KCases {
+		var planes [][]uint16
+		for _, g := range k.claims {
+			var d FinderDetector
+			if _, ok := d.locateGrid(&v, geomPlainQuad(c), []int{0, 1, 2, 3}, g[0], g[1]); !ok {
+				t.Fatalf("%s: no layout built for the claim %d x %d (gate failed: %v)", k.name, g[0], g[1], d.gateFailed)
+			}
+			planes = append(planes, geomFakeCopies(t, c, g[0], g[1], 0, 1, 2, 3))
+		}
+		geomCostRatio(t, k.name, ref, geomPlain(c, 0), planes, hostileGrid4KMost, geomCost4KAlloc)
+	}
+}
+
+// TestHostileGrid4KClaims: each case of TestDetectHostileGrid4K cycles more distinct claims than
+// layoutFor keeps (confirmMaxLayouts), each within MaxGridCells, so that every call of the cycle,
+// as every frame of a hostile stream can, builds its layout afresh: a claim's layout is never the
+// one its previous call built.
+func TestHostileGrid4KClaims(t *testing.T) {
+	for _, k := range hostileGrid4KCases {
+		if len(k.claims) <= confirmMaxLayouts {
+			t.Errorf("%s: %d claims, want more than layoutFor keeps (%d)", k.name, len(k.claims), confirmMaxLayouts)
+		}
+		var d FinderDetector
+		built := map[[2]int]*frame.Layout{}
+		for i := range 2 * len(k.claims) {
+			g := k.claims[i%len(k.claims)]
+			if g[0]*g[1] > MaxGridCells {
+				t.Errorf("%s: the claim %d x %d exceeds MaxGridCells", k.name, g[0], g[1])
+			}
+			d.grids = d.grids[:0] // a new Detect, as detect starts one
+			l, ok := d.layoutFor(g[0], g[1])
+			if !ok {
+				t.Fatalf("%s: no layout for %d x %d", k.name, g[0], g[1])
+			}
+			if prev, ok := built[g]; ok && prev == l {
+				t.Errorf("%s: call %d reused the layout of %d x %d: the cycle does not rebuild it", k.name, i, g[0], g[1])
+			}
+			built[g] = l
+		}
+	}
 }
 
 // TestHeaderConflictingGrid: when copies 0 and 1 decode a header with the same frame index but

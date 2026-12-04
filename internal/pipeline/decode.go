@@ -15,11 +15,18 @@ import (
 	"github.com/platten/qrvideotransfer/internal/frame"
 	"github.com/platten/qrvideotransfer/internal/payload"
 	"github.com/platten/qrvideotransfer/internal/video"
+	"github.com/platten/qrvideotransfer/internal/vision"
 )
 
 // MaxSoftBytes caps the summed soft bits kept for codewords not yet decoded (SECURITY.md section 5).
 // Beyond it the least confident code frames are evicted.
 const MaxSoftBytes = 256 << 20
+
+// MaxDecodeGridCells is the most grid cells, GridX x GridY, a capture's header may claim
+// (SECURITY.md section 5): vision.MaxGridCells, the grid of the largest frame an encode can write,
+// 1920 x 1080. A capture whose header claims more is refused before any layout is built, counted as
+// a refused header is and never locked onto (ShortError.GridLimit).
+const MaxDecodeGridCells = vision.MaxGridCells
 
 // statsEvery is how many captures pass between two KindStats events.
 const statsEvery = 16
@@ -477,7 +484,7 @@ func (d *decoder) flush() error {
 func (d *decoder) shortfall() error {
 	e := ShortError{Captures: d.stats.Captures, Located: d.diag.finders, HeadersRead: d.diag.headers, Other: d.diag.others(d.key),
 		FramesSeen: d.framesSeen, FramesTotal: d.stats.FramesTotal, Descriptor: d.desc != nil, Reject: d.diag.agreed(),
-		LockedRate: d.lock.locked(), Headers: d.diag.sample}
+		GridLimit: d.diag.gridAgreed(), LockedRate: d.lock.locked(), Headers: d.diag.sample}
 	if d.store == nil {
 		return &e
 	}

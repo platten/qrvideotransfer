@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -425,6 +426,38 @@ func TestEmulationMarkerInVideoTests(t *testing.T) {
 	}
 	if !loggedBound.MatchString("    sandbox_test.go:579: nostsd.mp4: 1m5s, over the 60 s bound, " + emulationMarker) {
 		t.Error("loggedBound does not match a test log line with the marker")
+	}
+}
+
+// TestEmulationNoticeVision: the notice names internal/vision's hostile cost-ratio tests, whose
+// ratio is logged rather than asserted under emulation, and each test it names exists there and its
+// package logs the marker.
+func TestEmulationNoticeVision(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "internal", "vision", "*_test.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("internal/vision tests: %v", err)
+	}
+	var src strings.Builder
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.Write(b)
+	}
+	if !strings.Contains(src.String(), emulationMarker) {
+		t.Errorf("no internal/vision test logs %q", emulationMarker)
+	}
+	if !strings.Contains(emulationNotice, "internal/vision") {
+		t.Errorf("the notice does not name internal/vision: %q", emulationNotice)
+	}
+	for _, name := range []string{"TestDetectHostileGrid", "TestDetectHostileGrid4K", "TestDetectThreeHostile", "TestDetectThreeHostile4K", "TestDetectMirroredHostile4K"} {
+		if !regexp.MustCompile(`\b` + name + `\b`).MatchString(emulationNotice) {
+			t.Errorf("the notice does not name %s: %q", name, emulationNotice)
+		}
+		if !strings.Contains(src.String(), "func "+name+"(t *testing.T)") {
+			t.Errorf("the notice names %s, which internal/vision does not have", name)
+		}
 	}
 }
 

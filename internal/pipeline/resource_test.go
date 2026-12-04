@@ -16,11 +16,15 @@ import (
 	"github.com/platten/qrvideotransfer/internal/video"
 )
 
-// The bounds of SECURITY.md section 9.5 for a hostile input: it finishes within 60 s and the
-// process's memory stays under 1 GiB; the Go heap's growth is sampled and asserted.
+// The figures of SECURITY.md section 9.5 these tests assert, on the Go heap's growth, sampled:
+// recordings that show no transfer (noise) and transfers that complete early stay within
+// hostileTime and hostileHeap; a recording whose transfer falls short may grow the heap to about
+// 2 GiB (shortfallHeap); a capture refused for its grid costs at most refusedCapture.
 const (
-	hostileTime = 60 * time.Second
-	hostileHeap = 1 << 30
+	hostileTime    = 60 * time.Second
+	hostileHeap    = 1 << 30
+	shortfallHeap  = 2 << 30
+	refusedCapture = 2 * time.Second
 )
 
 // heapPeak samples the Go heap in use every 10 ms while run runs and returns run's duration and the
@@ -114,10 +118,17 @@ func hostileRecording(t *testing.T, n, w, h int) {
 
 // locatedFrames returns n captures of a transfer encoded at w x h with cell-pixel cells in
 // modulation 1, whose grid stage holds at least as much as modulations 2 and 3 at 4K (DESIGN.md
-// section 19): the encoder's frames, repeated.
+// section 19): the encoder's frames, repeated. The transfer is 20,000 bytes, which one 4K frame
+// holds (locatedFramesOf).
 func locatedFrames(t *testing.T, n, w, h, cell int) ([]*video.Frame, map[string][32]byte) {
 	t.Helper()
-	in, want := writeInputs(t, 77, 20000)
+	return locatedFramesOf(t, 20000, n, w, h, cell)
+}
+
+// locatedFramesOf is locatedFrames for a transfer of size bytes.
+func locatedFramesOf(t *testing.T, size, n, w, h, cell int) ([]*video.Frame, map[string][32]byte) {
+	t.Helper()
+	in, want := writeInputs(t, 77, size)
 	path, _ := encodeRaw(t, EncodeConfig{Inputs: []string{in}, Width: w, Height: h, Cell: cell, FPS: 12, Modulation: 1,
 		Inner: 2, Parity: 20, Compression: payload.CompressNone})
 	frames, _ := readFrames(t, video.NewRaw(), path)
@@ -128,12 +139,13 @@ func locatedFrames(t *testing.T, n, w, h, cell int) ([]*video.Frame, map[string]
 	return out[:max(n, len(frames))], want
 }
 
-// largestGridFrame renders a code frame of the largest grid a header can claim, 2047 x 1393 cells,
-// and scales it to 3840 x 2160 (1.9 and 1.6 pixels a cell, above the vision's 1.5-pixel gate): the
-// capture whose grid stage holds the most at 4K. Its symbols are a fixed pattern, not codewords: it
-// is located and its soft bits read, and nothing decodes. (Pseudo-random symbols, as real codewords
-// look, are not located at 1.6 pixels a cell; a sender chooses the symbols.)
-func largestGridFrame(t *testing.T) *video.Frame {
+// largestGridFrame renders a code frame of a 2047 x 1393 grid, and scales it to 3840 x 2160 (1.9
+// and 1.6 pixels a cell, above the vision's 1.5-pixel gate). Before MaxDecodeGridCells it was the
+// capture whose grid stage held the most at 4K: it was located and its soft bits read. Its symbols
+// are a fixed pattern, not codewords, so nothing decodes. (Pseudo-random symbols, as real codewords
+// look, are not located at 1.6 pixels a cell; a sender chooses the symbols.) Its 2,851,471 grid
+// cells are now over the limit. Its header names frame idx.
+func largestGridFrame(t *testing.T, idx uint32) *video.Frame {
 	t.Helper()
 	c := EncodeConfig{Inputs: []string{"unused"}, Width: 4 * frame.MaxGrid, Height: 4 * 1393, Cell: 4, FPS: 12, Modulation: 1,
 		Inner: 2, Parity: 20, Compression: payload.CompressNone, Random: &prngReader{prng.SplitMix64{State: 3}}}
@@ -147,7 +159,9 @@ func largestGridFrame(t *testing.T) *video.Frame {
 	}
 	w, h := e.render.Size()
 	f := &video.Frame{W: w, H: h, Bits: 8, Y: make([]uint16, w*h), Cb: make([]uint16, w*h/4), Cr: make([]uint16, w*h/4)}
-	if err := e.render.Render(f, e.header, symbols); err != nil {
+	hd := e.header
+	hd.FrameIndex = idx
+	if err := e.render.Render(f, hd, symbols); err != nil {
 		t.Fatal(err)
 	}
 	f.W, f.H, f.Bits = w, h, 8
@@ -201,13 +215,19 @@ func locatedDecode(t *testing.T, frames []*video.Frame, procs int) (*decoder, ti
 
 // TestLocatedRecordingResources (SECURITY.md section 9.5): recordings that show a transfer, whose
 // grid stage holds far more than a noise recording's, keep the decode's grid stage within its
-// budget. Always: the transfer's captures once at 848 x 480, decoded correctly within 1 GiB of heap
-// growth and the grid stage's budget. Long (QRVT_LONG_TESTS=1): 24 captures at 3840 x 2160 with
-// the 4K preset's grid, GOMAXPROCS 16 and 32, within 1 GiB of heap growth, one at a time in the
-// grid stage. Beyond the measured boundary the bound is not met, and the figures are logged,
-// not asserted (DESIGN.md section 19; M7 decides): 8 captures at 7680 x 4320 with the 4K grid, one
-// worker; 6 captures at 4K of the largest grid a header can claim, whose stage alone exceeds the
-// budget and runs alone.
+// budget, and each case asserts the captures it applied, so that none passes by completing early.
+// Always: the transfer's captures once at 848 x 480, decoded correctly within 1 GiB of heap growth
+// and the grid stage's budget. Long (QRVT_LONG_TESTS=1), at GOMAXPROCS 16 and 32, 3840 x 2160 with
+// the 4K preset's grid:
+//   - the transfer completes early: decoded correctly within 1 GiB, whatever the captures applied
+//     (it completes at the third);
+//   - a transfer falls short: the first two frames of a 300,000-byte transfer, repeated to 24
+//     captures, every one applied,
+//     within shortfallHeap, one at a time in the grid stage.
+//
+// Then, logged: 8 captures at 7680 x 4320 with the 4K grid. Last, 6 captures at 4K of a 2047 x
+// 1393 grid, over MaxDecodeGridCells: refused, never staged, at most refusedCapture each, the
+// decode ending with the limit agreed.
 func TestLocatedRecordingResources(t *testing.T) {
 	raceSkipStatistics(t)
 	if os.Getenv("QRVT_LONG_TESTS") != "1" {
@@ -217,33 +237,57 @@ func TestLocatedRecordingResources(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkOutput(t, d.c.Unpack.OutputDir, want)
-		if peak > hostileHeap {
-			t.Errorf("heap growth %d bytes, bound %d", peak, hostileHeap)
+		if peak > hostileHeap || d.stats.Captures < 1 || d.stats.Captures > int64(len(frames)) {
+			t.Errorf("heap growth %d bytes (bound %d), %d of %d captures applied", peak, hostileHeap, d.stats.Captures, len(frames))
 		}
 		return
 	}
-	frames, want := locatedFrames(t, 24, 3840, 2160, 4)
+	frames, want := locatedFrames(t, 1, 3840, 2160, 4) // every frame once
+	// The shortfall: a 300,000-byte transfer, whose data fills several 4K frames, of which only the
+	// first two are filmed. (The 20,000-byte transfer fits in one frame, so any of its frames
+	// completes it.)
+	big, _ := locatedFramesOf(t, 300000, 1, 3840, 2160, 4)
+	var shortfall []*video.Frame
+	for len(shortfall) < 24 {
+		shortfall = append(shortfall, big[:2]...)
+	}
+	shortfall = shortfall[:24]
 	for _, procs := range []int{16, 32} {
 		d, _, peak, err := locatedDecode(t, frames, procs)
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkOutput(t, d.c.Unpack.OutputDir, want)
+		t.Logf("4K, completes early: %d of %d captures applied", d.stats.Captures, len(frames))
 		if peak > hostileHeap || d.gate.maxInside != 1 {
-			t.Errorf("4K: heap growth %d bytes (bound %d), %d units at once", peak, hostileHeap, d.gate.maxInside)
+			t.Errorf("4K, completes early: heap growth %d bytes (bound %d), %d units at once", peak, hostileHeap, d.gate.maxInside)
+		}
+		d, took, peak, err := locatedDecode(t, shortfall, procs)
+		var se *ShortError
+		if !errors.As(err, &se) || d.stats.Captures != int64(len(shortfall)) {
+			t.Fatalf("4K, falls short: %v after %d of %d captures, want a ShortError after all", err, d.stats.Captures, len(shortfall))
+		}
+		t.Logf("4K, falls short: %d captures in %.1f s, %.1f s each", len(shortfall), took.Seconds(), took.Seconds()/float64(len(shortfall)))
+		if peak > shortfallHeap || d.gate.maxInside != 1 {
+			t.Errorf("4K, falls short: heap growth %d bytes (bound %d), %d units at once", peak, shortfallHeap, d.gate.maxInside)
 		}
 	}
 	frames, _ = locatedFrames(t, 8, 7680, 4320, 8)
-	if _, _, peak, err := locatedDecode(t, frames, 16); err != nil {
+	if d, _, peak, err := locatedDecode(t, frames, 16); err != nil {
 		t.Errorf("8K, the 4K grid: %v", err)
 	} else {
-		t.Logf("8K, the 4K grid: heap growth %.0f MiB, against the 1 GiB bound", float64(peak)/(1<<20))
+		t.Logf("8K, the 4K grid: %d of %d captures applied, heap growth %.0f MiB", d.stats.Captures, len(frames), float64(peak)/(1<<20))
 	}
-	f := largestGridFrame(t)
-	d, _, peak, _ := locatedDecode(t, []*video.Frame{f, f, f, f, f, f}, 16)
-	t.Logf("4K, the largest grid: heap growth %.0f MiB, against the 1 GiB bound", float64(peak)/(1<<20))
-	if d.gate.maxInside != 1 || d.gate.maxUsed != d.gate.budget {
-		t.Errorf("4K, the largest grid: %d units at once holding %d of %d", d.gate.maxInside, d.gate.maxUsed, d.gate.budget)
+	f0, f1 := largestGridFrame(t, 0), largestGridFrame(t, 1) // two frame indices, so that the refusals can agree
+	over := []*video.Frame{f0, f1, f0, f1, f0, f1}
+	d, took, peak, err := locatedDecode(t, over, 16)
+	t.Logf("4K, a 2047 x 1393 grid: %.2f s a capture, heap growth %.0f MiB", took.Seconds()/float64(len(over)), float64(peak)/(1<<20))
+	var se *ShortError
+	if !errors.As(err, &se) || se.GridLimit == nil || d.stats.Captures != int64(len(over)) {
+		t.Errorf("4K, a 2047 x 1393 grid: %v after %d captures, want the grid limit agreed after all %d", err, d.stats.Captures, len(over))
+	}
+	if d.gate.maxInside != 0 || took > refusedCapture*time.Duration(len(over)) {
+		t.Errorf("4K, a 2047 x 1393 grid: %d units staged, %.1f s; want none, at most %v a capture", d.gate.maxInside, took.Seconds(), refusedCapture)
 	}
 }
 

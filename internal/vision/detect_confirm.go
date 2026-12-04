@@ -36,9 +36,23 @@ const (
 	confirmMinAnchors = 8
 )
 
+// The decoder's grid-cell limit (docs/SECURITY.md section 5). It is not a FORMAT.md limit: a header
+// may name any grid FORMAT.md section 3 allows, up to 2047 x 2047, but no encode writes a grid of
+// more cells than the largest frame it can write, the video frame cap (video.MaxCaptureLongSide x
+// video.MaxCaptureShortSide, either orientation) at its smallest cell of gridLimitCell pixels.
+const (
+	// gridLimitCell is the smallest cell, in pixels, an encode writes (pipeline.EncodeConfig).
+	gridLimitCell = 4
+	// MaxGridCells is the most grid cells, GridX x GridY, a header may claim for its quad to be
+	// confirmed: 1920 x 1080, 2,073,600. A quad whose header claims more is refused before any
+	// layout is built for it (locate), and GridLimit reports it.
+	MaxGridCells = (video.MaxCaptureLongSide / gridLimitCell) * (video.MaxCaptureShortSide / gridLimitCell)
+)
+
 // confirmation is the state of a quad being confirmed: the finders in cell and capture
 // coordinates, and the anchors located with the decoded grid.
 type confirmation struct {
+	gx, gy   int   // the decoded grid tried
 	src, dst []gpt // finder centres, cells and capture, by corner
 	as, ad   []gpt // located anchors' saddles, cells and capture
 	inside   int   // anchors the quad's model places inside the capture
@@ -54,7 +68,9 @@ type confirmation struct {
 // single copies first), locates the anchors as Fit does, walking out from the finders listed in
 // from. A header with a conflicting grid (a false CRC pass, or crafted content) therefore cannot
 // hide the true one. It returns one confirmation per grid that could be tried. A header refused is
-// recorded for Refusal.
+// recorded for Refusal. A grid of more than MaxGridCells cells is not tried: the first header
+// claiming one is recorded for GridLimit, and the quad counts as failing the gate (gateFailed), its
+// finders a hostile or foreign code's.
 func (d *FinderDetector) locate(f *video.Frame, v *geomLuma, q Quad, from []int) []*confirmation {
 	hs, rej := SlotReader{}.ReadReason(f, q)
 	d.finders = true
@@ -65,6 +81,13 @@ func (d *FinderDetector) locate(f *video.Frame, v *geomLuma, q Quad, from []int)
 	type grid struct{ x, y, support int }
 	var grids []grid
 	for _, h := range hs {
+		if int(h.GridX)*int(h.GridY) > MaxGridCells {
+			if !d.overLimit {
+				d.overLimit, d.overHeader = true, h
+			}
+			d.gateFailed = true
+			continue
+		}
 		if !slices.ContainsFunc(grids, func(g grid) bool { return g.x == int(h.GridX) && g.y == int(h.GridY) }) {
 			grids = append(grids, grid{int(h.GridX), int(h.GridY), 0})
 		}
@@ -97,7 +120,7 @@ func (d *FinderDetector) locate(f *video.Frame, v *geomLuma, q Quad, from []int)
 // when layoutFor refuses the grid.
 func (d *FinderDetector) locateGrid(v *geomLuma, q Quad, from []int, gx, gy int) (*confirmation, bool) {
 	c0 := 4.5 * float64(gy) / 135
-	st := &confirmation{src: []gpt{{c0, c0}, {float64(gx) - c0, c0}, {c0, float64(gy) - c0}, {float64(gx) - c0, float64(gy) - c0}}}
+	st := &confirmation{gx: gx, gy: gy, src: []gpt{{c0, c0}, {float64(gx) - c0, c0}, {c0, float64(gy) - c0}, {float64(gx) - c0, float64(gy) - c0}}}
 	for _, c := range q.Centres {
 		st.dst = append(st.dst, gpt(c))
 	}
@@ -211,8 +234,9 @@ func (st *confirmation) disagree(check []int, w, h int) []int {
 // not depend on the anchors next to any one finder being readable. Each distinct decoded grid is
 // tried (locate).
 //
-// When it reports false it leaves in d.gateFailed whether a decoded grid failed the gate, so that
-// the three-finder path can leave out the finders of that quad.
+// When it reports true it records the grid confirmed in d.grid (Grid). When it reports false it
+// leaves in d.gateFailed whether a decoded grid failed the gate, so that the three-finder path can
+// leave out the finders of that quad.
 func (d *FinderDetector) confirms(f *video.Frame, v *geomLuma, q Quad) bool {
 	all := []int{0, 1, 2, 3}
 	d.gateFailed = false
@@ -228,6 +252,7 @@ func (d *FinderDetector) confirms(f *video.Frame, v *geomLuma, q Quad) bool {
 			continue
 		}
 		if len(st.disagree(all, v.w, v.h)) == 0 {
+			d.grid = [2]int{st.gx, st.gy}
 			return true
 		}
 	}

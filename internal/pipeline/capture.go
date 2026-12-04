@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/platten/qrvideotransfer/internal/frame"
@@ -67,7 +68,10 @@ type captureResult struct {
 	// What the capture showed short of a code (failure diagnostics, DESIGN.md section 13).
 	finders bool              // a quad's header was read, whether or not it was refused
 	reject  frame.HeaderError // when no header was read: the strongest refusal (vision.SlotReader.ReadReason)
-	first   uint32            // the first header's frame index, when one was read
+	// gridLimit is, when nothing was located because a header claimed a grid over
+	// MaxDecodeGridCells, the first header that did (vision.FinderDetector.GridLimit); nil otherwise.
+	gridLimit *frame.Header
+	first     uint32 // the first header's frame index, when one was read
 	// For Scan (scan.go); Decode does not read them.
 	headers       []frame.Header // the headers read
 	pixelsPerCell float64        // camera pixels per cell side, from the mesh, when located
@@ -106,7 +110,8 @@ func (w *captureWorker) geometry(key params) (*geometry, error) {
 }
 
 // process locates the code in f, reads its header and returns the soft bits of each code frame it
-// shows, in codeword order. Only headers with the first header's parameters count.
+// shows, in codeword order. Only headers with the parameters of the first header of the grid Detect
+// confirmed count (see).
 func (w *captureWorker) process(f *video.Frame, index int) captureResult {
 	r := captureResult{index: index}
 	w.see(f, &r, func(g *geometry, idx uint32, soft []int8) {
@@ -117,13 +122,16 @@ func (w *captureWorker) process(f *video.Frame, index int) captureResult {
 	return r
 }
 
-// see runs the vision chain on f, filling r's key, first, located, cells, clean, finders and
-// reject, and calls each with the geometry of the header's grid and the descrambled soft bits, by
-// bit position, of every code frame the capture shows.
+// see runs the vision chain on f, filling r's key, first, located, cells, clean, finders, reject
+// and gridLimit, and calls each with the geometry of the confirmed grid (vision.FinderDetector.Grid) and
+// the descrambled soft bits, by bit position, of every code frame the capture shows.
 func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geometry, frame uint32, soft []int8)) {
 	q, ok := w.det.Detect(f, nil)
 	if !ok {
 		r.finders, r.reject = w.det.Refusal()
+		if h, over := w.det.GridLimit(); over {
+			r.gridLimit = &h
+		}
 		return
 	}
 	r.finders = true
@@ -131,6 +139,17 @@ func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geome
 	if len(hs) == 0 {
 		r.reject = rej
 		return
+	}
+	// The capture is keyed on the first header of the grid Detect confirmed: another copy may name a
+	// grid never checked against the capture, and no geometry is built for it. That header goes
+	// first in r.headers, the others after it in the order read.
+	gx, gy := w.det.Grid()
+	i := slices.IndexFunc(hs, func(h frame.Header) bool { return int(h.GridX) == gx && int(h.GridY) == gy })
+	if i < 0 {
+		return // Detect read the same copies of the same quad; not located all the same
+	}
+	if i > 0 {
+		hs = slices.Concat(hs[i:i+1], hs[:i], hs[i+1:])
 	}
 	r.key, r.first, r.headers = paramsOf(hs[0]), hs[0].FrameIndex, hs
 	var idxs []uint32

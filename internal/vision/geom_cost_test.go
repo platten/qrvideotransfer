@@ -1,9 +1,12 @@
 package vision
 
 import (
+	"fmt"
 	"math"
+	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +59,48 @@ func TestGeomPairRatios(t *testing.T) {
 	}
 }
 
+// geomRecorder records a test's log and error lines, for TestGeomRatioReport.
+type geomRecorder struct {
+	testing.TB
+	logs, errs []string
+}
+
+func (r *geomRecorder) Helper() {}
+func (r *geomRecorder) Logf(format string, a ...any) {
+	r.logs = append(r.logs, fmt.Sprintf(format, a...))
+}
+func (r *geomRecorder) Errorf(format string, a ...any) {
+	r.errs = append(r.errs, fmt.Sprintf(format, a...))
+}
+
+// TestGeomRatioReport: a cost ratio over its bound fails the test natively; under emulation
+// (QRVT_EMULATED=1) it is logged instead, with the phrase tools/dev platforms collects
+// (emulationMarker there). A ratio within its bound does neither.
+func TestGeomRatioReport(t *testing.T) {
+	const marker = "logged rather than asserted under emulation"
+	for _, k := range []struct {
+		env        string
+		ratio      float64
+		logs, errs int
+	}{
+		{"", 7.5, 0, 1},
+		{"1", 7.5, 1, 0},
+		{"", 5.5, 0, 0},
+		{"1", 5.5, 0, 0},
+	} {
+		t.Setenv("QRVT_EMULATED", k.env)
+		r := &geomRecorder{TB: t}
+		geomRatioReport(r, "case", k.ratio, 6)
+		if len(r.logs) != k.logs || len(r.errs) != k.errs {
+			t.Errorf("QRVT_EMULATED=%q, ratio %.1f over a bound of 6: logged %q, failed %q; want %d logged, %d failed", k.env, k.ratio, r.logs, r.errs, k.logs, k.errs)
+			continue
+		}
+		if k.logs == 1 && (!strings.Contains(r.logs[0], marker) || !strings.Contains(r.logs[0], "7.50")) {
+			t.Errorf("logged %q: want the ratio and %q", r.logs[0], marker)
+		}
+	}
+}
+
 // geomCostSkip skips a cost-ratio test under the race detector or in a coverage build: either
 // instrumentation slows the hostile and the real-code runs unevenly, so the ratio measured is not
 // the shipped detector's. Under coverage the noise case read 8.52 and 8.61 times against 8.99 and
@@ -75,6 +120,16 @@ func geomCostSkip(t *testing.T) {
 
 // geomCostRounds is how many hostile runs geomCostRatio times, each between two real-code runs.
 const geomCostRounds = 15
+
+// The cost-ratio tests' bounds, as docs/SECURITY.md section 9.1 states them
+// (TestCostBoundsDocumented); TestDetectHostileGrid4K's is hostileGrid4KMost.
+const (
+	geomThreeMost      = 16       // TestDetectThreeHostile
+	geomThree4KMost    = 6        // TestDetectThreeHostile4K
+	geomGridMost       = 2        // TestDetectHostileGrid
+	geomMirrored4KMost = 6        // TestDetectMirroredHostile4K
+	geomCost4KAlloc    = 32 << 20 // bytes per Detect: the 4K tests and TestDetectThreeHostile
+)
 
 // geomPairRatios sets hostile run i against the mean of real-code runs i and i+1, the runs either
 // side of it (real holds one more run than hostile), and returns the smallest, median and largest of
@@ -101,7 +156,8 @@ func geomPairRatios(real, hostile []time.Duration) (lo, med, hi float64) {
 //
 // The real code is geomCostReference's: the slowest legitimate frame of its size.
 //
-// The callers skip with geomCostSkip under the race detector and in a coverage build.
+// The callers skip with geomCostSkip under the race detector and in a coverage build. Under
+// emulation the ratio is logged rather than asserted (geomRatioReport).
 func geomCostRatio(t *testing.T, name string, real, hostile *video.Frame, hostilePlanes [][]uint16, most float64, limit uint64) {
 	t.Helper()
 	var dr, dh FinderDetector
@@ -126,9 +182,27 @@ func geomCostRatio(t *testing.T, name string, real, hostile *video.Frame, hostil
 	if alloc > limit {
 		t.Errorf("%s: %.1f MB allocated per Detect, want at most %.0f", name, float64(alloc)/(1<<20), float64(limit)/(1<<20))
 	}
-	if ratio > most {
-		t.Errorf("%s: median %.2f times a real code's Detect, want at most %.0f", name, ratio, most)
+	geomRatioReport(t, name, ratio, most)
+}
+
+// emulated reports whether the test binary runs under user-mode emulation, as tools/dev platforms
+// runs the linux/arm64 binaries (QRVT_EMULATED=1). Emulation slows the hostile and the real-code
+// runs unevenly, so a cost ratio is logged rather than asserted there; the allocation bound and the
+// refusal are still asserted.
+func emulated() bool { return os.Getenv("QRVT_EMULATED") == "1" }
+
+// geomRatioReport fails t when a cost ratio exceeds most, or under emulation logs it instead with
+// the phrase tools/dev platforms collects.
+func geomRatioReport(t testing.TB, name string, ratio, most float64) {
+	t.Helper()
+	if ratio <= most {
+		return
 	}
+	if emulated() {
+		t.Logf("%s: median %.2f times a real code's Detect, over the bound of %.0f, logged rather than asserted under emulation", name, ratio, most)
+		return
+	}
+	t.Errorf("%s: median %.2f times a real code's Detect, want at most %.0f", name, ratio, most)
 }
 
 // Cost reference lens and fill (docs/SECURITY.md section 9.1). The reference of every cost ratio

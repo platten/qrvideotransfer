@@ -89,8 +89,12 @@ func convertError(err error) error {
 
 // convertShort turns the pipeline's ShortError into a NotEnoughDataError with its diagnostics, or,
 // when the captures agree that the header names an unsupported format version, modulation or inner
-// code, into an UnsupportedVersionError naming the value (FORMAT.md section 14).
+// code, into an UnsupportedVersionError naming the value (FORMAT.md section 14), or, when they agree
+// that it claims a grid over the decode's limit, into a LimitError (gridLimitError).
 func convertShort(short *pipeline.ShortError) error {
+	if h := short.GridLimit; h != nil {
+		return gridLimitError(h)
+	}
 	if r := short.Reject; r != nil {
 		switch r.Reason {
 		case frame.HeaderVersion:
@@ -112,6 +116,13 @@ func convertShort(short *pipeline.ShortError) error {
 	}
 	e.Calibration = !short.Descriptor && calibrationHeaders(short.Headers)
 	return e
+}
+
+// gridLimitError is the LimitError of captures agreeing that header h claims a grid over the
+// decode's limit (pipeline.MaxDecodeGridCells, SECURITY.md section 5): the grid cells claimed and
+// the limit, which no flag raises.
+func gridLimitError(h *frame.Header) *LimitError {
+	return &LimitError{Limit: "grid cells", Value: int64(h.GridX) * int64(h.GridY), Max: pipeline.MaxDecodeGridCells}
 }
 
 // calibrationHeaders reports whether headers, at least one, are all a calibration video's

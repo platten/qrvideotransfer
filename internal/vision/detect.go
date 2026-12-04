@@ -41,6 +41,9 @@ type FinderDetector struct {
 	layouts    []*frame.Layout   // of the grids decoded lately, at most confirmMaxLayouts
 	grids      [][2]int          // distinct grids used during this Detect
 	gateFailed bool              // the last confirmed quad decoded a grid that failed the 1.5-pixel gate
+	grid       [2]int            // the grid the last Detect confirmed its quad through (Grid); zero when none
+	overLimit  bool              // a header read during this Detect claimed over MaxGridCells (GridLimit)
+	overHeader frame.Header      // the first such header
 	hidden     int               // the corner the last located quad predicted, or -1 with four in view
 	finders    bool              // a quad's header was read during this Detect (Refusal)
 	reject     frame.HeaderError // the strongest header refusal of this Detect (Refusal)
@@ -72,6 +75,15 @@ func (d *FinderDetector) Refusal() (finders bool, reject frame.HeaderError) {
 	return d.finders, d.reject
 }
 
+// Grid reports the grid the last Detect confirmed its quad through: the grid of the header copies
+// with which the anchors were located and the finders agreed (confirms, confirmThree). The headers
+// read on the quad may name other grids too, a false CRC pass or forged copies; only this one has
+// been checked against the capture, the 1.5-pixel gate included, and a decoder builds its geometry
+// from no other (docs/SECURITY.md section 4). It is 0 x 0 when the last Detect reported no quad.
+func (d *FinderDetector) Grid() (gx, gy int) {
+	return d.grid[0], d.grid[1]
+}
+
 // detectCluster is a finder candidate: the mean of the scan hits near one place.
 type detectCluster struct {
 	sum    gpt     // sum of hit centres, downscaled pixels
@@ -96,12 +108,23 @@ func (c *detectCluster) mod() float64 { return c.module / float64(c.hits) }
 // step finer. Last of all it looks on that scan for a mirror image of the code (mirrored). Refusal
 // then says what it saw.
 func (d *FinderDetector) Detect(f *video.Frame, prev *Quad) (Quad, bool) {
-	d.finders, d.reject = false, frame.HeaderError{}
+	d.finders, d.reject, d.grid, d.overLimit, d.overHeader = false, frame.HeaderError{}, [2]int{}, false, frame.Header{}
 	q, ok := d.detect(f, prev)
-	if ok {
-		d.finders, d.reject = true, frame.HeaderError{}
+	switch {
+	case ok:
+		d.finders, d.reject, d.overLimit, d.overHeader = true, frame.HeaderError{}, false, frame.Header{}
+	case d.overLimit:
+		d.finders = true // a header was read, whichever search read it (mirrored restores finders)
 	}
 	return q, ok
+}
+
+// GridLimit reports whether the last Detect, which reported no quad, refused a quad because a
+// header read on it claimed a grid of more than MaxGridCells cells, and the first header that did.
+// It is distinct from Refusal's reject: the header decoded and validated (FORMAT.md section 6),
+// and only the decoder's limit refused it; no layout was built for its grid.
+func (d *FinderDetector) GridLimit() (frame.Header, bool) {
+	return d.overHeader, d.overLimit
 }
 
 // detect is Detect.

@@ -43,7 +43,9 @@ const zigVersion = "0.17.1"
 const emulatedEnv = "QRVT_EMULATED=1"
 
 // emulationNotice names every assertion that is logged rather than asserted under emulation.
-const emulationNotice = "under emulation (QRVT_EMULATED=1) these bounds are logged, not asserted: internal/video TestHostileFiles, 60 s per hostile file"
+const emulationNotice = "under emulation (QRVT_EMULATED=1) these bounds are logged, not asserted: internal/video TestHostileFiles, 60 s per hostile file; " +
+	"internal/vision's hostile cost ratios, TestDetectHostileGrid, TestDetectHostileGrid4K, TestDetectThreeHostile, TestDetectThreeHostile4K and TestDetectMirroredHostile4K " +
+	"(their allocation bounds and refusals still asserted)"
 
 // emulationMarker is the phrase with which tests log a bound they did not assert under emulation.
 const emulationMarker = "logged rather than asserted under emulation"

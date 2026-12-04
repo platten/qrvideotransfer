@@ -53,7 +53,9 @@ var (
 // (DESIGN.md section 13): every step's frames are summed across the captures that show them and
 // across the recordings, decoded with each protection level, and the fastest step that passes,
 // is feasible for the camera and is established (or passed with margin: Measured) is chosen. When
-// it can recommend nothing it returns a *CalibrationError saying why.
+// it can recommend nothing it returns a *CalibrationError saying why, or, when the captures agree
+// that the frame header claims a grid over the decode's limit, the *LimitError "grid cells" that
+// Decode returns.
 func AnalyzeCalibration(ctx context.Context, o AnalyzeOptions) (*Recommendation, error) {
 	if len(o.Recordings) == 0 {
 		return nil, errors.New("qrvt: no recordings")
@@ -66,12 +68,7 @@ func AnalyzeCalibration(ctx context.Context, o AnalyzeOptions) (*Recommendation,
 		Progress: progress(o.Progress)})
 	var ce *calib.Error
 	if errors.As(err, &ce) {
-		e := &CalibrationError{Reason: CalibrationReason(ce.Reason), Captures: ce.Captures, Located: ce.Located,
-			HeadersRead: ce.HeadersRead, Calibration: ce.Calibration, Sizes: len(ce.Sizes)}
-		if a != nil {
-			e.Warnings = convertWarnings(a.Warnings)
-		}
-		return nil, e
+		return nil, convertCalibration(ce, a)
 	}
 	if err != nil {
 		return nil, convertError(err)
@@ -97,4 +94,19 @@ func AnalyzeCalibration(ctx context.Context, o AnalyzeOptions) (*Recommendation,
 			Decoded: e.Decoded, Passed: true, Margin: e.PassesWithMargin(), Established: true, BytesPerSec: e.BytesPerSec}
 	}
 	return rec, nil
+}
+
+// convertCalibration turns calib's Error into a CalibrationError, with the analysis's warnings when
+// there is one, or, when no header was read and the captures agree that the header claims a grid
+// over the decode's limit, into the LimitError a decode returns (gridLimitError).
+func convertCalibration(ce *calib.Error, a *calib.Analysis) error {
+	if ce.GridLimit != nil {
+		return gridLimitError(ce.GridLimit)
+	}
+	e := &CalibrationError{Reason: CalibrationReason(ce.Reason), Captures: ce.Captures, Located: ce.Located,
+		HeadersRead: ce.HeadersRead, Calibration: ce.Calibration, Sizes: len(ce.Sizes)}
+	if a != nil {
+		e.Warnings = convertWarnings(a.Warnings)
+	}
+	return e
 }

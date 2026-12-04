@@ -249,5 +249,6 @@ func (d *FinderDetector) confirmThree(f *video.Frame, v *geomLuma, q Quad, k int
 	if near < threeMinQuadrant {
 		return Quad{}, false, nil
 	}
+	d.grid = [2]int{st.gx, st.gy}
 	return q, true, nil
 }

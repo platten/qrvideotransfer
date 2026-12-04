@@ -110,6 +110,9 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 			"Check that you have the sender's current public key."
 	case errors.As(err, &unsafe):
 		g = "Nothing was written. The archive tries to do something unsafe; do not trust its sender."
+	case errors.As(err, &limit) && limit.Limit == "grid cells":
+		g = fmt.Sprintf("The recording shows a code whose frame header claims a grid of %d cells, more than any qrvt encode "+
+			"writes (%d): the recording is damaged or hostile. Nothing was written. No flag raises this limit.", limit.Value, limit.Max)
 	case errors.As(err, &limit):
 		if limit.Flag != "" {
 			g = "If you expect a transfer this large, raise the limit with " + limit.Flag + "."
