@@ -229,3 +229,48 @@ func TestLoadEngineFailureNotKept(t *testing.T) {
 		t.Errorf("%d compilations, want 2", n)
 	}
 }
+
+// cancelledTries is how many times the cancelled-caller tests try: a select between a free slot and
+// an ended context picks either, so a caller that took its slot first would start an instance about
+// every other time.
+const cancelledTries = 50
+
+// TestExecCancelledStartsNoInstance: a caller of an in-process instance whose context has already
+// ended gets its context's error and starts no instance: the instance never gets its turn (its
+// meter is never ready) and no slot stays taken.
+func TestExecCancelledStartsNoInstance(t *testing.T) {
+	t.Parallel()
+	e := engineFor(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for i := range cancelledTries {
+		m := &meter{}
+		_, err := e.exec(ctx, &job{prog: "ffmpeg", args: func(string, string) []string { return nil }}, m)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("try %d: got %v", i, err)
+		}
+		if m.readyAt.Load() != 0 || m.memAt.Load() != 0 {
+			t.Fatalf("try %d: an instance started for a caller already cancelled", i)
+		}
+	}
+}
+
+// TestWorkerCancelledStartsNoProcess: a caller of a worker whose context has already ended gets its
+// context's error and starts no worker process.
+func TestWorkerCancelledStartsNoProcess(t *testing.T) {
+	t.Parallel()
+	p, ps := testWorkers(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for i := range cancelledTries {
+		_, err := workerRunner{p}.exec(ctx, &job{prog: "ffmpeg", module: "spin",
+			args: func(string, string) []string { return nil }}, &meter{})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("try %d: got %v", i, err)
+		}
+	}
+	if n := len(ps.all()); n != 0 {
+		t.Errorf("%d worker processes started for a caller already cancelled", n)
+		gone(t, ps.all(), 10*time.Second)
+	}
+}
