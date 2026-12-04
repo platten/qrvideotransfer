@@ -489,7 +489,10 @@ engine instance in qrvt's own process cannot be stopped while it reserves its 51
 its module, before any guest code runs: a cancellation then takes effect when they finish, 3.68 s
 worst measured under load on 2 CPUs, and that phase is bounded by `EngineLoadLimit` (section 5,
 "Engine load", with the conditions of the measurement). No input is read in that window, so a
-recording cannot lengthen it. `TestMeasureCancelBeforeFrames` measures it on request
+recording cannot lengthen it, but memory pressure can: section 5 records a reservation of 30 s
+(CI run 43693218308), and under such pressure `TestConcatCancel`'s 15 s allowance could be
+exceeded, which the test would then report as a failure rather than hide.
+`TestMeasureCancelBeforeFrames` measures it on request
 (`QRVT_CANCEL_MEASURE=1`) and runs in no CI job.
 
 **Exception: extracting a legal manifest.** Extraction of a manifest that is within the limits is

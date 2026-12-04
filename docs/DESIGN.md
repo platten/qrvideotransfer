@@ -3464,6 +3464,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     own context. A cancelled caller returns at once (under 1 ms; `TestLoadEngineCancel` asserts
     1 s), engines of other keys compile alongside, an abandoned compilation is kept for the next
     caller (`TestLoadEngineAbandoned`) and a failed one is not (`TestLoadEngineFailureNotKept`).
+    There is no shutdown to tie the compilation to: engines are process-global and never closed,
+    so a compilation that hangs for ever leaves one goroutine, where before the change it hung
+    every caller under the lock.
   - (b) Engine instantiation and start-up cannot be interrupted: `exec`, then `wasm.Run`, and the
     512 MiB allocation of linear memory. **Stated, not fixed** (SECURITY.md section 5, "Engine
     load", and section 9.5). Measured with `TestMeasureCancelBeforeFrames` (run on request,
@@ -3480,13 +3483,16 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     was rejected: it would hold the memory and the slot after the caller returned, and a trusted
     guest could still write to a folder its caller is removing. **Fixed alongside:** a caller
     whose context had already ended could still start an instance or a worker, because the select
-    that takes a slot picks a free slot as readily as an ended context (14 of 50 worker calls
-    started a process); both now check the context first (`TestExecCancelledStartsNoInstance`,
-    `TestWorkerCancelledStartsNoProcess`).
+    that takes a slot picks a free slot as readily as an ended context (in one sample of 50 worker
+    calls, 14 started a process; 14 to 26 of 50 were seen across runs); both now check the context
+    first (`TestExecCancelledStartsNoInstance`, `TestWorkerCancelledStartsNoProcess`).
 
-  **`TestConcatCancel` keeps its 15 s**, now derived from that bound: the worst loaded
-  reservation tail, 3.7 s, plus about 0.9 s to exit after it, is 4.6 s, and 15 s is about three
-  times that.
+  **`TestConcatCancel` keeps its 15 s**, now derived from that bound. The 3.7 s is the worst
+  reservation tail in `TestMeasureCancelBeforeFrames`' own measurement, under its stated
+  conditions; with about 0.9 s to exit after it, 4.6 s, and 15 s is about three times that.
+  Larger reservation tails are recorded above: 4.74 s locally (2 CPUs, race, background load,
+  uncapped) and 5 to 6 s inferred on the Intel macOS runner (run 44400775718), which is no longer
+  a target; against 6 s plus 0.9 s, 15 s is about 2.2 times.
 - **Resource limits stated (M7's second and third pull requests, 2026-12-04).** M7's second pull
   request measured the decode on the development machine (16 CPUs, 15.4 GiB, Linux under WSL2;
   per capture pinned to 4 CPUs, the warm median of 5; whole decodes at GOMAXPROCS 16, the median of
@@ -3565,7 +3571,8 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 - **Main red at deda2be: a module download on windows-11-arm (2026-12-04).** Main's push run for
-  #81's merge (CI run 47416046956) failed in one job, check (windows-11-arm), step "Lint
+  #81's merge (CI run 47416046956): one job had failed at the time of writing (check
+  (windows-11-arm)); the run's other jobs were still running then. It failed in step "Lint
   (Windows)": the runner could not download a module, `charm.land/lipgloss/v2@v2.1.0: Get
   "https://proxy.golang.org/charm.land/lipgloss/v2/@v/v2.1.0.zip": dial tcp 142.251.40.113:443:
   bind: An operation on a socket could not be performed because the system lacked sufficient
