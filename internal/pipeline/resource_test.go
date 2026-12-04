@@ -118,10 +118,17 @@ func hostileRecording(t *testing.T, n, w, h int) {
 
 // locatedFrames returns n captures of a transfer encoded at w x h with cell-pixel cells in
 // modulation 1, whose grid stage holds at least as much as modulations 2 and 3 at 4K (DESIGN.md
-// section 19): the encoder's frames, repeated.
+// section 19): the encoder's frames, repeated. The transfer is 20,000 bytes, which one 4K frame
+// holds (locatedFramesOf).
 func locatedFrames(t *testing.T, n, w, h, cell int) ([]*video.Frame, map[string][32]byte) {
 	t.Helper()
-	in, want := writeInputs(t, 77, 20000)
+	return locatedFramesOf(t, 20000, n, w, h, cell)
+}
+
+// locatedFramesOf is locatedFrames for a transfer of size bytes.
+func locatedFramesOf(t *testing.T, size, n, w, h, cell int) ([]*video.Frame, map[string][32]byte) {
+	t.Helper()
+	in, want := writeInputs(t, 77, size)
 	path, _ := encodeRaw(t, EncodeConfig{Inputs: []string{in}, Width: w, Height: h, Cell: cell, FPS: 12, Modulation: 1,
 		Inner: 2, Parity: 20, Compression: payload.CompressNone})
 	frames, _ := readFrames(t, video.NewRaw(), path)
@@ -214,7 +221,8 @@ func locatedDecode(t *testing.T, frames []*video.Frame, procs int) (*decoder, ti
 // the 4K preset's grid:
 //   - the transfer completes early: decoded correctly within 1 GiB, whatever the captures applied
 //     (it completes at the third);
-//   - it falls short: three quarters of its frames, repeated to 24 captures, every one applied,
+//   - a transfer falls short: the first two frames of a 300,000-byte transfer, repeated to 24
+//     captures, every one applied,
 //     within shortfallHeap, one at a time in the grid stage.
 //
 // Then, logged: 8 captures at 7680 x 4320 with the 4K grid. Last, 6 captures at 4K of a 2047 x
@@ -235,10 +243,13 @@ func TestLocatedRecordingResources(t *testing.T) {
 		return
 	}
 	frames, want := locatedFrames(t, 1, 3840, 2160, 4) // every frame once
-	short := frames[:max(1, 3*len(frames)/4)]
+	// The shortfall: a 300,000-byte transfer, whose data fills several 4K frames, of which only the
+	// first two are filmed. (The 20,000-byte transfer fits in one frame, so any of its frames
+	// completes it.)
+	big, _ := locatedFramesOf(t, 300000, 1, 3840, 2160, 4)
 	var shortfall []*video.Frame
 	for len(shortfall) < 24 {
-		shortfall = append(shortfall, short...)
+		shortfall = append(shortfall, big[:2]...)
 	}
 	shortfall = shortfall[:24]
 	for _, procs := range []int{16, 32} {
@@ -268,14 +279,14 @@ func TestLocatedRecordingResources(t *testing.T) {
 		t.Logf("8K, the 4K grid: %d of %d captures applied, heap growth %.0f MiB", d.stats.Captures, len(frames), float64(peak)/(1<<20))
 	}
 	f0, f1 := largestGridFrame(t, 0), largestGridFrame(t, 1) // two frame indices, so that the refusals can agree
-	big := []*video.Frame{f0, f1, f0, f1, f0, f1}
-	d, took, peak, err := locatedDecode(t, big, 16)
-	t.Logf("4K, a 2047 x 1393 grid: %.2f s a capture, heap growth %.0f MiB", took.Seconds()/float64(len(big)), float64(peak)/(1<<20))
+	over := []*video.Frame{f0, f1, f0, f1, f0, f1}
+	d, took, peak, err := locatedDecode(t, over, 16)
+	t.Logf("4K, a 2047 x 1393 grid: %.2f s a capture, heap growth %.0f MiB", took.Seconds()/float64(len(over)), float64(peak)/(1<<20))
 	var se *ShortError
-	if !errors.As(err, &se) || se.GridLimit == nil || d.stats.Captures != int64(len(big)) {
-		t.Errorf("4K, a 2047 x 1393 grid: %v after %d captures, want the grid limit agreed after all %d", err, d.stats.Captures, len(big))
+	if !errors.As(err, &se) || se.GridLimit == nil || d.stats.Captures != int64(len(over)) {
+		t.Errorf("4K, a 2047 x 1393 grid: %v after %d captures, want the grid limit agreed after all %d", err, d.stats.Captures, len(over))
 	}
-	if d.gate.maxInside != 0 || took > refusedCapture*time.Duration(len(big)) {
+	if d.gate.maxInside != 0 || took > refusedCapture*time.Duration(len(over)) {
 		t.Errorf("4K, a 2047 x 1393 grid: %d units staged, %.1f s; want none, at most %v a capture", d.gate.maxInside, took.Seconds(), refusedCapture)
 	}
 }
