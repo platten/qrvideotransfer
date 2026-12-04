@@ -307,7 +307,8 @@ func TestDetectMirroredAfterThree(t *testing.T) {
 // 2046 x 1012, inside the 1.5-pixel gate and MaxGridCells, so that its mirrored quad builds a
 // layout and searches the anchors after the clockwise and three-finder searches have failed. It is
 // never located; each Detect allocates at most 32 MB and takes at most 6 times as long as locating
-// the real code, the bound of the clockwise case (TestDetectHostileGrid4K).
+// the real code (measured 4.3 to 4.8 natively across the claims TestDetectHostileGrid4K tried, this
+// claim 4.6; docs/SECURITY.md section 9.1). The layout cache keeps both grids after the first calls.
 func TestDetectMirroredHostile4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 37)

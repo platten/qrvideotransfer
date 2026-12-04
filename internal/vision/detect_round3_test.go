@@ -67,6 +67,28 @@ func TestFitFinderOff(t *testing.T) {
 	}
 }
 
+// hostileGrid4KCases are TestDetectHostileGrid4K's claims, each case cycled call by call. Cost
+// follows a claim's implied pitch against the real code's cells, not its cell count: the anchor
+// search gives up after confirmGiveUp tries only while fewer than confirmMinAnchors are located,
+// and some pitches find that many false saddles early, after which every anchor is tried
+// (docs/SECURITY.md section 9.1). 960 x 540, 4 pixels per claimed cell against the real 8, was the
+// costliest of the claims measured; 2047 x 1012, the most cells within MaxGridCells at the widest
+// grid, allocates the most. Three claims per case, more than layoutFor keeps (confirmMaxLayouts),
+// so that the cache never hides a layout's rebuild.
+var hostileGrid4KCases = []struct {
+	name   string
+	claims [][2]int
+}{
+	{"4K header at the gate, 960 x 540 cycled", [][2]int{{960, 540}, {959, 540}, {958, 540}}},
+	{"4K header at the gate, 2047 x 1012 cycled", [][2]int{{2047, 1012}, {2046, 1012}, {2045, 1012}}},
+}
+
+// hostileGrid4KMost is TestDetectHostileGrid4K's bound on the median cost ratio, for both cases:
+// the costliest claims measured read medians of 4.9 to 5.5 natively on the development machine,
+// single pairs up to 7.2, and the CI runners read about 1.05 times that machine's ratios
+// (docs/SECURITY.md section 9.1).
+const hostileGrid4KMost = 8
+
 // TestDetectHostileGrid4K: the costliest of the claims measured inside the 1.5-pixel gate and
 // MaxGridCells at 4K (docs/SECURITY.md section 9.1). A real 480 x 270 code at 8 pixels per cell
 // whose four header copies claim, call by call, each grid of a case of hostileGrid4KCases in turn.
