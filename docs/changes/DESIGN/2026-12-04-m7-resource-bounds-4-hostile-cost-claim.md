@@ -9,4 +9,6 @@ two cases cycling three claims so that the two-layout cache never spares a rebui
 bound of 8 rather than 6 (SECURITY.md section 9.1). M8's performance item gains two design
 questions, neither changed: bounding the anchor search once 8 anchors are located, which would also
 change what a partly occluded real capture computes, and the header lens search run twice per
-locate.
+locate. Section 17's documents-only skip: `docs/SECURITY.md` leaves the allow list, because
+`internal/vision`'s `TestCostBoundsDocumented` now reads its section 9.1, so a pull request changing
+only SECURITY.md runs the full CI matrix.

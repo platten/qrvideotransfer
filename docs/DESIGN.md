@@ -2345,15 +2345,17 @@ linux/amd64. darwin/arm64 and Windows were not run.
   against its merge base, with their status (full history fetched; renames counted as a deletion
   and an addition). If every change adds or modifies a file on an allow-list of files that no test,
   build, script, workflow or release configuration reads (`tools/dev/changes.go`: `docs/FORMAT.md`,
-  `docs/SECURITY.md`, `docs/IMPLEMENTATION_PROMPT.md`, the Markdown files directly in
-  `docs/spikes/`, and the change-log entries in `docs/changes/<document>/`), the per-runner checks, release snapshot, setup scripts and short fuzzing are
-  skipped; the workflow and licence checks and CodeQL still run. Every other event, every deletion,
-  and any other changed file runs everything: code, tests, fixtures, golden files, build and release
-  configuration, LICENSE, NOTICE, README, `docs/DESIGN.md` (whose preset tables `internal/channel`'s
-  tests read), and any Go file, `go.mod`, `go.sum`, `.gitattributes` or `testdata/` path wherever it
-  sits. Only a pull request into the default branch can skip: a stacked one, whose base is another
-  branch, runs everything, because a later retarget to main would otherwise leave its green result
-  standing for code never tested. That rule alone closes the retarget hole, so the `pull_request`
+  `docs/IMPLEMENTATION_PROMPT.md`, the Markdown files directly in `docs/spikes/`, and the
+  change-log entries in `docs/changes/<document>/`), the per-runner checks, release snapshot, setup
+  scripts and short fuzzing are skipped; the workflow and licence checks and CodeQL still run.
+  Every other event, every deletion, and any other changed file runs everything: code, tests,
+  fixtures, golden files, build and release configuration, LICENSE, NOTICE, README,
+  `docs/DESIGN.md` (whose preset tables `internal/channel`'s tests read), `docs/SECURITY.md` (whose
+  section 9.1 bounds `internal/vision`'s tests read; off the list since M7's third pull request),
+  and any Go file, `go.mod`, `go.sum`, `.gitattributes` or `testdata/` path wherever it sits. Only
+  a pull request into the default branch can skip: a stacked one, whose base is another branch,
+  runs everything, because a later retarget to main would otherwise leave its green result standing
+  for code never tested. That rule alone closes the retarget hole, so the `pull_request`
   trigger keeps its default types: with `edited`, every title or body edit would cost a full run. A
   test keeps the allow-list honest by failing if a Go string literal or `//go:embed` pattern reaches
   a listed file or the spike directory, if any Go file sits under `docs/`, or if a workflow, script

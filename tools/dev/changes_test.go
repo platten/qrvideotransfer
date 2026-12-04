@@ -23,7 +23,7 @@ func mod(paths ...string) []fileChange {
 }
 
 func TestCodeChanged(t *testing.T) {
-	docsOnly := mod("docs/FORMAT.md", "docs/spikes/S1.md", "docs/SECURITY.md", "docs/IMPLEMENTATION_PROMPT.md")
+	docsOnly := mod("docs/FORMAT.md", "docs/spikes/S1.md", "docs/IMPLEMENTATION_PROMPT.md")
 	cases := []struct {
 		event   string
 		changes []fileChange
@@ -43,6 +43,9 @@ func TestCodeChanged(t *testing.T) {
 		// Read by internal/channel's tests.
 		{"pull_request", mod("docs/DESIGN.md"), true},
 		{"pull_request", append(mod("docs/DESIGN.md"), docsOnly...), true},
+		// Read by internal/vision's TestCostBoundsDocumented (section 9.1's cost bounds).
+		{"pull_request", mod("docs/SECURITY.md"), true},
+		{"pull_request", append(mod("docs/SECURITY.md"), fileChange{"A", "docs/changes/SECURITY/2026-11-15-x.md"}), true},
 		{"pull_request", mod("README.md"), true},
 		{"pull_request", mod("LICENSE"), true},
 		{"pull_request", mod("NOTICE"), true},
@@ -69,7 +72,7 @@ func TestCodeChanged(t *testing.T) {
 		{"pull_request", mod("docs/spikes/S1.png"), true},
 		// Change-log entries, one file each (docs/changes/<document>/), are documents.
 		{"pull_request", []fileChange{{"A", "docs/changes/FORMAT/2026-11-15-g-changelog-files.md"}}, false},
-		{"pull_request", append(mod("docs/SECURITY.md"), fileChange{"A", "docs/changes/SECURITY/2026-11-15-x.md"}), false},
+		{"pull_request", append(mod("docs/FORMAT.md"), fileChange{"A", "docs/changes/FORMAT/2026-11-15-x.md"}), false},
 		{"pull_request", append(mod("docs/DESIGN.md"), fileChange{"A", "docs/changes/DESIGN/2026-11-15-x.md"}), true},
 		{"pull_request", mod("docs/changes/README.md"), true},
 		{"pull_request", mod("docs/changes/DESIGN/sub/x.md"), true},
@@ -78,7 +81,7 @@ func TestCodeChanged(t *testing.T) {
 		{"pull_request", []fileChange{{"D", "docs/changes/DESIGN/2026-11-15-x.md"}}, true},
 		{"pull_request", mod("docs/x_test.go"), true},
 		// L1: a deletion, or any status other than an addition or modification, is code.
-		{"pull_request", []fileChange{{"D", "docs/SECURITY.md"}}, true},
+		{"pull_request", []fileChange{{"D", "docs/IMPLEMENTATION_PROMPT.md"}}, true},
 		{"pull_request", []fileChange{{"D", "docs/spikes/S1.md"}}, true},
 		{"pull_request", []fileChange{{"T", "docs/FORMAT.md"}}, true},
 		{"pull_request", []fileChange{{"", "docs/FORMAT.md"}}, true},
@@ -225,7 +228,7 @@ func TestDocsOnlyAllowListUnread(t *testing.T) {
 }
 
 func TestDocsOnlyGuardCatchesReaders(t *testing.T) {
-	files := []string{"docs/FORMAT.md", "docs/SECURITY.md", "docs/spikes/S1.md", "docs/changes/DESIGN/2026-11-15-x.md"}
+	files := []string{"docs/FORMAT.md", "docs/IMPLEMENTATION_PROMPT.md", "docs/spikes/S1.md", "docs/changes/DESIGN/2026-11-15-x.md"}
 	caught := []struct{ rel, src string }{
 		{"tools/x/a.go", `package x; var p = "../../docs/FORMAT.md"`},
 		{"tools/x/a.go", `package x; var p = "docs/spikes/S1.md"`},
@@ -253,7 +256,7 @@ func TestDocsOnlyGuardCatchesReaders(t *testing.T) {
 	}
 	// Mentions in prose and comments, and unrelated embeds, are not reads.
 	clean := []struct{ rel, src string }{
-		{"a.go", `package a; var e = "import rule of SECURITY.md section 9.6 broken"`},
+		{"a.go", `package a; var e = "header rule of FORMAT.md section 6 broken"`},
 		{"a.go", `package a; var e = "docs"`},
 		{"a.go", `package a; var e = "spikes"`},
 		{"a.go", "package a\n\n// See docs/spikes/S1.md section 10.\nvar x = 1\n"},

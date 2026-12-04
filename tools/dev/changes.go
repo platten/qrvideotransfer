@@ -20,12 +20,13 @@ import (
 // checks. Entries are path.Match patterns, so `docs/spikes/*.md` covers the Markdown files directly
 // in that directory and nothing below it, and `docs/changes/*/*.md` the change-log entries, one
 // file each in a directory per document (changelog.go). docs/DESIGN.md is absent on purpose, because
-// internal/channel's tests read its preset tables; so are LICENSE, NOTICE and README.md, which
-// go into the release archives. A file that a test or build starts reading must leave this list.
+// internal/channel's tests read its preset tables, and docs/SECURITY.md, because internal/vision's
+// TestCostBoundsDocumented reads the cost bounds of its section 9.1; so are LICENSE, NOTICE and
+// README.md, which go into the release archives. A file that a test or build starts reading must
+// leave this list.
 var docsOnlyAllowList = []string{
 	"docs/FORMAT.md",
 	"docs/IMPLEMENTATION_PROMPT.md",
-	"docs/SECURITY.md",
 	"docs/spikes/*.md",
 	"docs/changes/*/*.md",
 }
