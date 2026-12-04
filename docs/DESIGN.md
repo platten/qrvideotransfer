@@ -2750,8 +2750,12 @@ linux/amd64. darwin/arm64 and Windows were not run.
     a 90-minute limit per test binary; `internal/video` runs with the fast-path tag set too. qemu without binfmt is reported as NOT RUN, because tests
     that start their own binary again need binfmt. Under emulation `internal/video`'s
     `TestHostileFiles` logs instead of asserting its time threshold per hostile file (`nostsd.mp4` took
-    65 s); the step prints that list and every bound it logged. Every other test asserts as it
-    does natively.
+    65 s), and `internal/vision`'s hostile cost-ratio tests (every caller of `geomCostRatio`:
+    `TestDetectHostileGrid`, `TestDetectHostileGrid4K`, `TestDetectThreeHostile`,
+    `TestDetectThreeHostile4K`, `TestDetectMirroredHostile4K`) log instead of asserting their ratio,
+    which emulation distorts (the 4K header case read 7.3 to 7.7 against a native 4.5 to 5.0), while
+    their allocation bounds and refusals stay asserted (M7's third pull request); the step prints
+    that list and every bound it logged. Every other test asserts as it does natively.
   - An interrupt (Ctrl-C, SIGTERM) stops the running command, kills a Windows test binary and its
     engine workers by the binary's full path in this run's directory (never by image name, which
     would match another run's), reports the interruption once as INTERRUPTED, which fails the run
@@ -3488,7 +3492,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     `LimitError` "grid cells", exit 5, for decode, inspect and calibrate read (section 13). The
     presets and the calibration video at 1080p and 4K are at least 4 times inside it
     (`TestGridLimitMargins`). The vision cost tests at 4K now claim 2,047 x 1,012, the most cells
-    within the limit at the widest grid. Alternative B (the 640 MiB stage budget, or condition 4's
+    within the limit at the widest grid; `TestDetectHostileGrid4K` also claims 960 x 540, the
+    costliest of the claims measured, each case cycling three claims, under a median bound of 8
+    rather than 6 (SECURITY.md section 9.1: cost follows the claim's pitch against the real cells,
+    not its cell count, and the costlier claims were always admitted, not measured). Alternative B (the 640 MiB stage budget, or condition 4's
     ceiling, as the limit) stays rejected: it would refuse what custom encode and calibrate settings
     write. (b) Memory is a stated limit, about 2 GiB of heap, the soft-bit store counting in it and
     not in the 640 MiB model; nothing new is refused. (c) The in-process engine's reservations and
@@ -3544,7 +3551,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
   1) a capture); the vision chain runs single-threaded per capture (about 4 s a 4K-preset capture
-  in modulation 1). No optimisation in M7 (M7, "Resource limits stated").
+  in modulation 1). No optimisation in M7 (M7, "Resource limits stated"). Two design questions
+  from M7's third pull request, neither changed there: (1) bounding the anchor search once 8
+  anchors are located. `rectifyLocate` gives up after 64 tries only while fewer than 8 are found,
+  so a hostile claim whose pitch yields 8 or more false saddles early has every anchor of its
+  layout tried, which sets the 4K header cost ratio (SECURITY.md section 9.1); a bound there would
+  also change what a partly occluded real capture computes, whose later anchors refine its fit.
+  (2) The duplicate header lens search per locate: the quad's lens is searched once to read the
+  headers (`locate`, through `SlotReader.ReadReason` and `copySoft`, `headerModelLens`) and again
+  for every grid tried (`locateGrid`, through `headerModel`).
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
