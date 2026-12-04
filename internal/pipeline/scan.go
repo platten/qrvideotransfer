@@ -29,13 +29,15 @@ type Capture struct {
 	// Finders is set when a quad's header was tried, whether or not one was read.
 	Finders bool
 	// Headers are the frame headers read, every copy that decoded and validated (FORMAT.md section
-	// 6); nil when none was. Reject is then the strongest refusal (vision.SlotReader.ReadReason).
+	// 6), when a quad was located: first the header that keys the capture, the first read of the
+	// grid the detector confirmed (vision.FinderDetector.Grid), then the others in the order read;
+	// nil when none was. Reject is then the strongest refusal (vision.SlotReader.ReadReason).
 	Headers []frame.Header
 	Reject  frame.HeaderError
 	// Located is set when a header was read and the mesh fitted to its grid; the fields below are
 	// zero otherwise.
 	Located bool
-	// Phases are the code frames the capture shows, of the first header's transfer.
+	// Phases are the code frames the capture shows, of the first header's transfer (Headers[0]).
 	Phases []Phase
 	// Cells are the data cells of the header's grid, and Clean those the phase field credits to a
 	// single code frame, summed over the phases.

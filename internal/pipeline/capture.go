@@ -135,13 +135,17 @@ func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geome
 		return
 	}
 	// The capture is keyed on the first header of the grid Detect confirmed: another copy may name a
-	// grid never checked against the capture, and no geometry is built for it.
+	// grid never checked against the capture, and no geometry is built for it. That header goes
+	// first in r.headers, the others after it in the order read.
 	gx, gy := w.det.Grid()
 	i := slices.IndexFunc(hs, func(h frame.Header) bool { return int(h.GridX) == gx && int(h.GridY) == gy })
 	if i < 0 {
 		return // Detect read the same copies of the same quad; not located all the same
 	}
-	r.key, r.first, r.headers = paramsOf(hs[i]), hs[i].FrameIndex, hs
+	if i > 0 {
+		hs = slices.Concat(hs[i:i+1], hs[:i], hs[i+1:])
+	}
+	r.key, r.first, r.headers = paramsOf(hs[0]), hs[0].FrameIndex, hs
 	var idxs []uint32
 	for _, h := range hs {
 		if paramsOf(h) == r.key {
