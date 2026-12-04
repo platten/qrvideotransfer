@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/platten/qrvideotransfer/internal/frame"
@@ -106,7 +107,8 @@ func (w *captureWorker) geometry(key params) (*geometry, error) {
 }
 
 // process locates the code in f, reads its header and returns the soft bits of each code frame it
-// shows, in codeword order. Only headers with the first header's parameters count.
+// shows, in codeword order. Only headers with the parameters of the first header of the grid Detect
+// confirmed count (see).
 func (w *captureWorker) process(f *video.Frame, index int) captureResult {
 	r := captureResult{index: index}
 	w.see(f, &r, func(g *geometry, idx uint32, soft []int8) {
@@ -118,8 +120,8 @@ func (w *captureWorker) process(f *video.Frame, index int) captureResult {
 }
 
 // see runs the vision chain on f, filling r's key, first, located, cells, clean, finders and
-// reject, and calls each with the geometry of the header's grid and the descrambled soft bits, by
-// bit position, of every code frame the capture shows.
+// reject, and calls each with the geometry of the confirmed grid (vision.FinderDetector.Grid) and
+// the descrambled soft bits, by bit position, of every code frame the capture shows.
 func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geometry, frame uint32, soft []int8)) {
 	q, ok := w.det.Detect(f, nil)
 	if !ok {
@@ -132,7 +134,14 @@ func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geome
 		r.reject = rej
 		return
 	}
-	r.key, r.first, r.headers = paramsOf(hs[0]), hs[0].FrameIndex, hs
+	// The capture is keyed on the first header of the grid Detect confirmed: another copy may name a
+	// grid never checked against the capture, and no geometry is built for it.
+	gx, gy := w.det.Grid()
+	i := slices.IndexFunc(hs, func(h frame.Header) bool { return int(h.GridX) == gx && int(h.GridY) == gy })
+	if i < 0 {
+		return // Detect read the same copies of the same quad; not located all the same
+	}
+	r.key, r.first, r.headers = paramsOf(hs[i]), hs[i].FrameIndex, hs
 	var idxs []uint32
 	for _, h := range hs {
 		if paramsOf(h) == r.key {

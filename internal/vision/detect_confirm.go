@@ -39,6 +39,7 @@ const (
 // confirmation is the state of a quad being confirmed: the finders in cell and capture
 // coordinates, and the anchors located with the decoded grid.
 type confirmation struct {
+	gx, gy   int   // the decoded grid tried
 	src, dst []gpt // finder centres, cells and capture, by corner
 	as, ad   []gpt // located anchors' saddles, cells and capture
 	inside   int   // anchors the quad's model places inside the capture
@@ -97,7 +98,7 @@ func (d *FinderDetector) locate(f *video.Frame, v *geomLuma, q Quad, from []int)
 // when layoutFor refuses the grid.
 func (d *FinderDetector) locateGrid(v *geomLuma, q Quad, from []int, gx, gy int) (*confirmation, bool) {
 	c0 := 4.5 * float64(gy) / 135
-	st := &confirmation{src: []gpt{{c0, c0}, {float64(gx) - c0, c0}, {c0, float64(gy) - c0}, {float64(gx) - c0, float64(gy) - c0}}}
+	st := &confirmation{gx: gx, gy: gy, src: []gpt{{c0, c0}, {float64(gx) - c0, c0}, {c0, float64(gy) - c0}, {float64(gx) - c0, float64(gy) - c0}}}
 	for _, c := range q.Centres {
 		st.dst = append(st.dst, gpt(c))
 	}
@@ -211,8 +212,9 @@ func (st *confirmation) disagree(check []int, w, h int) []int {
 // not depend on the anchors next to any one finder being readable. Each distinct decoded grid is
 // tried (locate).
 //
-// When it reports false it leaves in d.gateFailed whether a decoded grid failed the gate, so that
-// the three-finder path can leave out the finders of that quad.
+// When it reports true it records the grid confirmed in d.grid (Grid). When it reports false it
+// leaves in d.gateFailed whether a decoded grid failed the gate, so that the three-finder path can
+// leave out the finders of that quad.
 func (d *FinderDetector) confirms(f *video.Frame, v *geomLuma, q Quad) bool {
 	all := []int{0, 1, 2, 3}
 	d.gateFailed = false
@@ -228,6 +230,7 @@ func (d *FinderDetector) confirms(f *video.Frame, v *geomLuma, q Quad) bool {
 			continue
 		}
 		if len(st.disagree(all, v.w, v.h)) == 0 {
+			d.grid = [2]int{st.gx, st.gy}
 			return true
 		}
 	}
