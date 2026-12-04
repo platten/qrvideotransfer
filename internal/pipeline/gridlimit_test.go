@@ -116,14 +116,25 @@ func TestDecodeGridLimit(t *testing.T) {
 		t.Errorf("inspect: %v, want a ShortError with the grid limit agreed", err)
 	}
 	n := 0
+	var agree GridLimitAgreement // as calibrate read applies the rule to Scan's captures
 	if _, err := Scan(context.Background(), ScanConfig{Recordings: []string{rec}, Backend: video.NewRaw()}, func(c *Capture) (bool, error) {
 		if c.GridLimit == nil || c.Located || len(c.Headers) != 0 || !c.Finders {
 			t.Errorf("scan, capture %d: GridLimit %v, located %v, headers %v", c.Index, c.GridLimit, c.Located, c.Headers)
 		}
+		agree.Note(c)
 		n++
 		return false, nil
 	}); err != nil || n != len(forged) {
 		t.Errorf("scan: %v, %d captures", err, n)
+	}
+	if h := agree.Agreed(); h == nil || h.GridX != 2047 || h.GridY != 1393 {
+		t.Errorf("scan: the refusal agreed %+v, want the first header", h)
+	}
+	// A capture with a header read stops any agreement (no header may have been read).
+	agree.Note(&Capture{Finders: true, Headers: []frame.Header{{Version: frame.Version, Session: 1, TotalFrames: 4, GridX: 212,
+		GridY: 120, Modulation: 2, InnerCode: 2}}})
+	if h := agree.Agreed(); h != nil {
+		t.Errorf("scan, a header read: the refusal agreed %+v, want none", h)
 	}
 
 	mixed := append([]*video.Frame{forged[0], forged[1], forged[2]}, plain[:2]...)
