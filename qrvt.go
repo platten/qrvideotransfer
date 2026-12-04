@@ -94,7 +94,10 @@ func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 // could be read), with what the recordings showed, and writes nothing. When no header was read and
 // at least 3 captures, half of those whose finders were found, agree that the header names an
 // unsupported format version, modulation or inner code, in headers naming at least two frame
-// indices, it returns an *UnsupportedVersionError naming the value instead.
+// indices, it returns an *UnsupportedVersionError naming the value instead. When, by the same
+// rule, they agree that the header claims a grid of more cells than any encode writes (1920 x 1080,
+// 2,073,600; such captures are refused before any layout is built), it returns a *LimitError
+// "grid cells" naming the cells claimed, which no flag raises.
 func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	if o.StateDir != "" {
 		return nil, fmt.Errorf("%w: resuming with a state folder (--state-dir)", ErrNotImplemented)
@@ -146,7 +149,8 @@ func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 // nothing. When the recording ends first, it returns a *NotEnoughDataError with what the
 // recording showed, as Decode's, and, if a frame header was read, the partial StreamInfo of that
 // header (Descriptor false) beside it; when the captures agree on an unsupported format version,
-// modulation or inner code, it returns an *UnsupportedVersionError, as Decode does.
+// modulation or inner code, it returns an *UnsupportedVersionError, and on a grid over the decode's
+// limit a *LimitError, as Decode does.
 func Inspect(ctx context.Context, o InspectOptions) (*StreamInfo, error) {
 	if o.Path == "" {
 		return nil, errors.New("qrvt: no video or recording")

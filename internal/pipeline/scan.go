@@ -34,6 +34,9 @@ type Capture struct {
 	// nil when none was. Reject is then the strongest refusal (vision.SlotReader.ReadReason).
 	Headers []frame.Header
 	Reject  frame.HeaderError
+	// GridLimit is, when nothing was located because a header claimed a grid over
+	// MaxDecodeGridCells, the first header that did; nil otherwise. Headers is then nil.
+	GridLimit *frame.Header
 	// Located is set when a header was read and the mesh fitted to its grid; the fields below are
 	// zero otherwise.
 	Located bool
@@ -124,13 +127,31 @@ func Scan(ctx context.Context, c ScanConfig, sink func(*Capture) (stop bool, err
 // capture is r as Scan reports it, the capture being the index-th of recording rec.
 func (r *captureResult) capture(rec, index int) *Capture {
 	c := &Capture{Recording: rec, Index: index, PTS: r.pts, Finders: r.finders, Headers: r.headers, Reject: r.reject,
-		Located: r.located, Cells: r.cells, Clean: r.clean, PixelsPerCell: r.pixelsPerCell, PaletteClipped: r.clipped,
+		GridLimit: r.gridLimit, Located: r.located, Cells: r.cells, Clean: r.clean, PixelsPerCell: r.pixelsPerCell, PaletteClipped: r.clipped,
 		Stripe: r.stripe}
 	for _, ph := range r.phases {
 		c.Phases = append(c.Phases, Phase{Frame: ph.frame, Soft: ph.soft})
 	}
 	return c
 }
+
+// GridLimitAgreement applies the decode's agreement rule (as ShortError.GridLimit) to the captures
+// Scan reports, for a caller that reads recordings through Scan, such as calibrate read. The zero
+// value is ready to use.
+type GridLimitAgreement struct{ diag diagnostics }
+
+// Note counts capture c.
+func (a *GridLimitAgreement) Note(c *Capture) {
+	r := captureResult{finders: c.Finders, reject: c.Reject, gridLimit: c.GridLimit}
+	if len(c.Headers) > 0 {
+		r.key = paramsOf(c.Headers[0])
+	}
+	a.diag.note(&r, nil)
+}
+
+// Agreed returns, when the captures noted agree that the header claims a grid over
+// MaxDecodeGridCells, the first header that did; nil otherwise.
+func (a *GridLimitAgreement) Agreed() *frame.Header { return a.diag.gridAgreed() }
 
 // scanCapture runs the vision chain on one capture for Scan; tests replace it.
 var scanCapture = (*captureWorker).scan

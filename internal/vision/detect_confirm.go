@@ -36,6 +36,19 @@ const (
 	confirmMinAnchors = 8
 )
 
+// The decoder's grid-cell limit (docs/SECURITY.md section 5). It is not a FORMAT.md limit: a header
+// may name any grid FORMAT.md section 3 allows, up to 2047 x 2047, but no encode writes a grid of
+// more cells than the largest frame it can write, the video frame cap (video.MaxCaptureLongSide x
+// video.MaxCaptureShortSide, either orientation) at its smallest cell of gridLimitCell pixels.
+const (
+	// gridLimitCell is the smallest cell, in pixels, an encode writes (pipeline.EncodeConfig).
+	gridLimitCell = 4
+	// MaxGridCells is the most grid cells, GridX x GridY, a header may claim for its quad to be
+	// confirmed: 1920 x 1080, 2,073,600. A quad whose header claims more is refused before any
+	// layout is built for it (locate), and GridLimit reports it.
+	MaxGridCells = (video.MaxCaptureLongSide / gridLimitCell) * (video.MaxCaptureShortSide / gridLimitCell)
+)
+
 // confirmation is the state of a quad being confirmed: the finders in cell and capture
 // coordinates, and the anchors located with the decoded grid.
 type confirmation struct {
@@ -55,7 +68,9 @@ type confirmation struct {
 // single copies first), locates the anchors as Fit does, walking out from the finders listed in
 // from. A header with a conflicting grid (a false CRC pass, or crafted content) therefore cannot
 // hide the true one. It returns one confirmation per grid that could be tried. A header refused is
-// recorded for Refusal.
+// recorded for Refusal. A grid of more than MaxGridCells cells is not tried: the first header
+// claiming one is recorded for GridLimit, and the quad counts as failing the gate (gateFailed), its
+// finders a hostile or foreign code's.
 func (d *FinderDetector) locate(f *video.Frame, v *geomLuma, q Quad, from []int) []*confirmation {
 	hs, rej := SlotReader{}.ReadReason(f, q)
 	d.finders = true
@@ -66,6 +81,13 @@ func (d *FinderDetector) locate(f *video.Frame, v *geomLuma, q Quad, from []int)
 	type grid struct{ x, y, support int }
 	var grids []grid
 	for _, h := range hs {
+		if int(h.GridX)*int(h.GridY) > MaxGridCells {
+			if !d.overLimit {
+				d.overLimit, d.overHeader = true, h
+			}
+			d.gateFailed = true
+			continue
+		}
 		if !slices.ContainsFunc(grids, func(g grid) bool { return g.x == int(h.GridX) && g.y == int(h.GridY) }) {
 			grids = append(grids, grid{int(h.GridX), int(h.GridY), 0})
 		}

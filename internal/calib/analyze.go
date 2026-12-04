@@ -73,6 +73,10 @@ type Error struct {
 	HeadersRead int64  // captures whose frame header was read
 	Calibration int64  // of those, captures whose header is a calibration frame's
 	Sizes       []Size // the video sizes the calibration headers recover to
+	// GridLimit is, with NoHeader, the first header refused for claiming a grid over
+	// pipeline.MaxDecodeGridCells when the captures agree on that refusal, as a decode's do
+	// (pipeline.ShortError.GridLimit); nil otherwise.
+	GridLimit *frame.Header
 }
 
 // ErrNoCalibration is wrapped by every Error.
@@ -142,6 +146,7 @@ type analysis struct {
 	warn    func(code, text string)
 	pts     map[int]*ptsSpan // by recording: the span of its captures' presentation times
 	softCap int64
+	grid    pipeline.GridLimitAgreement // the captures refused for their grid (Error.GridLimit)
 }
 
 // ptsSpan is the span of one recording's presentation times and the captures in it.
@@ -217,7 +222,7 @@ func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
 	case e.Located == 0:
 		e.Reason = NoCode
 	case e.HeadersRead == 0:
-		e.Reason = NoHeader
+		e.Reason, e.GridLimit = NoHeader, a.grid.Agreed()
 	case e.Calibration == 0:
 		e.Reason = NotCalibration
 	}
@@ -259,6 +264,7 @@ func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
 
 // capture adds one capture.
 func (a *analysis) capture(cp *pipeline.Capture, idx int) {
+	a.grid.Note(cp)
 	if cp.Finders {
 		a.errs.Located++
 	}

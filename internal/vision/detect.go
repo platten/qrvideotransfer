@@ -42,6 +42,8 @@ type FinderDetector struct {
 	grids      [][2]int          // distinct grids used during this Detect
 	gateFailed bool              // the last confirmed quad decoded a grid that failed the 1.5-pixel gate
 	grid       [2]int            // the grid the last Detect confirmed its quad through (Grid); zero when none
+	overLimit  bool              // a header read during this Detect claimed over MaxGridCells (GridLimit)
+	overHeader frame.Header      // the first such header
 	hidden     int               // the corner the last located quad predicted, or -1 with four in view
 	finders    bool              // a quad's header was read during this Detect (Refusal)
 	reject     frame.HeaderError // the strongest header refusal of this Detect (Refusal)
@@ -106,12 +108,23 @@ func (c *detectCluster) mod() float64 { return c.module / float64(c.hits) }
 // step finer. Last of all it looks on that scan for a mirror image of the code (mirrored). Refusal
 // then says what it saw.
 func (d *FinderDetector) Detect(f *video.Frame, prev *Quad) (Quad, bool) {
-	d.finders, d.reject, d.grid = false, frame.HeaderError{}, [2]int{}
+	d.finders, d.reject, d.grid, d.overLimit, d.overHeader = false, frame.HeaderError{}, [2]int{}, false, frame.Header{}
 	q, ok := d.detect(f, prev)
-	if ok {
-		d.finders, d.reject = true, frame.HeaderError{}
+	switch {
+	case ok:
+		d.finders, d.reject, d.overLimit, d.overHeader = true, frame.HeaderError{}, false, frame.Header{}
+	case d.overLimit:
+		d.finders = true // a header was read, whichever search read it (mirrored restores finders)
 	}
 	return q, ok
+}
+
+// GridLimit reports whether the last Detect, which reported no quad, refused a quad because a
+// header read on it claimed a grid of more than MaxGridCells cells, and the first header that did.
+// It is distinct from Refusal's reject: the header decoded and validated (FORMAT.md section 6),
+// and only the decoder's limit refused it; no layout was built for its grid.
+func (d *FinderDetector) GridLimit() (frame.Header, bool) {
+	return d.overHeader, d.overLimit
 }
 
 // detect is Detect.

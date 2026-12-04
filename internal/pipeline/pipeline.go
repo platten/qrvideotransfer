@@ -90,7 +90,10 @@ type ShortError struct {
 	FramesTotal int                // its code frames, F; 0 when no header was read
 	Descriptor  bool               // the stream descriptor was read
 	Reject      *frame.HeaderError // the refusal agreed by the captures (agreeCaptures), or nil
-	LockedRate  bool               // the camera is locked to the display rate (lockTrack)
+	// GridLimit is, when the refusal the captures agree on (as Reject's) is a grid over
+	// MaxDecodeGridCells, the first header that claimed one; nil otherwise, and Reject is then nil.
+	GridLimit  *frame.Header
+	LockedRate bool // the camera is locked to the display rate (lockTrack)
 	// Headers are the first header of each of the first 16 captures with one, of any transfer, in
 	// capture order, so that the caller can tell a calibration video (internal/calib), which the
 	// pipeline knows nothing of.

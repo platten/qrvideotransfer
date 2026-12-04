@@ -68,6 +68,9 @@ type captureResult struct {
 	// What the capture showed short of a code (failure diagnostics, DESIGN.md section 13).
 	finders bool              // a quad's header was read, whether or not it was refused
 	reject  frame.HeaderError // when no header was read: the strongest refusal (vision.SlotReader.ReadReason)
+	// gridLimit is, when nothing was located because a header claimed a grid over
+	// MaxDecodeGridCells, the first header that did (vision.FinderDetector.GridLimit); nil otherwise.
+	gridLimit *frame.Header
 	first   uint32            // the first header's frame index, when one was read
 	// For Scan (scan.go); Decode does not read them.
 	headers       []frame.Header // the headers read
@@ -119,13 +122,16 @@ func (w *captureWorker) process(f *video.Frame, index int) captureResult {
 	return r
 }
 
-// see runs the vision chain on f, filling r's key, first, located, cells, clean, finders and
-// reject, and calls each with the geometry of the confirmed grid (vision.FinderDetector.Grid) and
+// see runs the vision chain on f, filling r's key, first, located, cells, clean, finders, reject
+// and gridLimit, and calls each with the geometry of the confirmed grid (vision.FinderDetector.Grid) and
 // the descrambled soft bits, by bit position, of every code frame the capture shows.
 func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geometry, frame uint32, soft []int8)) {
 	q, ok := w.det.Detect(f, nil)
 	if !ok {
 		r.finders, r.reject = w.det.Refusal()
+		if h, over := w.det.GridLimit(); over {
+			r.gridLimit = &h
+		}
 		return
 	}
 	r.finders = true

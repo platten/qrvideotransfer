@@ -54,10 +54,13 @@ type keyCount struct {
 	n   int64
 }
 
-// refusalCount is a header refusal, the first seen, and how many captures gave it.
+// refusalCount is a header refusal, the first seen, and how many captures gave it. With grid set it
+// is the refusal of headers claiming a grid over MaxDecodeGridCells, whatever the grid, e.Header
+// the first such header; it is not a frame.HeaderError reason (FORMAT.md has none for it).
 type refusalCount struct {
 	e      frame.HeaderError
 	value  uint32
+	grid   bool
 	n      int64
 	spread bool // the refused headers named more than one frame index
 }
@@ -88,18 +91,24 @@ func (g *diagnostics) note(r *captureResult, key *params) {
 		if len(g.early) < agreeKinds {
 			g.early = append(g.early, keyCount{r.key, 1})
 		}
+	case r.gridLimit != nil: // the header passed its CRC and Validate; the decoder's limit refused it
+		g.refuse(frame.HeaderError{Header: *r.gridLimit}, 0, true)
 	case r.reject.Reason >= frame.HeaderReserved: // a Validate failure: the CRC passed
-		v := refusedValue(r.reject)
-		for i := range g.refusals {
-			if c := &g.refusals[i]; c.e.Reason == r.reject.Reason && c.value == v {
-				c.n++
-				c.spread = c.spread || r.reject.Header.FrameIndex != c.e.Header.FrameIndex
-				return
-			}
+		g.refuse(r.reject, refusedValue(r.reject), false)
+	}
+}
+
+// refuse counts one capture's refusal e, naming value v (refusalCount).
+func (g *diagnostics) refuse(e frame.HeaderError, v uint32, grid bool) {
+	for i := range g.refusals {
+		if c := &g.refusals[i]; c.grid == grid && c.e.Reason == e.Reason && c.value == v {
+			c.n++
+			c.spread = c.spread || e.Header.FrameIndex != c.e.Header.FrameIndex
+			return
 		}
-		if len(g.refusals) < agreeKinds {
-			g.refusals = append(g.refusals, refusalCount{r.reject, v, 1, false})
-		}
+	}
+	if len(g.refusals) < agreeKinds {
+		g.refusals = append(g.refusals, refusalCount{e: e, value: v, grid: grid, n: 1})
 	}
 }
 
@@ -146,8 +155,30 @@ func refusedValue(e frame.HeaderError) uint32 {
 	return uint32(h.GridX)<<11 | uint32(h.GridY)
 }
 
-// agreed returns the refusal the captures agree on (agreeCaptures), or nil.
+// agreed returns the header refusal the captures agree on (agreeCaptures), or nil; nil too when
+// what they agree on is the grid-cell limit (gridAgreed).
 func (g *diagnostics) agreed() *frame.HeaderError {
+	best := g.best()
+	if best == nil || best.grid {
+		return nil
+	}
+	e := best.e
+	return &e
+}
+
+// gridAgreed returns, when the refusal the captures agree on is the grid-cell limit, the first
+// header refused for it; nil otherwise.
+func (g *diagnostics) gridAgreed() *frame.Header {
+	best := g.best()
+	if best == nil || !best.grid {
+		return nil
+	}
+	h := best.e.Header
+	return &h
+}
+
+// best returns the refusal the captures agree on (agreeCaptures), or nil.
+func (g *diagnostics) best() *refusalCount {
 	if g.headers > 0 {
 		return nil
 	}
@@ -160,8 +191,7 @@ func (g *diagnostics) agreed() *frame.HeaderError {
 	if best == nil || best.n < agreeCaptures || 2*best.n < g.finders || !best.spread {
 		return nil
 	}
-	e := best.e
-	return &e
+	return best
 }
 
 // lockTrack tells a camera locked to the display rate from the captures of the decoded transfer
