@@ -72,8 +72,8 @@ func TestFitFinderOff(t *testing.T) {
 // search gives up after confirmGiveUp tries only while fewer than confirmMinAnchors are located,
 // and some pitches find that many false saddles early, after which every anchor is tried
 // (docs/SECURITY.md section 9.1). 960 x 540, 4 pixels per claimed cell against the real 8, was the
-// costliest of the claims measured; 2047 x 1012, the most cells within MaxGridCells at the widest
-// grid, allocates the most. Three claims per case, more than layoutFor keeps (confirmMaxLayouts),
+// costliest in the run of cycled claims (1280 x 720 alternating read highest in the first, uncycled
+// run); 2047 x 1012, the most cells within MaxGridCells at the widest grid, allocates the most. Three claims per case, more than layoutFor keeps (confirmMaxLayouts),
 // so that the cache never hides a layout's rebuild.
 var hostileGrid4KCases = []struct {
 	name   string
@@ -89,7 +89,7 @@ var hostileGrid4KCases = []struct {
 // (docs/SECURITY.md section 9.1).
 const hostileGrid4KMost = 8
 
-// TestDetectHostileGrid4K: the costliest of the claims measured inside the 1.5-pixel gate and
+// TestDetectHostileGrid4K: the costliest claims measured inside the 1.5-pixel gate and
 // MaxGridCells at 4K (docs/SECURITY.md section 9.1). A real 480 x 270 code at 8 pixels per cell
 // whose four header copies claim, call by call, each grid of a case of hostileGrid4KCases in turn.
 // Every claim passes the gate, so a layout is built and the anchors are searched, and a case cycles

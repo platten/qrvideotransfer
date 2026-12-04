@@ -2755,9 +2755,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
     65 s), and `internal/vision`'s hostile cost-ratio tests (every caller of `geomCostRatio`:
     `TestDetectHostileGrid`, `TestDetectHostileGrid4K`, `TestDetectThreeHostile`,
     `TestDetectThreeHostile4K`, `TestDetectMirroredHostile4K`) log instead of asserting their ratio,
-    which emulation distorts (the 4K header case read 7.3 to 7.7 against a native 4.5 to 5.0), while
-    their allocation bounds and refusals stay asserted (M7's third pull request); the step prints
-    that list and every bound it logged. Every other test asserts as it does natively.
+    which emulation distorts (the former 4K header claim, 2047 x 1012 alternating with 2046 x 1012,
+    read 7.3 to 7.7 under emulation against 4.5 to 5.0 natively in the same three-run diagnostic),
+    while their allocation bounds and refusals stay asserted (M7's third pull request); the step
+    prints that list and every bound it logged. Every other test asserts as it does natively.
   - An interrupt (Ctrl-C, SIGTERM) stops the running command, kills a Windows test binary and its
     engine workers by the binary's full path in this run's directory (never by image name, which
     would match another run's), reports the interruption once as INTERRUPTED, which fails the run
@@ -3495,15 +3496,16 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     presets and the calibration video at 1080p and 4K are at least 4 times inside it
     (`TestGridLimitMargins`). The vision cost tests at 4K now claim 2,047 x 1,012, the most cells
     within the limit at the widest grid; `TestDetectHostileGrid4K` also claims 960 x 540, the
-    costliest of the claims measured, each case cycling three claims, under a median bound of 8
-    rather than 6 (SECURITY.md section 9.1: cost follows the claim's pitch against the real cells,
-    not its cell count, and the costlier claims were always admitted, not measured). Alternative B (the 640 MiB stage budget, or condition 4's
-    ceiling, as the limit) stays rejected: it would refuse what custom encode and calibrate settings
-    write. (b) Memory is a stated limit, about 2 GiB of heap, the soft-bit store counting in it and
-    not in the 640 MiB model; nothing new is refused. (c) The in-process engine's reservations and
-    when the fallback happens are stated (SECURITY.md section 5). The time bound is stated per
-    capture and linear in captures (SECURITY.md section 9.5). `TestLocatedRecordingResources`
-    asserts each case's applied captures.
+    costliest in the run of cycled claims (1280 x 720 alternating read highest in the first,
+    uncycled run), each case cycling three claims, under a median bound of 8 rather than 6
+    (SECURITY.md section 9.1: cost follows the claim's pitch against the real cells, not its cell
+    count, and the costlier claims were always admitted, not measured). Alternative B (the 640 MiB
+    stage budget, or condition 4's ceiling, as the limit) stays rejected: it would refuse what
+    custom encode and calibrate settings write. (b) Memory is a stated limit, about 2 GiB of heap,
+    the soft-bit store counting in it and not in the 640 MiB model; nothing new is refused. (c) The
+    in-process engine's reservations and when the fallback happens are stated (SECURITY.md section
+    5). The time bound is stated per capture and linear in captures (SECURITY.md section 9.5).
+    `TestLocatedRecordingResources` asserts each case's applied captures.
 - **The 1.5-pixel gate could be bypassed (M7's third pull request, 2026-12-04; found by M7's second
   pull request, checked first in the third, test first).** `captureWorker.see` keyed a capture on
   the first header it read, `hs[0]`, and built the geometry (layout and mapping) and fitted the mesh
