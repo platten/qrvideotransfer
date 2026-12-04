@@ -235,7 +235,7 @@ func fuzzCorpus(args []string) error {
 func fuzzCorpusOne(t fuzzTarget, tags string, d time.Duration, parallel int, budget int64) error {
 	dir, err := output("go", "list", "-f", "{{.Dir}}", t.pkg)
 	if err != nil {
-		return fmt.Errorf("go list: %v: %s", err, dir)
+		return fmt.Errorf("go list: %w: %s", err, dir)
 	}
 	corpus := filepath.Join(strings.TrimSpace(dir), "testdata", "fuzz", t.name)
 	cache, err := os.MkdirTemp("", "qrvt-fuzz-corpus-")
@@ -271,7 +271,7 @@ func fuzzCorpusOne(t fuzzTarget, tags string, d time.Duration, parallel int, bud
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(corpus, e.name), b, 0o644); err != nil { //nolint:gosec // committed test data, read by everyone
+		if err := os.WriteFile(filepath.Join(corpus, e.name), b, 0o644); err != nil {
 			return err
 		}
 	}
