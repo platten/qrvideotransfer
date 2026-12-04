@@ -121,6 +121,16 @@ func geomCostSkip(t *testing.T) {
 // geomCostRounds is how many hostile runs geomCostRatio times, each between two real-code runs.
 const geomCostRounds = 15
 
+// The cost-ratio tests' bounds, as docs/SECURITY.md section 9.1 states them
+// (TestCostBoundsDocumented); TestDetectHostileGrid4K's is hostileGrid4KMost.
+const (
+	geomThreeMost      = 16       // TestDetectThreeHostile
+	geomThree4KMost    = 6        // TestDetectThreeHostile4K
+	geomGridMost       = 2        // TestDetectHostileGrid
+	geomMirrored4KMost = 6        // TestDetectMirroredHostile4K
+	geomCost4KAlloc    = 32 << 20 // bytes per Detect: the 4K tests and TestDetectThreeHostile
+)
+
 // geomPairRatios sets hostile run i against the mean of real-code runs i and i+1, the runs either
 // side of it (real holds one more run than hostile), and returns the smallest, median and largest of
 // those ratios.

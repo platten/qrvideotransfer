@@ -318,5 +318,5 @@ func TestDetectMirroredHostile4K(t *testing.T) {
 		g.Y = geomFakeCopies(t, c, gx, 1012, 0, 1, 2, 3)
 		planes = append(planes, geomMirrored(g).Y)
 	}
-	geomCostRatio(t, "4K mirrored header at the gate", geomCostReference(t, c), geomPlain(c, 0), planes, 6, 32<<20)
+	geomCostRatio(t, "4K mirrored header at the gate", geomCostReference(t, c), geomPlain(c, 0), planes, geomMirrored4KMost, geomCost4KAlloc)
 }

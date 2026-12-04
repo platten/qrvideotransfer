@@ -110,7 +110,7 @@ func TestDetectHostileGrid4K(t *testing.T) {
 			}
 			planes = append(planes, geomFakeCopies(t, c, g[0], g[1], 0, 1, 2, 3))
 		}
-		geomCostRatio(t, k.name, ref, geomPlain(c, 0), planes, hostileGrid4KMost, 32<<20)
+		geomCostRatio(t, k.name, ref, geomPlain(c, 0), planes, hostileGrid4KMost, geomCost4KAlloc)
 	}
 }
 
