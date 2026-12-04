@@ -65,11 +65,11 @@ func TestInspect(t *testing.T) {
 const inspectNoiseAlloc = 128 << 20
 
 // TestInspectNoise: Inspect is an entry point for hostile input, so a short noise recording at the
-// smallest size, 3 captures at 480 x 480, is inspected always (the 60 s and 1 GiB bound at 4K is
-// internal/pipeline's long-only TestInspectNoiseResources). It ends in the typed NotEnoughDataError
-// with nothing known and a nil StreamInfo, as documented when no header is read; it makes no shard
-// store and writes nothing, in the temporary folder or beside the recording; and it allocates
-// under a generous ceiling.
+// smallest size, 3 captures at 480 x 480, is inspected always (the 4K case, against the per-capture
+// figures of SECURITY.md section 9.5, is internal/pipeline's long-only TestInspectNoiseResources).
+// It ends in the typed NotEnoughDataError with nothing known and a nil StreamInfo, as documented
+// when no header is read; it makes no shard store and writes nothing, in the temporary folder or
+// beside the recording; and it allocates under a generous ceiling.
 func TestInspectNoise(t *testing.T) {
 	g := prng.SplitMix64{State: 9}
 	var noise []*video.Frame

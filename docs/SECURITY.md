@@ -444,7 +444,7 @@ capture at a time in the grid stage; it logs 8 captures at 7680 x 4320 of the 4K
 captures at 4K of a 2047 x 1393 grid end in the grid-cell refusal agreed, never staged, at most 2
 s a capture. Measured (M7's third pull request, development machine, GOMAXPROCS 16 and 32): the
 early completion, at its third capture, 648 and 672 MiB; the shortfall, 24 captures in 88.3 and
-91.2 s (3.7 and 3.8 s each), 975 and 998 MiB; 8K, 1,100 MiB, that transfer too complete at the
+91.2 s (3.7 and 3.8 s each), 975 and 998 MiB; 8K, 1,100 MiB, that transfer also completing at the
 third of its 8 captures; the refused grid, 0.03 s a capture, 311 MiB, nothing staged. **Correction
 (M7):** M3 recorded "24 captures in 12.3 s and 12.6 s, 834 and 883 MiB" for the 4K case as both
 bounds holding. That transfer completed at its third capture: the 24 were handed in, not applied,

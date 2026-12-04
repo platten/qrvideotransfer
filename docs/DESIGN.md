@@ -3524,7 +3524,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   the worker's cache after every capture). Headers that agree on the grid but differ in another
   field (session, modulation, inner code, frame count) are unchanged by the fix: the capture is
   keyed on the first header of the confirmed grid, whatever its other fields, and only headers with
-  exactly that key give phases; work stays bounded by the confirmed grid. Of the portrait grids,
+  exactly that key give phases; work stays bounded by the confirmed grid. **Open M7 item, severity
+  LOW:** headers that agree on the grid but differ in session, modulation or inner code can still
+  key a capture, a denial of service and never wrong output; a proposal for it is planned in a
+  later M7 pull request. Of the portrait grids,
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 
@@ -3542,6 +3545,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
   1) a capture); the vision chain runs single-threaded per capture (about 4 s a 4K-preset capture
   in modulation 1). No optimisation in M7 (M7, "Resource limits stated").
+- **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
+  documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
+  refuse it at encode before release.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
