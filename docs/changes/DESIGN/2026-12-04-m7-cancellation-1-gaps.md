@@ -11,5 +11,5 @@ failed on the windows-11-arm lint step, which passed on the same code in #81's o
 by ruling. Corrected on review: the 3.7 s is the worst of `TestMeasureCancelBeforeFrames`' own
 measurement, and against the 5 to 6 s inferred on the Intel macOS runner (no longer a target) the
 15 s is about 2.2 times; the already-cancelled count is one sample (14 to 26 of 50 seen); gap (a)
-notes that no shutdown is tied to a compilation; and the main-red record says the run was still in
-progress when written. SECURITY section 9.5 now says memory pressure could exceed the 15 s.
+notes that no shutdown is tied to a compilation; and the main-red record gives the run's final
+outcome: only that job failed. SECURITY section 9.5 now says memory pressure could exceed the 15 s.

@@ -3571,9 +3571,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 - **Main red at deda2be: a module download on windows-11-arm (2026-12-04).** Main's push run for
-  #81's merge (CI run 47416046956): one job had failed at the time of writing (check
-  (windows-11-arm)); the run's other jobs were still running then. It failed in step "Lint
-  (Windows)": the runner could not download a module, `charm.land/lipgloss/v2@v2.1.0: Get
+  #81's merge (CI run 47416046956) failed in one job, check (windows-11-arm), so the aggregate ci
+  result failed; every other job, the other four check jobs included, succeeded. It failed in step
+  "Lint (Windows)": the runner could not download a module, `charm.land/lipgloss/v2@v2.1.0: Get
   "https://proxy.golang.org/charm.land/lipgloss/v2/@v/v2.1.0.zip": dial tcp 142.251.40.113:443:
   bind: An operation on a socket could not be performed because the system lacked sufficient
   buffer space or because a queue was full.`, so the linter's typecheck failed, and lint itself
