@@ -300,6 +300,10 @@ being generated at test time instead. Done: nine clips committed, the rest gener
 (DESIGN §15, test videos).
 
 M5's exit does not stop for an owner step. After it, plan M7 and bring the plan to the designer.
+M5 is done (2026-12-03): the calibration exit matrix and the real-device harness on G1's three
+recordings passed, and so did the full long run but for one setup-script test, recorded and
+quarantined by the designer's ruling (DESIGN.md section 19, "M5's exit"); merging, stripe
+cancellation, moire and mirrored recordings are accepted on the simulator only.
 
 ### No M6, no G2
 
