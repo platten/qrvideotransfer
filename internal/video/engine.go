@@ -198,6 +198,11 @@ func EngineInstances() int { return cap(slots) }
 // exec implements runner. The instance sees the input file read-only through inputFS at /in, the
 // output directory at /out, and nothing else; it has no network.
 func (e *engine) exec(ctx context.Context, j *job, m *meter) (int, error) {
+	// A select picks a free slot as readily as an ended context; once started, an instance cannot be
+	// stopped until its memory is reserved, so a caller already cancelled starts none.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	m.waiting.Add(1)
 	tokens := slots // the token goes back where it came from, even if a test swaps the channel
 	select {
