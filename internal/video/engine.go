@@ -62,7 +62,7 @@ func loadEngine(ctx context.Context, cacheDir string, guarded bool) (*engine, er
 	if e := engines.m[k]; e != nil {
 		return e, nil
 	}
-	e, err := newEngine(ctx, cacheDir, guarded)
+	e, err := compileEngine(ctx, cacheDir, guarded)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +72,9 @@ func loadEngine(ctx context.Context, cacheDir string, guarded bool) (*engine, er
 	engines.m[k] = e
 	return e, nil
 }
+
+// compileEngine is newEngine; tests replace it to hold a compilation.
+var compileEngine = newEngine
 
 // engineWasm decompresses the module and checks its hash.
 func engineWasm() ([]byte, error) {
