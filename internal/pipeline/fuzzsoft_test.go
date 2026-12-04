@@ -118,8 +118,15 @@ type softFixture struct {
 	want  map[string][32]byte
 }
 
+// softShared is the fixture, made once per test binary for TestDecodeSoftSeeds and FuzzDecodeSoft,
+// which never run at once; it is read only.
+var softShared *softFixture
+
 func newSoftFixture(tb testing.TB) *softFixture {
 	tb.Helper()
+	if softShared != nil {
+		return softShared
+	}
 	in, want := writeInputs(tb, 50, 2500)
 	path, res := encodeRaw(tb, profile480(in))
 	frames, _ := readFrames(tb, video.NewRaw(), path)
@@ -135,6 +142,7 @@ func newSoftFixture(tb testing.TB) *softFixture {
 		}
 		sf.key, sf.truth[r.phases[0].frame] = r.key, r.phases[0].soft
 	}
+	softShared = sf
 	return sf
 }
 
