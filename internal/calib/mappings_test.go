@@ -188,7 +188,7 @@ func TestPlanMappingsBound(t *testing.T) {
 						n += int64(len(Inners)) * mappingBytes(gx*gy*mod.BitsPerCell)
 					}
 				}
-				bound[i][gx*g+gy] = uint32(n) //nolint:gosec // under 4 GiB: at most 9 segments of 3 mappings of 2047 x 2047 x 2 bits
+				bound[i][gx*g+gy] = uint32(n) // under 4 GiB: condition 4 keeps a segment under 3 million bits
 			}
 		}
 	}
