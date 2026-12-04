@@ -51,6 +51,8 @@ type Analysis struct {
 	Established *Recommendation
 	Warnings    []pipeline.Warning
 	Captures    int64
+
+	early int // tests: the open frames decoded early to stay within the soft-bit cap
 }
 
 // Reason says why Analyze found no calibration video it could measure.
@@ -136,7 +138,8 @@ type analysis struct {
 	llr     []int8
 	shard   []byte
 	open    map[uint32]*openFrame
-	held    int64
+	held    int64 // the open frames' soft bits and every frame mapping built (mappingBytes)
+	early   int   // open frames decoded early to stay within softCap (finaliseOldest)
 	done    map[uint32]*frameState
 	segs    []segStats
 	errs    Error
@@ -161,23 +164,11 @@ type ptsSpan struct {
 // half weight (DESIGN.md section 7, rule 7), and the frame is decoded with every inner code once
 // two captures have passed without it. A codeword counts as decoded only when it decodes to the
 // all-zero codeword (on the coset of the all-zero shard's codeword), never merely when the inner
-// code converges. Several recordings add up per segment. The summed soft bits held stay within
-// pipeline.MaxSoftBytes: the frames seen longest ago are decoded first. It returns the steps and
-// Recommend's choice, or an *Error when there is none.
+// code converges. Several recordings add up per segment. The summed soft bits held, with every
+// frame mapping built, stay within pipeline.MaxSoftBytes: the frames seen longest ago are decoded
+// first. It returns the steps and Recommend's choice, or an *Error when there is none.
 func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
-	a := &analysis{c: c, maps: map[[2]int]*frame.Mapping{}, open: map[uint32]*openFrame{}, done: map[uint32]*frameState{},
-		pts: map[int]*ptsSpan{}, softCap: c.softCap}
-	if a.softCap <= 0 {
-		a.softCap = pipeline.MaxSoftBytes
-	}
-	for k, id := range Inners {
-		a.codes[k], _ = ldpc.New(id)
-		zero := make([]byte, a.codes[k].ShardSize())
-		a.coset[k] = make([]byte, (a.codes[k].N()+7)/8)
-		a.codes[k].Encode(a.coset[k], zero)
-	}
-	a.llr = make([]int8, frame.LDPCN)
-	a.shard = make([]byte, 256)
+	a := newAnalysis(c)
 	var warnings []pipeline.Warning
 	a.warn = func(code, text string) {
 		for _, w := range warnings {
@@ -230,7 +221,7 @@ func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
 		return nil, &e
 	}
 	out := &Analysis{Plan: *a.plan, Camera: camera(c.Recordings, res.Probes), Captures: res.Captures,
-		Recordings: recordings(c.Recordings, res.Probes)}
+		Recordings: recordings(c.Recordings, res.Probes), early: a.early}
 	a.recompressed(out.Recordings)
 	a.exposure(out.Camera)
 	a.warnings(res.Probes)
@@ -260,6 +251,24 @@ func Analyze(ctx context.Context, c AnalyzeConfig) (*Analysis, error) {
 	}
 	out.Recommendation = r
 	return out, nil
+}
+
+// newAnalysis returns an analysis of nothing yet, with c's soft-bit cap.
+func newAnalysis(c AnalyzeConfig) *analysis {
+	a := &analysis{c: c, maps: map[[2]int]*frame.Mapping{}, open: map[uint32]*openFrame{}, done: map[uint32]*frameState{},
+		pts: map[int]*ptsSpan{}, softCap: c.softCap}
+	if a.softCap <= 0 {
+		a.softCap = pipeline.MaxSoftBytes
+	}
+	for k, id := range Inners {
+		a.codes[k], _ = ldpc.New(id)
+		zero := make([]byte, a.codes[k].ShardSize())
+		a.coset[k] = make([]byte, (a.codes[k].N()+7)/8)
+		a.codes[k].Encode(a.coset[k], zero)
+	}
+	a.llr = make([]int8, frame.LDPCN)
+	a.shard = make([]byte, 256)
+	return a
 }
 
 // capture adds one capture.
@@ -310,6 +319,10 @@ func (a *analysis) capture(cp *pipeline.Capture, idx int) {
 		a.add(si, seg, ph, idx)
 	}
 }
+
+// mappingBytes is what a frame mapping of bits bit positions holds, as counted against the
+// soft-bit cap: its permutation, 4 bytes per bit position, and 8 KiB for the rest.
+func mappingBytes(bits int) int64 { return 4*int64(bits) + 8<<10 }
 
 // mapping returns the mapping of segment si decoded with inner code k.
 func (a *analysis) mapping(si int, seg Segment, k int) *frame.Mapping {
@@ -377,6 +390,7 @@ func (a *analysis) finaliseOldest() {
 		}
 	}
 	a.decode(oldest, a.open[oldest])
+	a.early++
 }
 
 // decode decodes frame f's summed soft bits with every inner code on the coset of the all-zero
