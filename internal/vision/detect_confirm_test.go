@@ -139,8 +139,8 @@ func geomFakeGrid(t *testing.T, c *geomCode, gridX, gridY int) []uint16 {
 // TestDetectHostileGrid: a frame whose header claims a 2047 x 2047 grid, alternating with 2047 x
 // 2046 from call to call, is never located; each Detect allocates at most 16 MB for an 848 x 480
 // frame (a 2047 x 2047 layout alone allocates about 22 MB) and takes at most twice as long as
-// locating the real code in the same process. The grid fails the 1.5-pixel gate, so the
-// three-finder path is not tried either.
+// locating the real code in the same process. The grid exceeds MaxGridCells, and would fail the
+// 1.5-pixel gate besides, so no layout is built and the three-finder path is not tried either.
 func TestDetectHostileGrid(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 212, 120, 4, 2, 1, 26)

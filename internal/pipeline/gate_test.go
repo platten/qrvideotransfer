@@ -94,13 +94,15 @@ func TestSeeConfirmedGrid(t *testing.T) {
 }
 
 // forgedFrames encodes a transfer with the 480 profile (a 212 x 120 grid at 4 pixels a cell) and
-// returns its frames, each with header copy 0 repainted to claim the grid of each of grids in turn,
-// the frame's own header otherwise; with the layout and the inputs' hashes.
-func forgedFrames(t *testing.T, grids ...[2]uint16) (forged []*video.Frame, l *frame.Layout, want map[string][32]byte) {
+// returns its frames, each with the listed header copies repainted to claim the grid of each of
+// grids in turn, the frame's own header otherwise; with the true frames, the layout and the
+// inputs' hashes.
+func forgedFrames(t *testing.T, copies []int, grids ...[2]uint16) (forged, plain []*video.Frame, l *frame.Layout,
+	want map[string][32]byte) {
 	t.Helper()
 	in, want := writeInputs(t, 93, 6000)
 	path, _ := encodeRaw(t, profile480(in))
-	plain, _ := readFrames(t, video.NewRaw(), path)
+	plain, _ = readFrames(t, video.NewRaw(), path)
 	for i, f := range plain {
 		var det vision.FinderDetector
 		q, ok := det.Detect(f, nil)
@@ -122,9 +124,9 @@ func forgedFrames(t *testing.T, grids ...[2]uint16) (forged []*video.Frame, l *f
 		if err := h.Validate(); err != nil {
 			t.Fatal(err)
 		}
-		forged = append(forged, paintCopies(f, l, 4, h, 0))
+		forged = append(forged, paintCopies(f, l, 4, h, copies...))
 	}
-	return forged, l, want
+	return forged, plain, l, want
 }
 
 // mirrorFrame returns f mirrored left to right, as a front camera films it.
@@ -174,7 +176,7 @@ func coverFinder(f *video.Frame, l *frame.Layout, cell int, k frame.Corner) *vid
 // four-finder path, the mirrored path and the three-finder path (the bottom-right finder covered):
 // every capture is located through the true grid and keyed on it.
 func TestDecodeForgedCopy(t *testing.T) {
-	forged, l, want := forgedFrames(t, [2]uint16{1000, 565})
+	forged, _, l, want := forgedFrames(t, []int{0}, [2]uint16{1000, 565})
 	for _, path := range []struct {
 		name  string
 		frame func(*video.Frame) *video.Frame
@@ -201,7 +203,7 @@ func TestDecodeForgedCopy(t *testing.T) {
 // build a geometry for any grid but the true one. A geometry built goes first in the worker's cache,
 // which is checked after every capture; each capture is located and keyed on the true grid.
 func TestSeeRotatingForgedGrids(t *testing.T) {
-	forged, l, _ := forgedFrames(t, [2]uint16{300, 120}, [2]uint16{1000, 565}, [2]uint16{2047, 1393})
+	forged, _, l, _ := forgedFrames(t, []int{0}, [2]uint16{300, 120}, [2]uint16{1000, 565}, [2]uint16{2047, 1393})
 	var w captureWorker
 	for i, f := range forged[:min(len(forged), 9)] {
 		var r captureResult

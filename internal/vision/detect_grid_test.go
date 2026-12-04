@@ -6,23 +6,6 @@ import (
 	"github.com/platten/qrvideotransfer/internal/video"
 )
 
-// geomMirror returns f mirrored left to right, as a front camera films it.
-func geomMirror(f *video.Frame) *video.Frame {
-	g := &video.Frame{W: f.W, H: f.H, Bits: f.Bits, Y: make([]uint16, len(f.Y)), Cb: make([]uint16, len(f.Cb)),
-		Cr: make([]uint16, len(f.Cr))}
-	flip := func(dst, src []uint16, w, h int) {
-		for y := range h {
-			for x := range w {
-				dst[y*w+x] = src[y*w+w-1-x]
-			}
-		}
-	}
-	flip(g.Y, f.Y, f.W, f.H)
-	flip(g.Cb, f.Cb, f.W/2, f.H/2)
-	flip(g.Cr, f.Cr, f.W/2, f.H/2)
-	return g
-}
-
 // TestDetectGrid: Grid reports the grid Detect confirmed the quad through, not the grid of the first
 // header read. Header copy 0 of a 212 x 120 code at 4 pixels a cell is repainted to claim another
 // grid: 200 x 120, which passes the 1.5-pixel gate, or 1000 x 565, which fails it. Through the
@@ -38,7 +21,7 @@ func TestDetectGrid(t *testing.T) {
 			frame func(*video.Frame) *video.Frame
 		}{
 			{"four finders", traceClockwise, func(f *video.Frame) *video.Frame { return f }},
-			{"mirrored", traceMirrored, geomMirror},
+			{"mirrored", traceMirrored, geomMirrored},
 			{"three finders", traceThree, func(f *video.Frame) *video.Frame {
 				geomPaintDisc(f, want.Centres[3].X, want.Centres[3].Y, 12*float64(c.pitch), 235)
 				return f

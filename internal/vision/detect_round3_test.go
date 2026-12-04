@@ -67,16 +67,16 @@ func TestFitFinderOff(t *testing.T) {
 	}
 }
 
-// TestDetectHostileGrid4K: the worst case inside the 1.5-pixel gate at 4K. A real 480 x 270 code at
-// 8 pixels per cell whose four header copies claim 2047 x 1393, alternating with 2046 x 1393, so
-// that a layout is built and the anchors are searched on every call. It is never located; each
-// Detect allocates at most 32 MB and takes at most 6 times as long as locating the real code in the
-// same process.
+// TestDetectHostileGrid4K: the worst case inside the 1.5-pixel gate and MaxGridCells at 4K. A real
+// 480 x 270 code at 8 pixels per cell whose four header copies claim 2047 x 1012, the most grid
+// cells within the limit at the widest grid, alternating with 2046 x 1012, so that a layout is
+// built and the anchors are searched on every call. It is never located; each Detect allocates at
+// most 32 MB and takes at most 6 times as long as locating the real code in the same process.
 func TestDetectHostileGrid4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 37)
-	a := geomFakeCopies(t, c, 2047, 1393, 0, 1, 2, 3)
-	b := geomFakeCopies(t, c, 2046, 1393, 0, 1, 2, 3)
+	a := geomFakeCopies(t, c, 2047, 1012, 0, 1, 2, 3)
+	b := geomFakeCopies(t, c, 2046, 1012, 0, 1, 2, 3)
 	geomCostRatio(t, "4K header at the gate", geomCostReference(t, c), geomPlain(c, 0), [][]uint16{a, b}, 6, 32<<20)
 }
 

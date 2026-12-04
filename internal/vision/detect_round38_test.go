@@ -9,12 +9,13 @@ import (
 
 // TestThreeFindersBesideGateFailure: a 2400 x 900 frame holding a real 320 x 180 code (4 pixels
 // per cell) with one finder covered, and beside it a small 212 x 120 code whose header claims
-// 2047 x 1393, which fails the 1.5-pixel gate. A gate failure counts against the quad that met it
-// only, so the real code is still located from three finders, for each covered corner.
+// 1000 x 565, which fails the 1.5-pixel gate (it is within MaxGridCells, so the gate, not the limit,
+// refuses it). A gate failure counts against the quad that met it only, so the real code is still
+// located from three finders, for each covered corner.
 func TestThreeFindersBesideGateFailure(t *testing.T) {
 	real := geomNewCode(t, 320, 180, 4, 2, 1, 42)
 	small := geomNewCode(t, 212, 120, 4, 2, 1, 43)
-	smallY := geomFakeCopies(t, small, 2047, 1393, 0, 1, 2, 3)
+	smallY := geomFakeCopies(t, small, 1000, 565, 0, 1, 2, 3)
 	const w, h = 2400, 900
 	const rx, ry, sx, sy = 0, 90, 1500, 200
 	want := geomPlainQuad(real)

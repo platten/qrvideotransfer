@@ -112,10 +112,10 @@ func TestDetectThreeHostile(t *testing.T) {
 }
 
 // TestDetectThreeHostile4K: the costly three-finder path at 4K. A real 480 x 270 code at 8 pixels
-// per cell, its bottom-right finder covered, whose four header copies claim 2047 x 1393 (inside the
-// 1.5-pixel gate, so a layout is built and the anchors are searched), alternating with 2046 x 1393,
-// is never located; each Detect allocates at most 32 MB and takes at most 6 times as long as
-// locating the real code in the same process.
+// per cell, its bottom-right finder covered, whose four header copies claim 2047 x 1012 (inside the
+// 1.5-pixel gate and MaxGridCells, so a layout is built and the anchors are searched), alternating
+// with 2046 x 1012, is never located; each Detect allocates at most 32 MB and takes at most 6 times
+// as long as locating the real code in the same process.
 func TestDetectThreeHostile4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 40)
@@ -123,7 +123,7 @@ func TestDetectThreeHostile4K(t *testing.T) {
 	var planes [][]uint16
 	for _, gx := range []int{2047, 2046} {
 		g := geomPlain(c, 0)
-		g.Y = geomFakeCopies(t, c, gx, 1393, 0, 1, 2, 3)
+		g.Y = geomFakeCopies(t, c, gx, 1012, 0, 1, 2, 3)
 		geomPaintDisc(g, q.Centres[3].X, q.Centres[3].Y, 12*float64(c.pitch), 235)
 		planes = append(planes, g.Y)
 	}
