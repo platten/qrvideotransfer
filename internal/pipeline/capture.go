@@ -71,7 +71,7 @@ type captureResult struct {
 	// gridLimit is, when nothing was located because a header claimed a grid over
 	// MaxDecodeGridCells, the first header that did (vision.FinderDetector.GridLimit); nil otherwise.
 	gridLimit *frame.Header
-	first   uint32            // the first header's frame index, when one was read
+	first     uint32 // the first header's frame index, when one was read
 	// For Scan (scan.go); Decode does not read them.
 	headers       []frame.Header // the headers read
 	pixelsPerCell float64        // camera pixels per cell side, from the mesh, when located

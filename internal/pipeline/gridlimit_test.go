@@ -98,7 +98,9 @@ func TestDecodeGridLimit(t *testing.T) {
 	if len(forged) < 3 {
 		t.Fatalf("%d frames, want at least 3", len(forged))
 	}
-	unpack := func() payload.UnpackOptions { return payload.UnpackOptions{OutputDir: filepath.Join(t.TempDir(), "out")} }
+	unpack := func() payload.UnpackOptions {
+		return payload.UnpackOptions{OutputDir: filepath.Join(t.TempDir(), "out")}
+	}
 	rec := writeRaw(t, forged, 12)
 	d, err := decodeWith(t, DecodeConfig{Recordings: []string{rec}, Backend: video.NewRaw(), TempDir: t.TempDir(),
 		Unpack: unpack()})

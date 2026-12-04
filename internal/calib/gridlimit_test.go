@@ -61,7 +61,7 @@ func overLimitFrames(t *testing.T, idxs []uint32) []*video.Frame {
 				if bits[s] {
 					v = 235
 				}
-				px := l.Slot(frame.Corner(cp), s/4, s%4).Pixels(4) //nolint:gosec // cp is 0..3
+				px := l.Slot(frame.Corner(cp), s/4, s%4).Pixels(4)
 				for y := px.Min.Y; y < px.Max.Y; y++ {
 					for x := px.Min.X; x < px.Max.X; x++ {
 						f.Y[y*f.W+x] = v

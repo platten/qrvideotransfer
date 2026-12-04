@@ -21,7 +21,7 @@ func paintCopies(f *video.Frame, l *frame.Layout, cell int, h frame.Header, copi
 			if bits[s] {
 				v = 235
 			}
-			r := l.Slot(frame.Corner(cp), s/4, s%4).Pixels(cell) //nolint:gosec // cp is 0..3
+			r := l.Slot(frame.Corner(cp), s/4, s%4).Pixels(cell)
 			for y := r.Min.Y; y < r.Max.Y; y++ {
 				for x := r.Min.X; x < r.Max.X; x++ {
 					g.Y[y*g.W+x] = v
