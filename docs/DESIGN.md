@@ -3456,16 +3456,37 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   established. A bounded code reading found the cancel path sound and the same on every platform:
   `Concat` feeds the engine through an in-memory pipe and closes it when the context is cancelled
   (`internal/video/ff.go:197-202`), which ends the guest's read of its input at once; no file on
-  the path has a build tag. The 15 s allowance may be tight under the race detector on that
-  runner; it changes only in a later pull request that touches `internal/video`. The reading found
-  two cancellability gaps, to be judged in the security pass:
-  - (a) `loadEngine` takes the global engines lock and compiles while holding it, without
-    honouring the context (`internal/video/engine.go:58-65`; the runtime and the compilation at
-    113-117).
-  - (b) Engine instantiation and start-up cannot be interrupted: `engine.go`'s `exec`, then
-    `wasm.Run` (line 208), and the 512 MiB allocation of linear memory (`memory.go:36`).
+  the path has a build tag. The reading found two cancellability gaps, judged in M7's fourth pull
+  request:
+  - (a) `loadEngine` took the global engines lock and compiled while holding it, without
+    honouring the context. **Closed:** the lock now guards only the map of engines; the first
+    caller starts the compilation in its own goroutine, and each caller waits for it or for its
+    own context. A cancelled caller returns at once (under 1 ms; `TestLoadEngineCancel` asserts
+    1 s), engines of other keys compile alongside, an abandoned compilation is kept for the next
+    caller (`TestLoadEngineAbandoned`) and a failed one is not (`TestLoadEngineFailureNotKept`).
+  - (b) Engine instantiation and start-up cannot be interrupted: `exec`, then `wasm.Run`, and the
+    512 MiB allocation of linear memory. **Stated, not fixed** (SECURITY.md section 5, "Engine
+    load", and section 9.5). Measured with `TestMeasureCancelBeforeFrames` (run on request,
+    `QRVT_CANCEL_MEASURE=1`, in no CI job), cancelling across start-up to just past the first
+    frame, on the development machine. Under load (4 or 2 CPUs pinned, race detector on, four
+    goroutines allocating 64 MiB buffers alongside, 30 cancellations per path): a worker decode
+    returned at worst 774 ms (4 CPUs) and 967 ms (2 CPUs) after its cancellation; an in-process
+    instance cancelled during its reservation and module set-up, 958 ms and 3.68 s (guarded) and
+    1.28 s and 2.98 s (trusted, fed as `Concat` is); after the reservation, at most 737 ms and
+    871 ms. Unloaded (4 CPUs pinned, no race detector, 15 per path): about 10 ms for a worker,
+    705 ms worst for an in-process instance, all of it in the reservation. No guest code runs and
+    no input is read in that window, so a recording cannot lengthen it, and `EngineLoadLimit`
+    bounds it formally. Returning early instead, while the instance finishes in the background,
+    was rejected: it would hold the memory and the slot after the caller returned, and a trusted
+    guest could still write to a folder its caller is removing. **Fixed alongside:** a caller
+    whose context had already ended could still start an instance or a worker, because the select
+    that takes a slot picks a free slot as readily as an ended context (14 of 50 worker calls
+    started a process); both now check the context first (`TestExecCancelledStartsNoInstance`,
+    `TestWorkerCancelledStartsNoProcess`).
 
-  The bound they affect is how long a cancel can take before any frame is read.
+  **`TestConcatCancel` keeps its 15 s**, now derived from that bound: the worst loaded
+  reservation tail, 3.7 s, plus about 0.9 s to exit after it, is 4.6 s, and 15 s is about three
+  times that.
 - **Resource limits stated (M7's second and third pull requests, 2026-12-04).** M7's second pull
   request measured the decode on the development machine (16 CPUs, 15.4 GiB, Linux under WSL2;
   per capture pinned to 4 CPUs, the warm median of 5; whole decodes at GOMAXPROCS 16, the median of
