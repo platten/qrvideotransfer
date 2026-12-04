@@ -2563,6 +2563,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
     (20,000 frames per rate) and `TestShortenedErrorRate` (20,000 frames per check).
   - `internal/fec/conv`: `TestCorrectsThreeErrors`, exhaustive over three errors.
   - `spikes/pattern`: `TestAnalyseSimulated` at 96 captures.
+  - `tools/dev`, long only: `TestSetupShBoundedCleansUp`, quarantined out of CI at M5's exit as
+    timing-sensitive (section 19, M8, "The setup-script test's flake").
   Race-step timings are quoted only from runs that retested the packages, never from output that
   shows them as `(cached)`.
 - **The real-device harness (M5's second pull request; the owner's machine only, never in CI).**
@@ -2765,7 +2767,7 @@ writing each package format by hand.
 | M3 | Pipeline, public API, merging of recordings, hostile-input suite; check that the digital loopback still passes with margin when the glare rule discards 1.46-2.80% of black-and-white cells of a perfect frame, mean about 2.1% (section 10, step 4). `tools/dev testvideos` and the committed "as filmed" clips moved to M5, and the fuzz corpora to M7 (designer's ruling, 2026-11-19) |
 | M4 | `calibrate`, `inspect`, profiles, failure guidance; seven sequential pull requests, listed in IMPLEMENTATION_PROMPT.md (M4) |
 | G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at two settings (four greys `normal` and four greys `fast`), both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB and 10 MB samples, a 50 MB sample, a second phone, a deliberate mid-loop start |
-| M5 | In progress. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only (merging done, simulated only, section 19); moire detection and distance advice in `calibrate read` (done, simulated only, section 19); inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1; closed in M5 as after v1, measured on real footage, section 19); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
+| M5 | Done (2026-12-03; the exit check is in section 19, "M5's exit"). Every G1 recording decodes on the real-device harness; merging, stripe cancellation, moire detection and mirrored recordings are done on the simulator only, not verified on real footage. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only (merging done, simulated only, section 19); moire detection and distance advice in `calibrate read` (done, simulated only, section 19); inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1; closed in M5 as after v1, measured on real footage, section 19); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
 | M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
 | M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time |
 
@@ -3145,7 +3147,9 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   differently. The simulator's fringes are plane waves of one period; real moire of several
   beats, and the sub-pixel stripes the simulator can draw, are not tested.
   **A false `Moire` warning on a real recording is possible and unmeasured.** It is to be looked
-  at when the real recordings are next run at M5's exit, if the owner permits that run.
+  at when the real recordings are next run at M5's exit, if the owner permits that run. **At M5's
+  exit** (below) the owner permitted it, and no `Moire` warning was raised on Phone A's
+  calibration recording; the threshold stays simulator-derived, not checked on real moire.
 - **Merging several recordings (M3, done in M5 on the simulator only).** Built in M3 (section 10,
   "Merging and resuming"; section 7, rule 7): recordings are read in order into one decode's
   accumulators and shard store, keyed by session and frame index, and the capture count jumps by
@@ -3224,6 +3228,60 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   on linux/arm64 under emulation (section 16); darwin/arm64 and Windows were not compared, and no
   CI job regenerates (the always-on tests hash and decode the committed bytes). Under the race
   detector the always-on decode is skipped (13.5 s there, 1.9 s without).
+- **M5's exit (2026-12-03, on main at 62c9f05). Done.** Three steps, run one after the other on
+  the 16-thread development machine, uncached:
+  1. **The full long run** (`go run ./tools/dev test -long`, section 17). Every package passed
+     except one `tools/dev` test, `TestSetupShBoundedCleansUp/sh`, which reported "a watchdog's
+     sleep ... outlived bounded by 5 s" (the test's log also read "0 interrupts met the residual
+     window before the trap", which is not a failure). By the designer's ruling the step counts as
+     passed with the failure recorded; the test is now long only, out of CI (section 19, M8,
+     "The setup-script test's flake"). Per package:
+
+     | Package | Time | Package | Time |
+     | --- | --- | --- | --- |
+     | root | 2,289.5 s | `internal/frame` | 1.1 s |
+     | `internal/calib` | 665.9 s | `internal/modem` | 0.01 s |
+     | `internal/channel` | 0.2 s | `internal/payload` | 74.3 s |
+     | `internal/cli` | 63.8 s | `internal/pipeline` | 901.1 s |
+     | `internal/cli/ui` | 1.4 s | `internal/prng` | 0.01 s |
+     | `internal/fec` | 0.5 s | `internal/render` | 1.3 s |
+     | `internal/fec/conv` | 36.1 s | `internal/video` | 174.8 s |
+     | `internal/fec/ldpc` | 2,487.0 s | `internal/vision` | 2,673.2 s |
+     | `internal/fec/rs` | 1.2 s | `spikes/pattern` | 78.6 s |
+
+  2. **The calibration exit matrix** (`TestCalibrationRecommends` with `QRVT_CAL_MATRIX=1`,
+     section 13, M4's exit criterion): passed in 12,260 s, the calibration video made in 63 s. On
+     every preset but `harsh` the best established step is section 11's setting itself (distance
+     0); `harsh` is logged only:
+
+     | Preset | Time | Best established | Primary recommendation |
+     | --- | --- | --- | --- |
+     | `ideal` | 1,755 s | 30 fps, 4-pixel cells, four greys `normal`, 288,000 B/s | 30 fps, 4-pixel cells, colour `fast`, measured, distance 2 |
+     | `tripod` | 2,016 s | as `ideal` | as `ideal` |
+     | `handheld` | 2,202 s | as `ideal` | as `ideal` |
+     | `iphone-hdr` | 2,200 s | 30 fps, 4-pixel cells, four greys `normal` | as `ideal` |
+     | `budget-android` | 3,316 s | 12 fps, 8-pixel cells, four greys `normal`, 28,416 B/s | the same setting, not measured |
+     | `harsh` | 706 s | logged only | logged only |
+
+     Simulated only: the matrix films the simulator's presets, not a real camera.
+  3. **The real-device harness** (`go run ./tools/dev realdevice`, section 17), the one run the
+     owner approved, read-only on the recordings: passed in 3,910 s. All three entries pass with
+     no warning of any kind, `Moire` included, so the false `Moire` warning left open above was
+     not raised on Phone A's calibration recording. The margins are identical to the first run's
+     (2026-11-30, "The real-device harness", above); the wall times are this run's:
+
+     | Recording | Result | Wall | Frames seen | Clean | Captures applied | Tail | Warnings |
+     | --- | --- | --- | --- | --- | --- | --- | --- |
+     | Phone A, sample 1 | pass, output SHA-256 as expected | 11 min 32 s | 895 of 1,000 | 90.5% | 1,859 of 2,131 | 533 ms, 1 capture ahead | none |
+     | Phone A, sample 2 | pass, output SHA-256 as expected | 9 min 24 s | 703 of 816 | 81.8% | 1,503 of 1,798 | 29 ms, none ahead | none |
+     | Phone A, calibration | pass, the expected recommendation and best established setting | 44 min 15 s | 2,434 of 2,544 (over the steps) | | 5,282 of 5,282 | | none |
+
+     The calibration recommends 30 fps, 8-pixel cells, four greys `fast`, 262.4 KiB/s, measured;
+     best established, four greys `normal`, 215.6 KiB/s, as on 2026-11-30.
+
+  What M5's exit rests on the simulator only, not on real footage: merging several recordings,
+  stripe cancellation, moire detection and its 0.04 threshold, mirrored recordings, and every
+  G1 take that was not filmed (the opening of this group). No planning figure changed at the exit.
 
 #### M7: final security pass
 
@@ -3391,6 +3449,25 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   watchdog limit). By the designer's ruling it was not rerun or diagnosed; the next pull
   request's single CI run (the synthetic clips, M5) clears main. **M8 tidy:** make or quarantine
   `TestSetupShBoundedCleansUp` so that it cannot flake.
+- **The setup-script test's flake: quarantined at M5's exit (2026-12-03), the fix still M8.**
+  `TestSetupShBoundedCleansUp` failed a second time, under sh in M5's full long run on the
+  development machine: after 20 calls of `bounded` over a command that ends at once, "a watchdog's
+  sleep ... outlived bounded by 5 s". The run's other quoted line, "0 interrupts met the residual
+  window before the trap", is the test's log, not a failure. By the designer's ruling it got one
+  look, at the test and at `setup.sh`'s `bounded` and watchdog path, and no cause was plain from
+  reading: each order of the watchdog's TERM against its sleep's fork appears covered by `b_stop`
+  and by `pkill -P`, and whether a sleep can still escape (for example a TERM that reaches the
+  forked sleep before it starts) would take an investigation, which was not opened; the dash
+  failure on the CI runner (a `tmp.*` folder in the marker folder's place) is not explained by
+  reading either. So it is not known whether this is a test-timing flake or a small defect of
+  `setup.sh` (a watchdog sleep left running after `bounded` returns). **Quarantine:** the test runs
+  only with `QRVT_LONG_TESTS=1`, which no CI job sets (section 17), so it no longer runs in CI.
+  `setup.sh` is unchanged, and the other `bounded` tests stay always on. tools/dev's long tests at
+  `-count=20` after the change passed in 654.5 s locally: the test 20 of 20 times, 60 of 60 under
+  sh, dash and bash, with no interrupt meeting the residual window. That does not show the flake
+  gone; it was not seen here before either. **M8, still:** find the cause and make the
+  test unable to flake, fixing `setup.sh` if a sleep does outlive `bounded`; then return the test
+  to the always-on suite.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
   then passed its 15-minute limit at 7047ce1 with no test failed (`internal/payload` 528 s), and
