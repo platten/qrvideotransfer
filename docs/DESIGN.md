@@ -2473,16 +2473,18 @@ linux/amd64. darwin/arm64 and Windows were not run.
   the pinned module (checked by the module checksum database) and the vulnerability database,
   which stays current, as the scan needs. Its limit stays 5 minutes (locally 3.2 s warm).
   The detector's hostile-cost tests (`TestDetectThreeHostile` 16 times, `TestDetectThreeHostile4K`
-  and `TestDetectHostileGrid4K` 6, `TestDetectHostileGrid` 2; SECURITY.md section 9.1) bound a
-  ratio to a real code's Detect in the same process and run serially. The ratio is the median, over
-  15 hostile runs, of each run's time against the mean of the real-code runs either side of it. It
-  was the ratio of the two kinds' fastest runs until CI run 43967374482, where macos-26-intel's
-  coverage step read 16.7 times under load: the short real-code run finds quiet moments the long
-  hostile one does not. The estimator changed, the bound did not. Quiet, on one machine, the noise
-  case reads 12.6 times (12.9 at most) by either estimator; when the bound was set it read 11.1, and
-  the rise came from #38's three-candidate path (the hostile Detect from 260 to 295 ms, the real
-  one unchanged at 23 ms). **Residual for the security pass (M7):** the 16-times bound has about 24%
-  of quiet headroom (16 against 12.9); any detector change that adds hostile cost re-measures it.
+  6, `TestDetectHostileGrid4K` 8 since M7's third pull request, `TestDetectHostileGrid` 2;
+  SECURITY.md section 9.1) bound a ratio to a real code's Detect in the same process and run
+  serially; under emulation (`QRVT_EMULATED=1`) the ratio is logged, not asserted. The ratio is
+  the median, over 15 hostile runs, of each run's time against the mean of the real-code runs
+  either side of it. It was the ratio of the two kinds' fastest runs until CI run 43967374482,
+  where macos-26-intel's coverage step read 16.7 times under load: the short real-code run finds
+  quiet moments the long hostile one does not. The estimator changed, the bound did not. Quiet, on
+  one machine, the noise case reads 12.6 times (12.9 at most) by either estimator; when the bound
+  was set it read 11.1, and the rise came from #38's three-candidate path (the hostile Detect from
+  260 to 295 ms, the real one unchanged at 23 ms). **Residual for the security pass (M7):** the
+  16-times bound has about 24% of quiet headroom (16 against 12.9); any detector change that adds
+  hostile cost re-measures it.
   Re-measured for M4's failure diagnostics, which read the refusal reason in the detector
   (2026-11-20, pinned to 4 CPUs, before and after): the noise case 8.89 and 8.92 times (bound
   16), `TestDetectHostileGrid4K` 3.46 and 3.36 (6), `TestDetectThreeHostile4K` 3.20 and 3.16 (6),
