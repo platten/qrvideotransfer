@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("\x00\x00\x00]{\"version\":1,\"entries\":[{\"path\":\"0\",\"type\":\"dir\",\"mode\":100,\"mtime\":\"0000-01-01T00:00:00Z\"}]}")
