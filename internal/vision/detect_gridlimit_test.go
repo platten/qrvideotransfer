@@ -46,7 +46,7 @@ func TestDetectGridLimit(t *testing.T) {
 		h, refused := d.GridLimit()
 		built := slices.ContainsFunc(d.layouts, func(l *frame.Layout) bool { return l.GridX() == tc.gx && l.GridY() == tc.gy })
 		if refused != tc.refused || built == tc.refused {
-			t.Errorf("%d x %d: refused %v, layout built %v; want refused %v", tc.gx, tc.gy, refused, built, tc.refused)
+			t.Errorf("%d x %d: refused %v, layout built %v; want refused %v, layout built %v", tc.gx, tc.gy, refused, built, tc.refused, !tc.refused)
 		}
 		if refused && (int(h.GridX) != tc.gx || int(h.GridY) != tc.gy) {
 			t.Errorf("%d x %d: GridLimit reports %d x %d", tc.gx, tc.gy, h.GridX, h.GridY)
