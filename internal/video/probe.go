@@ -24,6 +24,10 @@ type probeInfo struct {
 	Range     string // "tv", "pc" or ""
 	DolbyVis  bool   // a Dolby Vision configuration record is present
 	Container string
+	// Promised is the frame count MaxDecodedPixelsPerInputByte's check from the probe counts: Frames,
+	// or, when the file states a frame count, duration or frame rate too large to use, the most work
+	// it can state (promisedFrames).
+	Promised float64
 }
 
 // probeTime is EngineProbeTime, the same in every build: race-detector test builds used four times
@@ -37,7 +41,7 @@ func probeArgs(in string) []string {
 	a := []string{"-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries",
 		"stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,duration,start_time," +
 			"color_transfer,color_range,bit_rate:stream_tags=rotate:stream_side_data_list:format=format_name,duration,bit_rate"}
-	return append(append(a, inputOptions...), in)
+	return append(append(a, probeInputOptions...), in)
 }
 
 // probe runs ffprobe on path through r and validates what it reports.
@@ -130,8 +134,13 @@ func parseProbe(b []byte) (probeInfo, error) {
 		PixFmt: sanitise(s.PixFmt, 32), Profile: sanitise(s.Profile, 32), Range: sanitise(s.ColorRange, 8),
 		Container: sanitise(j.Format.FormatName, 64),
 	}
+	// The size first: a picture over the capture limit is refused as such whatever its codec, so the
+	// limit's tests can use uncompressed clips, which the probe reads without decoding a picture.
 	if err := checkSize(p.Width, p.Height); err != nil {
 		return probeInfo{}, err
+	}
+	if p.Codec != "h264" && p.Codec != "hevc" {
+		return probeInfo{}, &UnsupportedCodecError{Codec: p.Codec}
 	}
 	if p.Width%2 != 0 || p.Height%2 != 0 {
 		return probeInfo{}, fmt.Errorf("%w: odd picture size %dx%d", ErrUnsupported, p.Width, p.Height)
@@ -142,16 +151,20 @@ func parseProbe(b []byte) (probeInfo, error) {
 		p.FPSNum, p.FPSDen = rate(s.RFrameRate)
 	}
 	p.Start = seconds(s.StartTime)
-	dur := seconds(s.Duration)
-	if dur == 0 {
-		dur = seconds(j.Format.Duration)
+	dur, durLarge := seconds(s.Duration), tooLong(s.Duration)
+	if dur == 0 && !durLarge {
+		dur, durLarge = seconds(j.Format.Duration), tooLong(j.Format.Duration)
 	}
 	p.Duration = time.Duration(dur * float64(time.Second))
-	if n, err := strconv.ParseInt(s.NbFrames, 10, 64); err == nil && n > 0 && n < 1<<40 {
+	n, err := strconv.ParseInt(s.NbFrames, 10, 64)
+	counted := err == nil && n > 0 && n < maxStatedFrames
+	if counted {
 		p.Frames = n
 	} else if p.FPSNum > 0 && dur > 0 {
 		p.Frames = int64(math.Round(dur * float64(p.FPSNum) / float64(p.FPSDen)))
 	}
+	p.Promised = promisedFrames(p.Frames, counted, n >= maxStatedFrames, durLarge,
+		tooFast(s.AvgFrameRate) || tooFast(s.RFrameRate), dur)
 	if p.BitRate = posInt(s.BitRate); p.BitRate == 0 {
 		p.BitRate = posInt(j.Format.BitRate)
 	}
@@ -166,6 +179,52 @@ func parseProbe(b []byte) (probeInfo, error) {
 	}
 	p.Rotation = int(((rot % 360) + 360) % 360)
 	return p, nil
+}
+
+// maxStatedFrames bounds the frame count taken from a container: 2^40, 35 years at 1000 frames a
+// second.
+const maxStatedFrames = 1 << 40
+
+// maxStatedSeconds bounds a time taken from a container: about 31 years.
+const maxStatedSeconds = 1e9
+
+// maxFrameRate bounds a frame rate taken from a container.
+const maxFrameRate = 1000
+
+// promisedFrames is the frame count the work check from the probe counts (M7 security review, R1
+// F2). It is frames, the count the probe takes from the file (the stated count when counted, else the
+// duration times the frame rate), unless a value the file states for it is too large to use: then it
+// is the most work that value can state. A frame count of 2^40 or more (countLarge), or, where no
+// usable count is stated, a duration over 1e9 s (durLarge), promises unbounded work (+Inf), which no
+// file passes. A frame rate over 1000 (rateLarge), where neither a usable count nor a usable rate is
+// stated, counts the duration dur at 1000 frames a second. Before, each of these counted as a file
+// that states no count, which only the check while decoding covers.
+func promisedFrames(frames int64, counted, countLarge, durLarge, rateLarge bool, dur float64) float64 {
+	switch {
+	case counted:
+		return float64(frames)
+	case countLarge, durLarge:
+		return math.Inf(1)
+	case frames == 0 && dur > 0 && rateLarge:
+		return math.Round(dur * maxFrameRate)
+	}
+	return float64(frames)
+}
+
+// tooLong reports whether s states a time in seconds too large for seconds to take: a number over
+// maxStatedSeconds, infinity included.
+func tooLong(s string) bool {
+	v, err := strconv.ParseFloat(s, 64)
+	return (err == nil || errors.Is(err, strconv.ErrRange)) && v > maxStatedSeconds
+}
+
+// tooFast reports whether s states a frame rate "num/den" too high for rate to take: over
+// maxFrameRate, with a numerator and denominator rate would otherwise accept.
+func tooFast(s string) bool {
+	a, b, ok := strings.Cut(s, "/")
+	n, err1 := strconv.Atoi(a)
+	d, err2 := strconv.Atoi(b)
+	return ok && err1 == nil && err2 == nil && n > 0 && d > 0 && d <= 1<<24 && n > maxFrameRate*d
 }
 
 // pixFmtDepth is the bit depth a pixel format name implies.
@@ -184,7 +243,7 @@ func rate(s string) (int, int) {
 	a, b, ok := strings.Cut(s, "/")
 	n, err1 := strconv.Atoi(a)
 	d, err2 := strconv.Atoi(b)
-	if !ok || err1 != nil || err2 != nil || n <= 0 || d <= 0 || d > 1<<24 || n > 1000*d {
+	if !ok || err1 != nil || err2 != nil || n <= 0 || d <= 0 || d > 1<<24 || n > maxFrameRate*d {
 		return 0, 0
 	}
 	return n, d
@@ -193,7 +252,7 @@ func rate(s string) (int, int) {
 // seconds parses a non-negative time in seconds below about 31 years; anything else is 0.
 func seconds(s string) float64 {
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil || math.IsNaN(v) || v < 0 || v > 1e9 {
+	if err != nil || math.IsNaN(v) || v < 0 || v > maxStatedSeconds {
 		return 0
 	}
 	return v

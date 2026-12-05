@@ -18,7 +18,14 @@ type inputFS struct {
 	name  string // the only name the guest can open
 	reads *atomic.Int64
 	m     *meter // when set, told of every read (for a time-bound error's breakdown)
+	// opens counts the opens of the file; beyond MaxInputOpens they are refused. Each open takes a
+	// host file descriptor, so the count bounds what a guest can hold (M7 security review).
+	opens *atomic.Int64
 }
+
+// MaxInputOpens bounds how many times one engine instance may open its input file (docs/SECURITY.md
+// section 5). ffmpeg opens it once per job.
+const MaxInputOpens = 16
 
 // Open implements fs.FS.
 func (v inputFS) Open(name string) (fs.File, error) {
@@ -26,6 +33,9 @@ func (v inputFS) Open(name string) (fs.File, error) {
 	case ".":
 		return &inputDir{v: v}, nil
 	case v.name:
+		if v.opens == nil || v.opens.Add(1) > MaxInputOpens {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		}
 		if v.m != nil {
 			v.m.opened()
 		}
