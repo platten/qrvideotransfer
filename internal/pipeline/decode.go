@@ -136,7 +136,7 @@ type decoder struct {
 
 	frames     map[uint32]*frameAcc
 	pending    []uint32 // frames with soft bits added since their last attempt
-	softBytes  int64    // summed soft bits held
+	softBytes  int64    // summed soft bits held, each codeword's at its allocation's size class
 	bookBytes  int64    // frame records held, beside their soft bits
 	softCap    int64    // MaxSoftBytes, for both; lower in tests
 	seen       []uint64 // frames seen, one bit each (F bits, at most 512 KiB)
@@ -313,7 +313,7 @@ func (d *decoder) add(r captureResult) error {
 			}
 			if fa.soft[c] == nil {
 				fa.soft[c] = make([]int8, g.sent)
-				d.softBytes += int64(g.sent)
+				d.softBytes += allocBytes(int64(g.sent)) // the heap it takes: its size class
 				fa.held += int64(g.sent)
 			}
 			fa.absSum += addSoftAbs(fa.soft[c], ph.soft[c*g.sent:(c+1)*g.sent], w)

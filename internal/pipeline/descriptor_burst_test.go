@@ -91,7 +91,7 @@ func TestDescriptorBurst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bound := int(held/int64(g.sent)) + g.cpf - 1
+	bound := int(held/allocBytes(int64(g.sent))) + g.cpf - 1 // a codeword's soft bits count their size class
 	t.Logf("F %d, C %d: one capture brought %d LDPC attempts in %v (%.2f ms each); %d soft bytes held before it, bound %d; any other capture's figure is 4 x (C - 1) = %d",
 		key.frames, g.cpf, attempts, took, float64(took.Microseconds())/1000/float64(max(attempts, 1)), held, bound, 4*(g.cpf-1))
 	if attempts <= 4*(g.cpf-1) {
