@@ -66,6 +66,28 @@ func flatFrames(n, w, h int) []*video.Frame {
 	return out
 }
 
+// TestRecordingChangedNoFrames: the comparison of the decoder's description with the budgeted probe
+// is a check of its own, not only the per-capture size check under another name. The recording is
+// replaced, after the probe, by a raw file of no frames at 3840 x 2160: no capture is ever read, so
+// only the comparison can refuse it, as video.ErrInvalidVideo; without it the decode ends short.
+func TestRecordingChangedNoFrames(t *testing.T) {
+	small := writeRawIn(t, t.TempDir(), flatFrames(2, 64, 64), 12)
+	empty := filepath.Join(t.TempDir(), "empty.raw")
+	enc, err := video.NewRaw().NewEncoder(context.Background(), empty, video.EncodeConfig{Width: 3840, Height: 2160, FPS: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := enc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Decode(context.Background(), DecodeConfig{Recordings: []string{small},
+		Backend: &swapBackend{Backend: video.NewRaw(), with: empty},
+		TempDir: t.TempDir(), Unpack: payload.UnpackOptions{OutputDir: filepath.Join(t.TempDir(), "out")}})
+	if !errors.Is(err, video.ErrInvalidVideo) {
+		t.Errorf("decode of a recording replaced by a 3840 x 2160 file of no frames: %v, want %v", err, video.ErrInvalidVideo)
+	}
+}
+
 // TestRecordingChangedAfterProbe (review A, M4): the pipeline sizes its vision workers and the
 // grid-stage budget (SECURITY.md section 5, "Vision workers per decode") from the probe it makes
 // itself (scanRun.recording calls Backend.Probe), and then opens the recording a second time with
