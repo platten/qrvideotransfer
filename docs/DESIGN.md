@@ -3701,6 +3701,23 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
   **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
   whole output will be kept.
+- **The independent security review (M7, at 44f0120).** Six surface reviewers and one whole-tree
+  reviewer, each given only SECURITY.md, FORMAT.md and the code; the findings, their tests and
+  fixes, the items deferred to M8 and the suspicions are in `docs/security/REVIEW.md`. Five fix pull
+  requests follow, one per surface. **The payload surface's**, the first: two LOW findings fixed
+  test first. (1) A manifest time outside about the years 1678 to 2262 was set as an unrelated
+  time, because `Chtimes` passes nanoseconds in 64 bits, and year 1 was left unset; the encoder's
+  own clamp, 9999-12-31T23:59:59Z, was set as 1901 on ext4. Extraction now sets such a time as the
+  nearest second within 1677-09-21T00:12:44Z to 2262-04-11T23:47:16Z, files and folders alike,
+  which the file system may clamp further to what it stores; nothing is refused, and times within
+  the range are set exactly as before (`TestMTimeOutsideUnixNano`). (2) A failed extraction left
+  the output folder it had created; it now removes the output folder, and any folders above it
+  that it created, when it fails before the files are placed, each only if empty; a folder that
+  existed before stays (`TestFailedExtractionLeavesNoOutputFolder`), as SECURITY.md section 9.1's
+  whole-decode row states. Two MEDIUM findings have failing tests and proposals before the
+  designer: M1, the archive length is not checked against the output folder's free space (T4);
+  M2, folders are checked after case folding but created by their bytes, so a decode can create
+  folders the manifest does not name, growing as files times depth.
 
 #### M8: documentation, packaging and release
 
