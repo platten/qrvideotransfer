@@ -3637,7 +3637,17 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   frame still fails to decode (`TestDecodeKeyForgedEvery`: short, nothing written, every capture
   counted as disagreeing). That is a denial of service by whoever made the recording, never wrong
   output. A majority vote among the copies (it would need the vision package to report per-copy
-  readings) and a decoder that re-locks onto another transfer were rejected. Of the portrait grids,
+  readings) and a decoder that re-locks onto another transfer were rejected. **Reported to the
+  user** (designer's ruling (b), additive only): the root's `NotEnoughDataError.Disagreed` carries
+  the count, and the `--json` error line the key `disagreed`, present only when not 0, so every
+  other error line is unchanged (`internal/cli/ui/events.schema.json`). When those captures are a
+  majority of the captures read, the guidance of decode and inspect says that the copies of the
+  frame header disagree in N of M captures, that the recording is damaged or altered, that nothing
+  was written, and that filming again will not help if the video itself is at fault; it gives no
+  advice on framing, focus or glare. The exit code stays 3. Below a majority the guidance is
+  unchanged, and `--verbose` adds the count (`TestDisagreedGuidance`, `TestDisagreedOutput`,
+  `TestJSONErrorDisagreed`, and a recording forged in every frame through the command line in
+  `TestFailureGuidanceEndToEnd`, long). Of the portrait grids,
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 - **Main red at deda2be: a module download on windows-11-arm (2026-12-04).** Main's push run for
