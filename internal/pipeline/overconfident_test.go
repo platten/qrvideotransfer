@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -40,28 +38,6 @@ func xorBits(cws ...[]byte) []byte {
 	return out
 }
 
-// treeUnder lists every entry under dir, of any type, folders included, relative, slash-separated
-// and sorted.
-func treeUnder(t *testing.T, dir string) []string {
-	t.Helper()
-	var out []string
-	err := filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if p != dir {
-			r, _ := filepath.Rel(dir, p)
-			out = append(out, filepath.ToSlash(r))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // decodeResults decodes captures rs as Decode does with the vision chain replaced, as
 // FuzzDecodeSoft does, and returns the decoder's final state and Decode's error. It checks the whole
 // tree of the decode's folder: a decode that succeeds leaves exactly the transfer's files and their
@@ -85,22 +61,11 @@ func (sf *softFixture) decodeResults(t *testing.T, rs []captureResult) (*decoder
 	var d *decoder
 	_, err := decode(context.Background(), DecodeConfig{Recordings: []string{rec}, Backend: video.NewRaw(), Workers: 1, TempDir: tmp,
 		Unpack: payload.UnpackOptions{OutputDir: out}}, &d)
-	want := []string{filepath.Base(rec), "tmp"}
 	if err == nil {
 		checkOutput(t, out, sf.want)
-		// The transfer's folders: writeInputs' payload and payload/sub, empty in this transfer.
-		want = append(want, "out", "out/payload", "out/payload/sub")
-		for p := range sf.want {
-			for q := "out/" + p; q != "out"; q = path.Dir(q) {
-				if !slices.Contains(want, q) {
-					want = append(want, q)
-				}
-			}
-		}
 	}
-	slices.Sort(want)
-	if got := treeUnder(t, dir); !slices.Equal(got, want) {
-		t.Errorf("decode (error %v) left %q, want %q", err, got, want)
+	if p := decodeTreeProblem(dir, rec, err == nil, sf.want, inputFolders...); p != "" {
+		t.Errorf("decode (error %v): %s", err, p)
 	}
 	return d, err
 }

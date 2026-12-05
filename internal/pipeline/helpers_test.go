@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -147,6 +150,71 @@ func filesUnder(t testing.TB, dir string) []string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// treeUnder lists every entry under dir, of any type, folders included, relative, slash-separated
+// and sorted.
+func treeUnder(dir string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != dir {
+			r, _ := filepath.Rel(dir, p)
+			out = append(out, filepath.ToSlash(r))
+		}
+		return nil
+	})
+	slices.Sort(out)
+	return out, err
+}
+
+// inputFolders are writeInputs' folders, relative to a decode's output folder: payload and
+// payload/sub, which may be empty.
+var inputFolders = []string{"payload", "payload/sub"}
+
+// decodeTreeProblem checks the whole tree under dir, the folder of one whole decode into dir/out
+// with its temporary folder dir/tmp and its recording rec (the whole-decode fuzz targets,
+// SECURITY.md section 9.1). When decoded, out must hold exactly the files (relative to out, as
+// checkOutput takes them) and their folders, and the folders listed; otherwise there must be no
+// out at all. tmp must be empty, and nothing else may be in dir. It returns "" or what differs.
+func decodeTreeProblem(dir, rec string, decoded bool, files map[string][32]byte, folders ...string) string {
+	want := []string{filepath.Base(rec), "tmp"}
+	if decoded {
+		want = append(want, "out")
+		for _, f := range folders {
+			for q := path.Join("out", f); q != "out"; q = path.Dir(q) {
+				want = append(want, q)
+			}
+		}
+		for f := range files {
+			for q := path.Join("out", f); q != "out"; q = path.Dir(q) {
+				want = append(want, q)
+			}
+		}
+	}
+	slices.Sort(want)
+	want = slices.Compact(want)
+	got, err := treeUnder(dir)
+	if err != nil {
+		return err.Error()
+	}
+	var extra, missing []string
+	for _, g := range got {
+		if !slices.Contains(want, g) {
+			extra = append(extra, g)
+		}
+	}
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			missing = append(missing, w)
+		}
+	}
+	if len(extra)+len(missing) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the decode's folder (decoded %v) holds %q besides what it should, and lacks %q", decoded, extra, missing)
 }
 
 // prngReader is a repeatable source of random bytes for an encode's session and seed.

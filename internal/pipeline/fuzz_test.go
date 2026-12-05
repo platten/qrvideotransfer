@@ -16,8 +16,9 @@ import (
 // patches of four bytes each, a position in that frame's brightness plane (big-endian, 24 bits)
 // and the value to put there, at most 256 patches. The empty input leaves the recording perfect,
 // and the seeds alter the header, a finder, the data and an anchor. Must hold: no panic; a decode
-// that succeeds writes exactly the transfer's files; nothing is written outside the output folder
-// and the temporary folder, and the temporary folder is left empty.
+// that succeeds writes exactly the transfer's files and folders, and one that fails leaves no
+// output folder; nothing else is left in the input's folder, of any type, and the temporary folder
+// is left empty (decodeTreeProblem, which walks the whole tree).
 func FuzzDecode(f *testing.F) {
 	if raceEnabled {
 		f.Skip("asserted in the non-race test step and by the fuzz step")
@@ -64,20 +65,9 @@ func FuzzDecode(f *testing.F) {
 			Unpack: payload.UnpackOptions{OutputDir: out}})
 		if err == nil {
 			checkOutput(t, out, want)
-		} else if fs := filesUnder(t, out); len(fs) != 0 {
-			t.Fatalf("a failed decode (%v) wrote %v", err, fs)
 		}
-		if fs := filesUnder(t, tmp); len(fs) != 0 {
-			t.Fatalf("temporary files left: %v", fs)
-		}
-		es, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range es {
-			if n := e.Name(); n != "tmp" && n != "out" && n != filepath.Base(rec) {
-				t.Fatalf("written beside the output folder: %s", n)
-			}
+		if p := decodeTreeProblem(dir, rec, err == nil, want, inputFolders...); p != "" {
+			t.Fatalf("decode (error %v): %s", err, p)
 		}
 	})
 }
