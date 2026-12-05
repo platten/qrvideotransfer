@@ -1,0 +1,1 @@
+Section 5, stream length (M7, review 3, F1): the shard store checks the descriptor's stream length itself (fec.Plan.StreamLen, set by NewPlan); before, only the blocks and shards per block it implies, which let a stream up to blocks x shard size bytes (2 MiB with 192-byte shards) over 64 GiB through (TestStoreSizeStreamOverLimit).

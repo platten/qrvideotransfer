@@ -91,7 +91,7 @@ func (d *decoder) dropSoft(fa *frameAcc, c int) {
 		fa.absSum -= int64(max(v, -v))
 	}
 	fa.held -= int64(len(fa.soft[c]))
-	d.softBytes -= int64(len(fa.soft[c]))
+	d.softBytes -= allocBytes(int64(len(fa.soft[c]))) // as added: its size class
 	fa.soft[c] = nil
 }
 

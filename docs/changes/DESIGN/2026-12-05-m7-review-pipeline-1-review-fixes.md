@@ -1,0 +1,1 @@
+Section 19, M7: the security review's pipeline and vision findings. The probe-swap refusal (M4), the frame record's counted heap (R3 F2), the stream length the shard store checks (R3 F1), the descriptor's attempt burst stated and cancellable (R3 F3), the worker caches and the first Detect stated in SECURITY.md (R2 F2, R2 F1), and calibrate read's per-capture LDPC attempts.
