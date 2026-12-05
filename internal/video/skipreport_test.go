@@ -21,7 +21,17 @@ func (r *skipRecorder) Errorf(format string, a ...any) {
 	r.errs = append(r.errs, fmt.Sprintf(format, a...))
 }
 
-// TestSkipRSSReport: TestSkipPictures' bound on a worker's resident memory fails the test when it is
+// TestSkipRSSAssertedByBuild: TestSkipPictures asserts its bound on a worker's resident memory in
+// ordinary builds and logs it under the race detector only (race_test.go sets skipRSSAsserted;
+// bitrateRace reports the build).
+func TestSkipRSSAssertedByBuild(t *testing.T) {
+	if skipRSSAsserted == bitrateRace {
+		t.Errorf("skipRSSAsserted is %v in a build with the race detector %v; want it asserted exactly when the race detector is off",
+			skipRSSAsserted, bitrateRace)
+	}
+}
+
+// TestSkipRSSReport:TestSkipPictures' bound on a worker's resident memory fails the test when it is
 // asserted (ordinary builds) and exceeded; under the race detector (skipRSSAsserted false,
 // race_test.go) it is logged instead, with a marker. A figure within the bound is logged either way.
 func TestSkipRSSReport(t *testing.T) {
