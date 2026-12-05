@@ -1523,8 +1523,10 @@ qrvt profiles | version | completion | man
   `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
   and try again); 4 wrong passphrase, or a bad or missing signature; 5 input refused (unsafe archive, a
-  limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version);
-  130 stopped by the user.
+  limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version,
+  a recording whose video codec is not H.264 or HEVC since M7); 130 stopped by the user. A refused
+  codec's guidance names the codec found, says qrvt reads H.264 and HEVC recordings only and says to
+  change the camera's recording format.
 - **Help.** Each flag has a long description, default, range and example. `--help`, the man page and the
   website are generated from one definition (cobra with fang), so they cannot drift.
 - **Failure guidance.** A decode that falls short says what is missing, with its numbers, in one
@@ -1862,7 +1864,10 @@ link: `payload.WithinFolder`), an existing folder, or an existing file unless `O
 before any work and again when it writes the report, which it creates exclusively or, with
 `Overwrite`, renames over the old file. Before, it wrote the report over whatever was there after
 extraction, which could replace a decoded, hash-checked file. A refusal at write time comes after the
-files were placed; they stay.
+files were placed; they stay. A recording whose video codec is not H.264 or HEVC is an
+`*UnsupportedCodecError` (additive; `Codec`, the name the probe reported, and the engine's
+`video.UnsupportedCodecError` wrapped, so it is still `video.ErrUnsupported`; build it with keyed
+fields), from `Decode`, `Inspect` and `AnalyzeCalibration`.
 
 Key internal interfaces. The signatures below fix the shape. The field lists of the types they name are
 written in milestone M0 and may still grow, by the orchestrator's decision only, until the end of M2;
@@ -3857,7 +3862,15 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
   true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
   warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
-  output, so it stays (designer's ruling). No FORMAT change; no golden changed.
+  output, so it stays (designer's ruling). No FORMAT change; no golden changed. **The refused
+  codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix merged):**
+  the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
+  naming the codec, which wraps it, and the command line refuses it as input it does not read, exit
+  5, as an unsupported version is, with guidance that names the codec found (quoted, cut to 32
+  bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
+  the camera's recording format (`TestUnsupportedCodecConverted` through a fake backend whose probe
+  returns the error, `TestUnsupportedCodecRefused` in the plain and `--json` forms). Before, it
+  exited 1 with the engine's message and no guidance.
 
 #### M8: documentation, packaging and release
 
