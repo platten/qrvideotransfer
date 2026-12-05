@@ -41,7 +41,7 @@ func probeArgs(in string) []string {
 	a := []string{"-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries",
 		"stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,duration,start_time," +
 			"color_transfer,color_range,bit_rate:stream_tags=rotate:stream_side_data_list:format=format_name,duration,bit_rate"}
-	return append(append(a, inputOptions...), in)
+	return append(append(a, probeInputOptions...), in)
 }
 
 // probe runs ffprobe on path through r and validates what it reports.
@@ -133,6 +133,9 @@ func parseProbe(b []byte) (probeInfo, error) {
 			Transfer: sanitise(s.ColorTransfer, 32)},
 		PixFmt: sanitise(s.PixFmt, 32), Profile: sanitise(s.Profile, 32), Range: sanitise(s.ColorRange, 8),
 		Container: sanitise(j.Format.FormatName, 64),
+	}
+	if p.Codec != "h264" && p.Codec != "hevc" {
+		return probeInfo{}, fmt.Errorf("%w: video codec %q (qrvt reads H.264 and HEVC only)", ErrUnsupported, p.Codec)
 	}
 	if err := checkSize(p.Width, p.Height); err != nil {
 		return probeInfo{}, err

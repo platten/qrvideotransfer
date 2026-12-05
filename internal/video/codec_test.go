@@ -1,0 +1,93 @@
+package video
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// codecClip has the engine write a 64 x 64 clip of two frames in codec (an ffmpeg encoder name) to an
+// MP4 file in a new temporary folder, with a fifth of a second of silence in audio (an encoder name)
+// when audio is not empty, and returns its path.
+func codecClip(t *testing.T, b *Embedded, codec, audio string) string {
+	t.Helper()
+	dir := t.TempDir()
+	in := bytes.Repeat([]byte{128}, 2*(64*64+2*32*32))
+	var a []string
+	if audio != "" {
+		if err := os.WriteFile(filepath.Join(dir, "a.raw"), make([]byte, 2*8000/5), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a = []string{"-f", "s16le", "-ar", "8000", "-ac", "1", "-i", "/out/a.raw"}
+	}
+	err := run(t.Context(), b.r, job{prog: "ffmpeg", args: func(_, out string) []string {
+		args := []string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p",
+			"-s", "64x64", "-framerate", "10", "-i", "pipe:0"}
+		args = append(args, a...)
+		args = append(args, "-c:v", codec)
+		if audio != "" {
+			args = append(args, "-c:a", audio)
+		}
+		return append(args, "-f", "mp4", "-y", out+"/out.mp4")
+	}, outDir: dir, stdin: bytes.NewReader(in), progress: progInput, trusted: true})
+	if err != nil {
+		t.Fatalf("writing a %s clip: %v", codec, err)
+	}
+	return filepath.Join(dir, "out.mp4")
+}
+
+// TestCodecWhitelistAudio: a recording's audio, which is never decoded, does not make it refused: an
+// H.264 clip with AAC audio is probed and decoded.
+func TestCodecWhitelistAudio(t *testing.T) {
+	b := embedded(t)
+	path := codecClip(t, b, "libx264", "aac")
+	if _, err := b.Probe(t.Context(), path); err != nil {
+		t.Fatalf("probe of an H.264 clip with AAC audio: %v", err)
+	}
+	d, err := b.NewDecoder(t.Context(), path, DecodeConfig{})
+	if err != nil {
+		t.Fatalf("decoder of an H.264 clip with AAC audio: %v", err)
+	}
+	if got := decodeAll(t, d); len(got) != 2 {
+		t.Errorf("%d frames, want 2", len(got))
+	}
+}
+
+// TestCodecWhitelist (M7 security review, R1 S3): only H.264 and HEVC are read. Every ffmpeg job that
+// reads a recording passes -codec_whitelist h264,hevc (the probe does not: TestCodecWhitelistAudio),
+// and a recording whose video is in another codec, here MPEG-4 Part 2 in an MP4 file (a whitelisted
+// container), is refused from the probe with ErrUnsupported naming the codec, before any decoding
+// starts.
+func TestCodecWhitelist(t *testing.T) {
+	dec := decodeArgs("in.mp4", probeInfo{}, DecodeConfig{}, "yuv420p")
+	if i := slices.Index(dec, "-codec_whitelist"); i < 0 || dec[i+1] != "h264,hevc" || i > slices.Index(dec, "-i") {
+		t.Fatalf("decoding arguments %q lack -codec_whitelist h264,hevc before the input", dec)
+	}
+	if slices.Contains(probeArgs("in.mp4"), "-codec_whitelist") {
+		t.Fatal("the probe has the codec whitelist, which refuses a recording's audio")
+	}
+	b := embedded(t)
+	path := codecClip(t, b, "mpeg4", "")
+	if _, err := b.Probe(t.Context(), path); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), `"mpeg4"`) {
+		t.Errorf("probe of an MPEG-4 Part 2 clip: %v, want ErrUnsupported naming mpeg4", err)
+	}
+	d, err := b.NewDecoder(t.Context(), path, DecodeConfig{})
+	if d != nil {
+		_ = d.Close()
+	}
+	if !errors.Is(err, ErrUnsupported) {
+		t.Errorf("decoder of an MPEG-4 Part 2 clip: %v, want ErrUnsupported", err)
+	}
+	// The probe's own refusal, for codecs the engine may not write.
+	for _, c := range []string{"vp9", "av1", "prores", "mjpeg", ""} {
+		_, err := parseProbe(fmt.Appendf(nil, `{"streams":[{"codec_name":%q,"width":1920,"height":1080,"pix_fmt":"yuv420p"}],"format":{}}`, c))
+		if !errors.Is(err, ErrUnsupported) {
+			t.Errorf("codec %q: %v, want ErrUnsupported", c, err)
+		}
+	}
+}
