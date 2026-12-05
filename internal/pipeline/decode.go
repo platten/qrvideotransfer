@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 
 	"github.com/platten/qrvideotransfer/internal/fec"
 	"github.com/platten/qrvideotransfer/internal/fec/ldpc"
@@ -587,9 +589,46 @@ func checkHash(ctx context.Context, r io.ReaderAt, n int64, want [16]byte) error
 	return nil
 }
 
-// frameRecordBytes is the bookkeeping a frame record holds beside its soft bits: a done flag and a
-// slice header per codeword, the record itself and its map entry.
-func frameRecordBytes(cpf int) int64 { return 96 + 25*int64(cpf) }
+// frameRecordBytes bounds the heap a frame record of cpf codewords holds beside its soft bits
+// (SECURITY.md section 5, soft-bit store): the record itself, its slice headers (soft) and done
+// flags, each allocation rounded up to the Go allocator's size class, its map entry and its entries
+// in the eviction heaps and the pending list. At C = 2 a record holds about 200 bytes of heap
+// (TestRecordHeapCounted), and is counted 264.
+func frameRecordBytes(cpf int) int64 {
+	c := int64(cpf)
+	return allocBytes(frameAccBytes) + allocBytes(24*c) + allocBytes(c) + recordIndexBytes
+}
+
+// frameAccBytes is the size of a frameAcc.
+var frameAccBytes = int64(reflect.TypeFor[frameAcc]().Size())
+
+// recordIndexBytes bounds what indexes a frame record, per record:
+//   - its entry in the frames map: a 16-byte slot and its control byte, in groups of eight, at the
+//     lowest load a table has after growing (7/16), its groups' allocation rounded up to its size
+//     class (at most 1.06 times for a full table of 1,024 slots): about 41 bytes, counted 48;
+//   - its entries in bySeen and byConf, a pointer each, and in pending, at most two frame numbers
+//     (evict compacts the list beyond twice the records), each slice at up to twice its length
+//     after append grows it: 16 bytes each, 48 in all.
+const recordIndexBytes = 48 + 48
+
+// sizeClasses are the Go allocator's size classes for small objects (runtime/sizeclasses.go),
+// in bytes. An object above the largest is rounded up to whole 8 KiB pages.
+var sizeClasses = []int64{8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288,
+	320, 352, 384, 416, 448, 480, 512, 576, 640, 704, 768, 896, 1024, 1152, 1280, 1408, 1536, 1792, 2048, 2304,
+	2688, 3072, 3200, 3456, 4096, 4864, 5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728, 10240, 10880, 12288,
+	13568, 14336, 16384, 18432, 19072, 20480, 21760, 24576, 27264, 28672, 32768}
+
+// allocBytes is the heap an allocation of n bytes takes: n rounded up to its size class.
+func allocBytes(n int64) int64 {
+	if n <= 0 {
+		return 0
+	}
+	if i, _ := slices.BinarySearch(sizeClasses, n); i < len(sizeClasses) {
+		return sizeClasses[i]
+	}
+	const page = 8 << 10
+	return (n + page - 1) / page * page
+}
 
 // usedBytes returns the soft bits and frame records held.
 func (d *decoder) usedBytes() int64 { return d.softBytes + d.bookBytes }
