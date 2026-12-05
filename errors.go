@@ -85,6 +85,9 @@ func (e *UnsafeArchiveError) Error() string {
 // the limit's name, Value and Max are rounded up and down to whole numbers (seconds for a time),
 // Flag is empty, as no flag raises them, and the error wraps the engine's own, whose message, with
 // its advice, it keeps.
+//
+// LimitError gained an unexported field in M7, so it must be built with keyed fields
+// (LimitError{Limit: ..., Value: ..., Max: ...}); a positional literal no longer compiles.
 type LimitError struct {
 	Limit      string
 	Value, Max int64
