@@ -3461,8 +3461,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   0.3 s, 126 MiB; 3840 x 2160: 1.7 s, 360 MiB). M3 added no refusal and no time limit (designer's
   ruling). **Settled in M7's third pull request:** a grid-cell limit refuses a header claiming more
   than any encode writes (2,073,600 cells), which a 2,047 x 1,393 grid does, and the time and memory
-  are stated limits, not bounds: per capture and linear in captures, and about 2 GiB of heap, the
-  soft-bit store counting in that figure and not in the 640 MiB model (SECURITY.md sections 5 and
+  are stated limits, not bounds: per capture and linear in captures, and about 2.1 GiB of heap with
+  a full store (the vision workers' caches added by M7's review fixes),
+  the soft-bit store counting in that figure and not in the 640 MiB model (SECURITY.md sections 5 and
   9.5; "Resource limits stated", below). Outside the gate besides: each capture's soft bits per phase wait to be applied, at most
   workers + 2 results of up to four phases of the frame's bits, about 2 MB a phase at the 4K grid in
   modulation 1 and up to 7.7 MB at the largest grid in modulation 3; detection and fitting before
@@ -3607,8 +3608,8 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     (SECURITY.md section 9.1: cost follows the claim's pitch against the real cells, not its cell
     count, and the costlier claims were always admitted, not measured). Alternative B (the 640 MiB
     stage budget, or condition 4's ceiling, as the limit) stays rejected: it would refuse what
-    custom encode and calibrate settings write. (b) Memory is a stated limit, about 2 GiB of heap,
-    the soft-bit store counting in it and not in the 640 MiB model; nothing new is refused. (c) The
+    custom encode and calibrate settings write. (b) Memory is a stated limit, about 2.1 GiB of
+    heap with a full store (as restated by M7's review fixes), the soft-bit store counting in it and not in the 640 MiB model; nothing new is refused. (c) The
     in-process engine's reservations and when the fallback happens are stated (SECURITY.md section
     5). The time bound is stated per capture and linear in captures (SECURITY.md section 9.5).
     `TestLocatedRecordingResources` asserts each case's applied captures.
@@ -3710,8 +3711,11 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `frameRecordBytes` counted 96 + 25 C bytes; a record held 200 bytes of heap at C = 2 against 146
   counted. It now counts the record, its slice headers and done flags at the allocator's size
   classes, its map entry and its heap and pending-list entries: 264 at C = 2, 944 at C = 29 (885
-  held; `TestRecordHeapCounted`). Noisy ordinary decodes may evict slightly earlier; the long runs
-  are the evidence that results do not change. (R3 F1) `fec.Plan.StreamLen`, set by `NewPlan` and
+  held; `TestRecordHeapCounted`). By the designer's ruling on the same defect, a codeword's soft
+  bits are counted at their allocation's size class, not their sent bits (1,542 to 1,792 with
+  `normal`): a store of soft bits held 1.157 times what it counted, 0.998 since
+  (`TestSoftHeapCounted`). Noisy ordinary decodes may evict slightly earlier; the long runs are the
+  evidence that results do not change. (R3 F1) `fec.Plan.StreamLen`, set by `NewPlan` and
   the descriptor's plan, holds the shard store to 64 GiB exactly (`TestStoreSizeStreamOverLimit`).
   (R3 F3) The capture that completes the descriptor attempts every codeword the store holds (3,780
   attempts in 1.9 s at C = 29; about 174,000, 90 s, at the full store): stated in SECURITY.md
@@ -3720,7 +3724,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   between frames in `attemptDue` and `flush` (`TestDescriptorBurst`). (R2 F2) A worker's caches,
   two geometries and its detector's two layouts, 79.6 MiB at the grid-cell limit, are stated in
   SECURITY.md sections 5 and 9.5, not counted in `workerBytes`: counting them would cut an
-  ordinary 4K decode from 6 workers to 2 (`TestWorkerGeometryCache`). (R2 F1) A fresh detector's
+  ordinary 4K decode from 6 workers to 2 (`TestWorkerGeometryCache`, its stated 96 MiB read back
+  from SECURITY.md by `TestWorkerCacheDocumented`); the process figure is about 2.1 GiB with a full
+  store. (R2 F1) A fresh detector's
   first Detect at 4K allocates about 42 MB; SECURITY.md section 9.1 now bounds it at 48 MB and
   every later Detect at 32 MB (`TestFirstDetectAlloc4K`). `calibrate read`'s per-capture LDPC
   attempts, 4 x (C1 + C2 + C3), are stated in section 9.5. The review's decoy-finder cost case (8
