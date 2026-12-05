@@ -13,3 +13,5 @@ measurement, and against the 5 to 6 s inferred on the Intel macOS runner (no lon
 15 s is about 2.2 times; the already-cancelled count is one sample (14 to 26 of 50 seen); gap (a)
 notes that no shutdown is tied to a compilation; and the main-red record gives the run's final
 outcome: only that job failed. SECURITY section 9.5 now says memory pressure could exceed the 15 s.
+Section 19 also records `TestSkipPictures` failing once under emulated linux/arm64 in this pull
+request's `platforms -full`, not reproduced, cause unknown; its follow-up goes to a later M7 PR.

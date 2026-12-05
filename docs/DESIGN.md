@@ -3580,6 +3580,21 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   reported 0 issues. The same code passed that step on windows-11-arm in #81's own run
   (47408736369), and #81 changed no `go.mod`, `go.sum` or `internal/cli/ui` code. By the
   designer's ruling it was not rerun; M7's fourth pull request's CI run and push run clear main.
+- **`TestSkipPictures` failed once under emulation (2026-12-04).** `platforms -full` at M7's fourth
+  pull request's head (dfb091a) on the development machine reported one failure, `internal/video`
+  under emulated linux/arm64 (8 min 14 s, 91 passed, `TestSkipPictures` failed); the test's
+  message was lost, because the task keeps only the last 30 lines. That run took 1 h 58 min
+  against the usual 1 h 30 min, and its emulated packages ran slower than in #81's (vision 30 min
+  58 s against 24 min 36 s, `internal/video` 8 min 14 s against 5 min 18 s). It was not
+  reproduced: the test alone under emulation passed three times (decode 14.3 to 14.7 s against
+  the 60 s bound, 20 MiB of heap growth, worker peak resident 257 MiB; natively 2.2 to 2.3 s), and
+  the whole package under emulation passed once per tag set (noasm,nounsafe 309 s, unsandboxedhevc
+  441 s; decode 14.0 and 14.4 s, heap 22 MiB, resident 257 to 258 MiB). The cause is unknown; the
+  candidates are a 60 s wall-clock miss under emulation on a loaded machine (about 4 times the
+  measured time), a worker that exits before its first resident-memory sample, heap growth that
+  counts other tests' allocations, and a cleanup failure. By the designer's ruling there was no
+  second `-full`; the test's emulation-awareness and keeping each failing test's full output in
+  the platforms task go to a later M7 pull request.
 
 #### M8: documentation, packaging and release
 
