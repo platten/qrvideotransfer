@@ -99,5 +99,54 @@
   ],
   "path": "d/f",
   "reason": "its folder is not an entry of type dir"
+ },
+ {
+  "name": "folder an entry only after case folding",
+  "entries": [
+   [
+    "A",
+    "dir"
+   ],
+   [
+    "a/x",
+    "file"
+   ]
+  ],
+  "path": "a/x",
+  "reason": "its folder is the entry \"A\" only after case folding"
+ },
+ {
+  "name": "folder an entry only after full case folding",
+  "entries": [
+   [
+    "SS",
+    "dir"
+   ],
+   [
+    "ß/x",
+    "file"
+   ]
+  ],
+  "path": "ß/x",
+  "reason": "its folder is the entry \"SS\" only after case folding"
+ },
+ {
+  "name": "deeper folder an entry only after case folding",
+  "entries": [
+   [
+    "A",
+    "dir"
+   ],
+   [
+    "A/B",
+    "dir"
+   ],
+   [
+    "A/b/x",
+    "file"
+   ]
+  ],
+  "path": "A/b/x",
+  "reason": "its folder is the entry \"A/B\" only after case folding"
  }
 ]

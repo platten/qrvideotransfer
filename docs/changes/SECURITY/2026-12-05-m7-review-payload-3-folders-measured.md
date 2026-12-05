@@ -1,0 +1,1 @@
+Section 5, Extraction work (M7 review, M2): the worst case at the default limits measured, one run on the development machine: before the fix 1,197,643 folders, 4,678 MiB of folder blocks on ext4, for 23,836 entries in 2 min 18 s; after it, refused in under a second with no folder created. Replaces the count of folder paths.

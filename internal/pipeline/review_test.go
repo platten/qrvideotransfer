@@ -30,7 +30,7 @@ func TestFreeSpace(t *testing.T) {
 func TestDiskSpaceLimit(t *testing.T) {
 	in, want := writeInputs(t, 30, 3000)
 	path, _ := encodeRaw(t, profile480(in))
-	defer func() { diskFree = platformDiskFree }()
+	defer func() { diskFree = payload.DiskFree }()
 	for _, c := range []struct {
 		free int64
 		ok   bool

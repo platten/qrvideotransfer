@@ -90,6 +90,9 @@ func decode(ctx context.Context, c DecodeConfig, seen **decoder) (*DecodeResult,
 	defer func() { _ = stream.Close() }()
 	up := c.Unpack
 	up.Progress = func(p payload.Progress) { d.emit.stage(StageUnpack, KindProgress, p.Done, p.Total, UnitBytes) }
+	if up.FreeSpace == nil {
+		up.FreeSpace = diskFree // the output folder's check (SECURITY.md T4), through the same seam as the temporary folder's
+	}
 	d.emit.stage(StageUnpack, KindStarted, 0, 0, UnitBytes)
 	res, err := payload.Unpack(ctx, stream, d.desc.StreamLen, up)
 	if err != nil {

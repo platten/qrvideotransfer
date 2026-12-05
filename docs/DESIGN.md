@@ -3708,6 +3708,38 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
   **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
   whole output will be kept.
+- **The independent security review (M7, at 44f0120).** Six surface reviewers and one whole-tree
+  reviewer, each given only SECURITY.md, FORMAT.md and the code; the findings, their tests and
+  fixes, the items deferred to M8 and the suspicions are in `docs/security/REVIEW.md`. Five fix pull
+  requests follow, one per surface. **The payload surface's**, the first: two LOW findings fixed
+  test first. (1) A manifest time outside about the years 1678 to 2262 was set as an unrelated
+  time, because `Chtimes` passes nanoseconds in 64 bits, and year 1 was left unset; the encoder's
+  own clamp, 9999-12-31T23:59:59Z, was set as 1901 on ext4. Extraction now sets such a time as the
+  nearest second within 1677-09-21T00:12:44Z to 2262-04-11T23:47:16Z, files and folders alike,
+  which the file system may clamp further to what it stores; nothing is refused, and times within
+  the range are set exactly as before (`TestMTimeOutsideUnixNano`). (2) A failed extraction left
+  the output folder it had created; it now removes the output folder, and any folders above it
+  that it created, when it fails before the files are placed, each only if empty; a folder that
+  existed before stays (`TestFailedExtractionLeavesNoOutputFolder`), as SECURITY.md section 9.1's
+  whole-decode row states. Two MEDIUM findings, fixed by the designer's rulings on their
+  proposals. (3) M1: the archive length was not checked against the output folder's free space
+  (T4). `payload.Unpack` now checks it from the stream header after `--max-size`, before the
+  passphrase or anything created, against the free space of the output folder or its nearest
+  existing parent less `payload.ReserveBytes` (1 GiB; the free-space query and the reserve moved
+  there from the pipeline, which passes its test seam as `UnpackOptions.FreeSpace`): `LimitError`
+  "free disk space", exit 5, with guidance naming the space needed and available. Accepted as
+  visible: a refusal up front, a sparse file counted at its full length, and the space of files
+  `--overwrite` replaces not counted; checking while writing was rejected. (4) M2: the parent rule
+  compared folded paths while extraction creates folders by their bytes, so a dir entry `A`
+  admitted `a/x` and created a folder no entry names; at the default limits 23,836 entries named
+  1,197,643 folders. Every folder that holds an entry must now be a dir entry with exactly the
+  same bytes (FORMAT.md section 12: it tightens what the decoder accepts and changes no bits and no
+  version), so the folders created are at most the dir entries. The encoder's manifests always
+  meet it (`TestEncodeShapesPassParentRule`: a single file, nested folders, several roots, empty
+  folders, non-ASCII and mixed-case names); the hostile corpus gains three manifests. (5) The
+  macOS mode-0 suspicion, assessed by reading (REVIEW.md): the spelling with the dir entry `A` of
+  mode 0 and the file `a/x` failed after placing every file, without rollback; M2's rule refuses
+  it.
 - **The security review's video findings (M7's review fix for the video surface, 2026-12-05; test
   first).**
   *R1 F2, LOW: a stated value too large to use skipped the work check from the probe.*

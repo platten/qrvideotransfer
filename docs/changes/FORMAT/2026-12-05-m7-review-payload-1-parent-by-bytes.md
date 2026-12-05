@@ -1,0 +1,1 @@
+Section 12, path rules (M7 review, M2, designer's ruling): every folder that contains an entry must be a dir entry with exactly the same bytes, not only after case folding; a folder that matches a dir entry only after folding is refused. This tightens what the decoder accepts; it changes no bits and no version. An encoder's manifest always met it.
