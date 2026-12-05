@@ -7,4 +7,6 @@ at 8016 x 2592, and 105.6 MiB within the 8K capture limit, at 6768 x 3072 (81 Mi
 because condition 4 caps a segment first. Section 13 states what a frame decoded early reports;
 section 19's M7 item is marked done, with its tests, and records the caveat, accepted without a
 warning: under a cap below the mappings, frames decoded as they arrive can understate decoded
-counts on noisy captures, which no real plan reaches.
+counts on noisy captures, which no real plan reaches. It also states why a hostile recording
+cannot hold more than 12 open frames: a capture yields at most 4 frames, Scan applies captures in
+order with consecutive indices, and a frame is decoded once its last capture is two behind.

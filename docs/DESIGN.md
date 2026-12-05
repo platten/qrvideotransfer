@@ -1681,13 +1681,13 @@ qrvt profiles | version | completion | man
     2,073,600 cells (section 19, "Resource limits stated") does not bind here: condition 4 caps
     a segment first, at about 1.5 million cells, and the worst plan's largest has 1.3 million.
     Counted, the worst plan's mappings are at most half the cap, leaving about 149 MiB for soft
-    bits; no real plan's open frames fill that (at most 12 frames open, 81 MiB at the worst plan;
-    `TestRealPlansSoftRoom`), so no frame is decoded early. A frame decoded early, under a smaller
-    cap in the tests, is decoded as it comes, without its captures summed; seen again, it is
-    decoded again, and a codeword counts once it decodes in any (`TestAnalyzeEarly`). Read's
-    memory is the cap and the vision workers' budget, both in the process figure of SECURITY.md
-    section 9.5. Several recordings add up: a frame counts as seen, and a codeword as decoded,
-    once any recording gives it. The camera is the recordings' lowest frame rate and bitrate
+    bits; no real plan's open frames fill that (at most 12 frames open, 81.1 MiB of soft bits at
+    the worst plan; `TestRealPlansSoftRoom`), so no frame is decoded early. A frame decoded early,
+    under a smaller cap in the tests, is decoded as it comes, without its captures summed; seen
+    again, it is decoded again, and a codeword counts once it decodes in any (`TestAnalyzeEarly`).
+    Read's memory is the cap and the vision workers' budget, both in the process figure of
+    SECURITY.md section 9.5. Several recordings add up: a frame counts as seen, and a codeword as
+    decoded, once any recording gives it. The camera is the recordings' lowest frame rate and bitrate
     (file size over duration), H.264 if any is, and the geometry floor of 10-bit HLG when any is
     HLG. Warnings: `ExposureTooLong`, naming the step's display rate, for a step
     whose display rate the camera films (condition 1; at the camera's own rate every capture spans
@@ -3345,9 +3345,17 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   Bounding the sizes a header may recover to was not taken. **Caveat, accepted without a warning
   (designer's ruling):** with a cap below the mappings, frames are decoded as they arrive instead
   of after their captures are summed, which on noisy captures can understate the decoded counts,
-  with no warning; an understated count errs on the safe side for a recommendation, and no real
-  plan reaches it (`TestRealPlansSoftRoom`, `TestPlanMappingsBound`, `early == 0` in
-  `TestAnalyzeFilmed`).
+  with no warning; an understated count errs on the safe side for a recommendation, and if the cap
+  were ever reached that would be the only effect. No real plan reaches it: `TestRealPlansSoftRoom`
+  checks the sizes it lists, mappings and 12 open frames of the largest segment within the cap,
+  and `early == 0` holds in `TestAnalyzeFilmed`; `TestPlanMappingsBound` bounds the mappings alone.
+  **A hostile recording cannot hold more open frames,** because the bound of 12 is structural: a
+  capture yields at most one frame per phase, 4 in all (`captureWorker.see`); `Scan` hands
+  captures to the sink strictly in order, their indices consecutive (`scanRun.recording`); and
+  `Analyze` decodes every frame whose last capture is two or more behind (`analysis.finalise`),
+  a new recording starting three indices on. So at most 8 frames stay open between captures and
+  12 while one is added; the worst listed plan, 8016 x 2592, holds 106.6 MiB of mappings and
+  81.1 MiB of open frames, under the 256 MiB cap.
 - **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
   decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
   the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each

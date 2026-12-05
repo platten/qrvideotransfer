@@ -475,10 +475,9 @@ at 6768 x 3072; 81 MiB at 7680 x 4320, 69 MiB at 4K, 29 MiB at 1080p), at most h
 counted. The grid-cell limit (section 5) does not bind here: condition 4 caps a segment first. So
 its total memory is the cap and the vision workers' budget, both counted in the process figure
 above (DESIGN.md section 13); no real plan's open frames fill the rest, and nothing is refused;
-always, the root package's
-`TestAnalyzeCalibrationNoise` reads 3 noise captures at 480 x 480 and asserts the typed
-`CalibrationError`, nothing written in the temporary folder or beside the recording, and at most
-128 MiB allocated (14.6 MiB measured).
+always, the root package's `TestAnalyzeCalibrationNoise` reads 3 noise captures at 480 x 480 and
+asserts the typed `CalibrationError`, nothing written in the temporary folder or beside the
+recording, and at most 128 MiB allocated (14.6 MiB measured).
 Further, `TestEvictionLoopCost` holds a decode at its
 256 MB cap for 200 captures within its time and heap thresholds. Section 9.4's bit flips are asserted for every bit
 of a signed and encrypted stream, with the named error, no passphrase asked for and nothing
