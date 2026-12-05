@@ -1512,10 +1512,19 @@ qrvt profiles | version | completion | man
   `CapturesRecorded`, and the events schema is unchanged.
 - **Output folder and inputs.** `-o` is required by every command that writes. Inputs, recordings, key
   files and `--ffmpeg` paths are checked before any work starts; every bad flag is a usage error naming
-  the flag, the value and the accepted range.
+  the flag, the value and the accepted range. A key file follows SECURITY.md section 6 exactly: at
+  most 4 KiB, the key line and at most one line ending, LF or CRLF, checked by the parser the root
+  package uses (M7, review 5). `--report` may not be inside the output folder, as written or through
+  a symbolic link, where it could replace a decoded file, nor an existing file without
+  `--overwrite`; both are usage errors before the decode, and root `Decode` checks the same again
+  when it writes the report (`ErrReportPath`, which exits 2 as well; M7, review 5; a behaviour
+  change of the root API, section 14). A usage error met before `--json` is parsed is the JSON
+  error line for every spelling pflag reads as true (`--json`, `--json=1`, `t`, `T`, `true`, `TRUE`,
+  `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
   and try again); 4 wrong passphrase, or a bad or missing signature; 5 input refused (unsafe archive, a
-  limit, an unsupported version); 130 stopped by the user.
+  limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version);
+  130 stopped by the user.
 - **Help.** Each flag has a long description, default, range and example. `--help`, the man page and the
   website are generated from one definition (cobra with fang), so they cannot drift.
 - **Failure guidance.** A decode that falls short says what is missing, with its numbers, in one
@@ -1822,7 +1831,7 @@ type DecodeOptions struct {
     MaxSize          int64
     MaxEntries       int      // manifest entries that may be unpacked (flag --max-entries); 0: DefaultMaxEntries (100,000) and DefaultMaxManifestBytes (6,710,886); N: N x 64 MiB / 1,000,000 bytes of manifest, rounded down; at most 1,000,000 and 64 MiB
     Overwrite        bool
-    Report           string   // optional path for a JSON report
+    Report           string   // optional path for a JSON report; not inside OutputDir, not an existing file unless Overwrite (M7: ErrReportPath)
     Backend          string
     UnsandboxedHEVC  bool     // opt-in pure-Go HEVC decoding outside the sandbox
     Workers          int
@@ -1842,6 +1851,18 @@ type Event struct {
 
 Errors are typed so a caller can act on them: not enough data (with the shortfall per block), wrong
 passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupported version.
+
+**M7, security review 5 (additive, and one ruled behaviour change).** A limit of the video engine
+(SECURITY.md section 5) is a `*LimitError` too: its name, the value rounded up and the limit rounded
+down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
+message it keeps; before, it was returned as the engine's own error. The new sentinel
+`ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
+designer:** `Decode` refuses a `Report` path inside `OutputDir` (as written, or through a symbolic
+link: `payload.WithinFolder`), an existing folder, or an existing file unless `Overwrite` is set,
+before any work and again when it writes the report, which it creates exclusively or, with
+`Overwrite`, renames over the old file. Before, it wrote the report over whatever was there after
+extraction, which could replace a decoded, hash-checked file. A refusal at write time comes after the
+files were placed; they stay.
 
 Key internal interfaces. The signatures below fix the shape. The field lists of the types they name are
 written in milestone M0 and may still grow, by the orchestrator's decision only, until the end of M2;
@@ -3701,6 +3722,30 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
   **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
   whole output will be kept.
+- **Security review 5, the command line and the root package (M7, 2026-12-05).** Five findings of
+  the independent review, each with a regression test committed failing first. **F3 and F4
+  (MEDIUM, designer's ruling on the proposal):** the decode report was written with `os.WriteFile`
+  after extraction, so a `--report` inside `-o` replaced a decoded, hash-checked file of the same
+  name, and any existing file was replaced without `--overwrite`. Now a report path inside the
+  output folder (as written or through a symbolic link, `payload.WithinFolder`), an existing
+  folder, or an existing file without `--overwrite` is refused: by the command line before the
+  decode, a usage error (exit 2), and by root `Decode` before any work and again when it writes
+  the report, by an exclusive create or, with `--overwrite`, a rename of a new file over the old
+  (`ErrReportPath`, which the command line also maps to exit 2); a root API behaviour change
+  (section 14). Tests: `TestReportInsideOutput`, `TestReportReplacesExisting`,
+  `TestReportRefusedBeforeDecode`, `TestReportOverwrite`, `TestReportFlagRules`,
+  `TestWithinFolder`. **F1 (LOW):** the command line read 4,096 bytes of a key file and trimmed
+  all white space, so it accepted what SECURITY.md section 6 refuses; it now reads one byte more,
+  refuses a larger file, removes one LF or CRLF and checks the line with payload's parser
+  (`TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings`). **F2 (LOW):** an
+  engine limit reached the command line as `video.LimitError` and exited 1 with no guidance; it is
+  now a `qrvt.LimitError` wrapping it (additive), exit 5, with the limit guidance, which for the
+  limits on time also names a busy computer (`TestEngineLimitIsLimitError`,
+  `TestVideoLimitExitCode`, `TestVideoLimitGuidance`). **F5 (LOW):** a usage error met before
+  `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
+  true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
+  warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
+  output, so it stays (designer's ruling). No FORMAT change; no golden changed.
 
 #### M8: documentation, packaging and release
 
