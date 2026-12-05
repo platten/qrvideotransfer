@@ -140,7 +140,7 @@ func parseProbe(b []byte) (probeInfo, error) {
 		return probeInfo{}, err
 	}
 	if p.Codec != "h264" && p.Codec != "hevc" {
-		return probeInfo{}, fmt.Errorf("%w: video codec %q (qrvt reads H.264 and HEVC only)", ErrUnsupported, p.Codec)
+		return probeInfo{}, &UnsupportedCodecError{Codec: p.Codec}
 	}
 	if p.Width%2 != 0 || p.Height%2 != 0 {
 		return probeInfo{}, fmt.Errorf("%w: odd picture size %dx%d", ErrUnsupported, p.Width, p.Height)

@@ -86,6 +86,21 @@ func (e *LimitError) Error() string {
 	return s
 }
 
+// UnsupportedCodecError reports a recording whose video stream is in a codec qrvt does not read:
+// anything but H.264 and HEVC (M7 security review, R1 S3). The probe returns it before any decoding
+// starts. It is [ErrUnsupported] (errors.Is); Codec is the name ffprobe reported.
+type UnsupportedCodecError struct {
+	Codec string
+}
+
+// Error implements the error interface; the codec name is sanitised.
+func (e *UnsupportedCodecError) Error() string {
+	return fmt.Sprintf("%v: video codec %q (qrvt reads H.264 and HEVC only)", ErrUnsupported, sanitise(e.Codec, 32))
+}
+
+// Unwrap returns ErrUnsupported.
+func (e *UnsupportedCodecError) Unwrap() error { return ErrUnsupported }
+
 func num(v float64) string {
 	if math.IsInf(v, 1) {
 		return "unbounded" // a file stating a frame count or duration too large to use (promisedFrames)
