@@ -3795,6 +3795,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   by reading the container's codec from its header before ffprobe runs, and at what cost to
   recordings it now reads? A file whose video is in another codec is then refused, as now, with
   `video.UnsupportedCodecError`.
+- **Whitelist native decoder names for `--ffmpeg system`? (a question, from M7's video review
+  follow-up; not a commitment).** `-codec_whitelist` matches decoder names, so a native ffmpeg
+  without the built-in `h264` or `hevc` decoder (one that decodes H.264 only through an external
+  library, for example) fails every decode with "Codec (...) not on whitelist 'h264,hevc'",
+  reported as `video.ErrEngine` with the end of ffmpeg's log, exit 1 (SECURITY.md T1). Should the
+  whitelist for a native ffmpeg also name such decoders, and which? And should that failure get a
+  clear guidance message (what failed, and to use the embedded engine or an ffmpeg with the
+  built-in decoders) instead of the raw engine error? Both are questions; nothing is changed now.
+  The engine's enforcement of the whitelist is tested by `TestCodecWhitelistEnforced`.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
