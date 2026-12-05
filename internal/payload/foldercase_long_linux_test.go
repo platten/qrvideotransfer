@@ -41,11 +41,12 @@ func TestFoldersWorstCaseLong(t *testing.T) {
 		es[i].Path = strings.Join(comps, "/")
 		files++
 	}
-	f, n := archiveFile(t, es)
 	man := marshal(es)
 	if len(man) > DefaultMaxManifestBytes {
 		t.Fatalf("manifest %d bytes over the default limit", len(man))
 	}
+	t.Logf("the manifest names %d distinct folders by their bytes, which a case-sensitive file system would hold apart", byteFolders(es))
+	f, n := archiveFile(t, es)
 	out := t.TempDir()
 	start := time.Now()
 	_, err := unpackArchive(t.Context(), io.NewSectionReader(f, 0, n), n, UnpackOptions{OutputDir: out})
@@ -70,4 +71,22 @@ func TestFoldersWorstCaseLong(t *testing.T) {
 	if dirs > int64(len(es)) {
 		t.Errorf("%d folders created for %d entries", dirs, len(es))
 	}
+}
+
+// byteFolders counts the distinct folders entries name by their bytes: the dir entries and every
+// folder on the way to an entry. Extraction that creates folders by their bytes makes this many on a
+// case-sensitive file system.
+func byteFolders(entries []Entry) int {
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.Dir {
+			seen[e.Path] = true
+		}
+		for i := range len(e.Path) {
+			if e.Path[i] == '/' {
+				seen[e.Path[:i]] = true
+			}
+		}
+	}
+	return len(seen)
 }
