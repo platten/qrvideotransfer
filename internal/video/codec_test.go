@@ -2,14 +2,78 @@ package video
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// jobLog is a runner that notes the program of every job before running it with r.
+type jobLog struct {
+	r     runner
+	mu    sync.Mutex
+	progs []string
+}
+
+func (l *jobLog) exec(ctx context.Context, j *job, m *meter) (int, error) {
+	l.mu.Lock()
+	l.progs = append(l.progs, j.prog)
+	l.mu.Unlock()
+	return l.r.exec(ctx, j, m)
+}
+
+// jobs returns the programs run so far and forgets them.
+func (l *jobLog) jobs() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.progs
+	l.progs = nil
+	return p
+}
+
+// TestUnsupportedCodecError (M7 security review, R1 S3, ruling (b)): a recording whose video is in a
+// codec other than H.264 or HEVC is refused with an UnsupportedCodecError naming the codec, sanitised,
+// which is also ErrUnsupported; through Probe and NewDecoder alike only the probe runs, no decoding job.
+func TestUnsupportedCodecError(t *testing.T) {
+	e := &UnsupportedCodecError{Codec: "vp9\x1b[2J"}
+	if !errors.Is(e, ErrUnsupported) {
+		t.Error("an UnsupportedCodecError is not ErrUnsupported")
+	}
+	if got, want := e.Error(), `video: unsupported: video codec "vp9 [2J" (qrvt reads H.264 and HEVC only)`; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	var ue *UnsupportedCodecError
+	_, err := parseProbe([]byte(`{"streams":[{"codec_name":"x\u001b[31m","width":2,"height":2}],"format":{}}`))
+	if !errors.As(err, &ue) || ue.Codec != "x [31m" {
+		t.Errorf("a codec name with an escape sequence: %v, want an UnsupportedCodecError naming it sanitised", err)
+	}
+	b := embedded(t)
+	path := codecClip(t, b, "mpeg4", "")
+	jl := &jobLog{r: b.r}
+	f := &ff{r: jl}
+	_, err = f.Probe(t.Context(), path)
+	if !errors.As(err, &ue) || ue.Codec != "mpeg4" || !errors.Is(err, ErrUnsupported) {
+		t.Errorf("probe of an MPEG-4 Part 2 clip: %v, want an UnsupportedCodecError naming mpeg4", err)
+	}
+	if got := jl.jobs(); !slices.Equal(got, []string{"ffprobe"}) {
+		t.Errorf("the probe ran %q, want the probe only", got)
+	}
+	d, err := f.NewDecoder(t.Context(), path, DecodeConfig{})
+	if d != nil {
+		_ = d.Close()
+	}
+	if !errors.As(err, &ue) || ue.Codec != "mpeg4" || !errors.Is(err, ErrUnsupported) {
+		t.Errorf("decoder of an MPEG-4 Part 2 clip: %v, want an UnsupportedCodecError naming mpeg4", err)
+	}
+	if got := jl.jobs(); !slices.Equal(got, []string{"ffprobe"}) {
+		t.Errorf("the decoder ran %q, want the probe only, no decoding job", got)
+	}
+}
 
 // codecClip has the engine write a 64 x 64 clip of two frames in codec (an ffmpeg encoder name) to an
 // MP4 file in a new temporary folder, with a fifth of a second of silence in audio (an encoder name)
