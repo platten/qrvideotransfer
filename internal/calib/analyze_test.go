@@ -119,6 +119,11 @@ func filmed(t *testing.T, w, h int, cells []int, n, camW, camH int) {
 	if hasWarning(a, WarnMoire) {
 		t.Errorf("a moire warning without fringes: %+v", a.Warnings)
 	}
+	// Within the soft-bit cap, mappings counted, no frame is decoded before two captures have
+	// passed without it (TestRealPlansSoftRoom).
+	if a.early != 0 {
+		t.Errorf("%d frames decoded early", a.early)
+	}
 }
 
 // hasWarning reports whether the analysis raised a warning of the code.
@@ -152,7 +157,8 @@ func TestAnalyzeFilmedMoire(t *testing.T) {
 
 // TestAnalyzeFilmed is the always-on filmed run (DESIGN.md section 15, designer's ruling on the
 // cost): an 848 x 480 monitor's 30 fps steps of 4-pixel cells in black and white and four greys,
-// 2 code frames each (8 video frames at 60 fps), filmed by `ideal` at 1280 x 720, 10 captures.
+// 2 code frames each (8 video frames at 60 fps), filmed by `ideal` at 1280 x 720, 10 captures;
+// no frame is decoded early.
 func TestAnalyzeFilmed(t *testing.T) { filmed(t, 848, 480, []int{4}, 2, 1280, 720) }
 
 // TestAnalyzeFilmedLong is the larger filmed run, long only: a 1280 x 720 monitor's 30 fps steps of
