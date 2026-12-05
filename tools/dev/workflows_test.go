@@ -2,9 +2,14 @@ package main
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -270,6 +275,82 @@ func TestCIStackedAndCodeOutput(t *testing.T) {
 	for _, l := range lines(b) {
 		if strings.Contains(stripComment(l), "edited") {
 			t.Errorf("ci.yml triggers on edited: %q", l)
+		}
+	}
+}
+
+// costRatioTests returns the tests of internal/vision that call geomCostRatio, the hostile
+// cost-ratio tests, sorted.
+func costRatioTests(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("..", "..", "internal", "vision", "*_test.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("internal/vision tests: %v", err)
+	}
+	var names []string
+	fset := token.NewFileSet()
+	for _, f := range files {
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "geomCostRatio" && !slices.Contains(names, fn.Name.Name) {
+						names = append(names, fn.Name.Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// TestHostileCostStep: CI's "Hostile-cost ratios" step, where CI asserts the detector's cost ratios
+// (DESIGN.md section 17), runs exactly the tests of internal/vision that call geomCostRatio, counts
+// that many passes, and keeps its 5-minute limit; a cost-ratio test added to the package and not to
+// the step fails here.
+func TestHostileCostStep(t *testing.T) {
+	want := costRatioTests(t)
+	if len(want) < 5 {
+		t.Fatalf("internal/vision's cost-ratio tests %v: want at least the five of SECURITY.md section 9.1", want)
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.Index(s, "      - name: Hostile-cost ratios\n")
+	if i < 0 {
+		t.Fatal("ci.yml has no Hostile-cost ratios step")
+	}
+	step := s[i:]
+	if j := strings.Index(step[1:], "      - name:"); j >= 0 {
+		step = step[:j+1]
+	}
+	if !strings.Contains(step, "        timeout-minutes: 5\n") {
+		t.Error("the Hostile-cost ratios step has no 5-minute limit")
+	}
+	m := regexp.MustCompile(`-run '\^\(([A-Za-z0-9|]+)\)\$'`).FindStringSubmatch(step)
+	if m == nil {
+		t.Fatalf("the Hostile-cost ratios step has no -run '^(...)$' list:\n%s", step)
+	}
+	got := strings.Split(m[1], "|")
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the Hostile-cost ratios step runs %v, want internal/vision's cost-ratio tests %v", got, want)
+	}
+	n := strconv.Itoa(len(want))
+	for _, line := range []string{`if [ "$passed" -ne ` + n + ` ]; then`, "hostile-cost tests passed, want " + n + `"`} {
+		if !strings.Contains(step, line) {
+			t.Errorf("the Hostile-cost ratios step lacks %q", line)
 		}
 	}
 }
