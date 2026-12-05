@@ -2543,6 +2543,13 @@ linux/amd64. darwin/arm64 and Windows were not run.
   instrumented, and run the vision code on them one at a time (`geomVisionLock`); what they assert
   is unchanged. The concurrency tests keep their goroutines, as the race step needs them. The
   always-on sizes are in section 19.
+  **Always on, at the largest accepted size (M7's video review fix, designer's ruling).**
+  `internal/video`'s `TestLargestCaptureDecodes` runs in every `go test`, not in the long run: one
+  H.264 frame at 4320 x 7680, the largest size the probe accepts, made with the embedded encoder,
+  probed, past the size check and the codec whitelist, and decoded within the existing limits, each
+  step's time logged and none asserted (about 4 s on the development machine: encode 1.9 s, probe
+  0.7 s, decode 1.5 s). It is the only check that a frame at that size decodes; `TestCaptureLimits`
+  checks the size limit on uncompressed clips, which the probe refuses for their codec.
   **The long run (`QRVT_LONG_TESTS=1`, `go run ./tools/dev test -long`) runs in no CI job**; the
   nightly simulator-matrix job is still a placeholder, and a nightly long-test job is deferred to M8
   (section 19; it was M6's until the owner removed M6 on 2026-11-30). That deferral covers the
@@ -2597,11 +2604,6 @@ linux/amd64. darwin/arm64 and Windows were not run.
     orders and another transfer between them (always: `handheld-g1` at 1020 x 1020, each alone and
     the pair in one order) and `TestMergeThree` (long only), about 2 minutes together locally (4
     CPUs).
-  - `internal/video`, long only: `TestLargestCaptureDecodes`, one H.264 frame at 4320 x 7680, the
-    largest size the probe accepts, made with the embedded encoder, probed, past the size check and
-    the codec whitelist, and decoded within the existing limits, each step's time logged (M7's video
-    review fix; always: `TestCaptureLimits`, the size limit on uncompressed clips, and
-    `TestParseProbe`).
   - `internal/vision`, long only: `TestGeometryPresetsLong`, `TestGeometryHarshLong`,
     `TestGeometryHarshRegression`, `TestDetectModuleSweep`, `TestGlareStudy`, `TestDecoyMatrix`,
     `TestDecoyMatrixReview`, `TestPipelineMixedCost`, `TestRawBERSweeps` (section 15's blur,
