@@ -3,9 +3,11 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/cli/ui"
+	"github.com/platten/qrvideotransfer/internal/payload"
 	"github.com/spf13/cobra"
 )
 
@@ -109,7 +111,7 @@ func (a *app) decodeOptions(args []string, f *decodeFlags) (o qrvt.DecodeOptions
 		o.VerifyKeys = append(o.VerifyKeys, k)
 	}
 	if f.report != "" {
-		if err := checkNewFile("--report", f.report); err != nil {
+		if err := checkReport(f.report, f.output, f.overwrite); err != nil {
 			return o, err
 		}
 	}
@@ -117,6 +119,23 @@ func (a *app) decodeOptions(args []string, f *decodeFlags) (o qrvt.DecodeOptions
 		return o, err
 	}
 	return o, f.check()
+}
+
+// checkReport checks --report: its folder exists, it is not a folder, it is not inside the output
+// folder, where it could replace a decoded file, and it is not an existing file unless --overwrite
+// is given. The root package checks the same again when it writes the report.
+func checkReport(report, output string, overwrite bool) error {
+	if err := checkNewFile("--report", report); err != nil {
+		return err
+	}
+	if payload.WithinFolder(report, output) {
+		return usagef("--report %s: inside the output folder %s, where it could replace a decoded file; write the report elsewhere",
+			report, output)
+	}
+	if _, err := os.Lstat(report); err == nil && !overwrite {
+		return usagef("--report %s: the file exists; use --overwrite to replace it", report)
+	}
+	return nil
 }
 
 // checkRecordings checks that every recording is an existing file.

@@ -56,7 +56,7 @@ func ExitCode(err error) int {
 	switch {
 	case err == nil:
 		return 0
-	case errors.As(err, &usage):
+	case errors.As(err, &usage), errors.Is(err, qrvt.ErrReportPath): // the report path, checked again when written
 		return exitUsage
 	case errors.Is(err, context.Canceled):
 		return exitInterrupted

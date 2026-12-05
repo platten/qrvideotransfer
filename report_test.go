@@ -1,6 +1,8 @@
 package qrvt
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,6 +28,55 @@ func TestReportInsideOutput(t *testing.T) {
 		return // refused: the defect is not present
 	}
 	sameFiles(t, out, want) // failed: docs/filea.bin held the JSON report
+}
+
+// TestReportRefusedBeforeDecode: a report path inside the output folder, or an existing file
+// without Overwrite, is refused with ErrReportPath before anything is written.
+func TestReportRefusedBeforeDecode(t *testing.T) {
+	in, _ := payloadDir(t, 9, 100)
+	video, _ := encodeTest(t, EncodeOptions{Inputs: []string{in}})
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(existing, []byte("notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		report    string
+		overwrite bool
+	}{
+		{filepath.Join(dir, "out", "report.json"), false},
+		{filepath.Join(dir, "out", "report.json"), true},
+		{existing, false},
+		{dir, true},
+	} {
+		out := filepath.Join(dir, "out")
+		_, _, err := decodeTest(t, DecodeOptions{Recordings: []string{video}, OutputDir: out, Report: c.report, Overwrite: c.overwrite})
+		if !errors.Is(err, ErrReportPath) {
+			t.Errorf("report %s, overwrite %v: %v, want ErrReportPath", c.report, c.overwrite, err)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Errorf("report %s, overwrite %v: the output folder was made before the refusal", c.report, c.overwrite)
+		}
+	}
+}
+
+// TestReportOverwrite: with Overwrite, an existing file outside the output folder is replaced by
+// the report.
+func TestReportOverwrite(t *testing.T) {
+	in, _ := payloadDir(t, 10, 100)
+	video, _ := encodeTest(t, EncodeOptions{Inputs: []string{in}})
+	report := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(report, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := decodeTest(t, DecodeOptions{Recordings: []string{video}, Report: report, Overwrite: true}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(report)
+	var rep DecodeReport
+	if err != nil || json.Unmarshal(b, &rep) != nil || rep.Files == 0 {
+		t.Errorf("report %q (%v), want the JSON report", b, err)
+	}
 }
 
 // TestReportReplacesExisting is a regression test for security review 5, finding F4: --report

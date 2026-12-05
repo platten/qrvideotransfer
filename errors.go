@@ -16,6 +16,10 @@ var (
 	ErrWrongPassphrase   = errors.New("qrvt: wrong passphrase")
 	ErrBadSignature      = errors.New("qrvt: signature does not verify")
 	ErrMissingSignature  = errors.New("qrvt: transfer is not signed by a trusted key")
+	// ErrReportPath: DecodeOptions.Report names a path inside the output folder, or an existing
+	// file or folder that Overwrite does not allow to be replaced (DESIGN.md section 14). Added in
+	// M7.
+	ErrReportPath = errors.New("qrvt: report path refused")
 )
 
 // Shortfall says how many shards a block lacks.
