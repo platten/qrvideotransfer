@@ -609,12 +609,13 @@ func checkHash(ctx context.Context, r io.ReaderAt, n int64, want [16]byte) error
 
 // frameRecordBytes bounds the heap a frame record of cpf codewords holds beside its soft bits
 // (SECURITY.md section 5, soft-bit store): the record itself, its slice headers (soft) and done
-// flags, each allocation rounded up to the Go allocator's size class, its map entry and its entries
-// in the eviction heaps and the pending list. At C = 2 a record holds about 200 bytes of heap
-// (TestRecordHeapCounted), and is counted 264.
+// flags, each allocation rounded up to the Go allocator's size class (with the malloc header for
+// the slice headers, which hold pointers), its map entry and its entries in the eviction heaps and
+// the pending list. At C = 2 a record holds about 200 bytes of heap (TestRecordHeapCounted), and is
+// counted 264; at C = 64 about 1,990, counted 2,064.
 func frameRecordBytes(cpf int) int64 {
 	c := int64(cpf)
-	return allocBytes(frameAccBytes) + allocBytes(24*c) + allocBytes(c) + recordIndexBytes
+	return allocPtrBytes(frameAccBytes) + allocPtrBytes(24*c) + allocBytes(c) + recordIndexBytes
 }
 
 // frameAccBytes is the size of a frameAcc.
@@ -646,6 +647,29 @@ func allocBytes(n int64) int64 {
 	}
 	const page = 8 << 10
 	return (n + page - 1) / page * page
+}
+
+// Go's malloc header (internal/runtime/gc/malloc.go): an object that holds pointers and is over
+// mallocHeaderMin bytes carries an 8-byte header in front of it, within the small-object classes,
+// so up to maxSmallSize - 8 bytes; a larger one is a large object of whole pages, without it.
+const (
+	mallocHeaderMin  = 512
+	mallocHeaderSize = 8
+	maxSmallSize     = 32 << 10
+)
+
+// allocPtrBytes is the heap an allocation of n bytes that holds pointers takes: allocBytes, with
+// the malloc header counted where Go adds it (24 C bytes of slice headers at C = 64 take 1,792
+// bytes, not 1,536). Re-check it, and TestRecordHeapCounted, whenever the Go toolchain is bumped.
+func allocPtrBytes(n int64) int64 {
+	switch {
+	case n > maxSmallSize-mallocHeaderSize:
+		const page = 8 << 10
+		return (n + page - 1) / page * page
+	case n > mallocHeaderMin:
+		return allocBytes(n + mallocHeaderSize)
+	}
+	return allocBytes(n)
 }
 
 // usedBytes returns the soft bits and frame records held.
