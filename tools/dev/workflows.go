@@ -12,33 +12,73 @@ import (
 )
 
 // The workflow policy of SECURITY.md section 8: every action is pinned by a full commit SHA with a
-// version comment, every workflow declares top-level permissions (and not a blanket read-all or
-// write-all), nothing runs on pull_request_target, in-progress runs are cancelled only for pull
-// requests, and no tool is installed at @latest, by a run line or by an action known to do so,
-// nor by go install, run or get at any version query but an exact one (DESIGN.md section 17).
-// Nothing names QRVT_RECORDINGS outside a comment, so CI never runs the real-device harness. YAML is checked line by line, which is
-// enough for workflows written by hand in this repository's style.
+// version comment, and every job container and service image by digest; every workflow declares
+// top-level permissions, and no permissions, top-level or a job's, are a blanket read-all or
+// write-all; nothing runs on pull_request_target, nor on a trigger that runs with the repository's
+// secrets on an event any user or fork can cause (privilegedTriggers); in-progress runs are
+// cancelled only for pull requests; and no tool is installed at @latest, by a run line or by an
+// action known to do so, nor by go install, run or get at any version query but an exact one, nor
+// by apt without an exact version (DESIGN.md section 17). Nothing names QRVT_RECORDINGS outside a
+// comment, so CI never runs the real-device harness. YAML is checked line by line, with a shell
+// line continuation or a folded run scalar joined into one command first, which is enough for
+// workflows written by hand in this repository's style.
 
 // actionRef is a `uses:` reference pinned by commit, with the version its comment claims.
 type actionRef struct{ repo, sha, version, where string }
 
 var (
-	usesLine    = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*(['"]?)([^'"\s#]+)['"]?\s*(?:#\s*(.*))?$`)
+	usesLine    = regexp.MustCompile(`^\s*(?:-\s+)?(?:uses|"uses"|'uses')\s*:\s*(['"]?)([^'"\s#]+)['"]?\s*(?:#\s*(.*))?$`)
 	fullSHA     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	versionNote = regexp.MustCompile(`^v\d+(\.\d+)*\S*$`)
 	dockerPin   = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
-	prTarget    = regexp.MustCompile(`(^|[\s\[,'"])pull_request_target($|[\s\]:,'"])`)
+	prTarget    = regexp.MustCompile(`(^|[\s\[{,'"])pull_request_target($|[\s\]}:,'"])`)
 	atLatest    = regexp.MustCompile(`@latest\b`)
 	// goVersioned is a go install, run or get of a module at a version query; exactVersion the
 	// queries allowed: vX.Y.Z, with a pre-release or pseudo-version suffix.
 	goVersioned  = regexp.MustCompile(`\bgo\s+(install|run|get)\s+(?:-\S+\s+)*([^\s@]+)@(\S+)`)
 	exactVersion = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+incompatible)?$`)
+	// aptCommand is an apt or apt-get install, with its arguments; shellSplit splits a command line
+	// at its command separators.
+	aptCommand = regexp.MustCompile(`\bapt(?:-get)?\s+(?:-\S+\s+)*install\s+(.*)$`)
+	shellSplit = regexp.MustCompile(`&&|\|\||[;|]`)
+	// blanketPerms is a permissions key, at any level, set to read-all or write-all.
+	blanketPerms = regexp.MustCompile(`^(\s*)['"]?permissions['"]?\s*:\s*['"]?(read-all|write-all)['"]?\s*$`)
+	// onKey is the top-level on key; triggerKey a trigger in its block, as a key or a list item.
+	onKey      = regexp.MustCompile(`^(?:on|"on"|'on')\s*:(.*)$`)
+	triggerKey = regexp.MustCompile(`^\s*(?:-\s+)?['"]?([A-Za-z_]+)['"]?\s*(?::|$)`)
+	wordRE     = regexp.MustCompile(`[A-Za-z_]+`)
+	// foldedRun opens a folded run scalar (run: > or >-), whose lines YAML joins with spaces.
+	foldedRun = regexp.MustCompile(`^(\s*(?:-\s+)?)['"]?run['"]?\s*:\s*>[-+0-9]*\s*$`)
+	// containerKey is a job's container or services key; imageKey an image inside either.
+	containerKey = regexp.MustCompile(`^(\s*)['"]?(container|services)['"]?\s*:\s*(.*)$`)
+	imageKey     = regexp.MustCompile(`^\s*(?:-\s+)?['"]?image['"]?\s*:\s*(.*)$`)
+	flowImage    = regexp.MustCompile(`\bimage\s*:\s*([^,}\s]+)`)
+	// dashItem is the start of a sequence item, for a step's key column.
+	dashItem = regexp.MustCompile(`^\s*-\s+`)
+	withKey  = regexp.MustCompile(`^\s*(?:-\s+)?['"]?with['"]?\s*:\s*(.*)$`)
+	// exactInput is an exact tool version given as an action input.
+	exactInput = regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
 )
 
 // latestInstallers are actions known to install a tool at @latest, whatever their own pin, with
 // the tool: golang/govulncheck-action v1.1.0 runs `go install
 // golang.org/x/vuln/cmd/govulncheck@latest` and has no input for the version.
 var latestInstallers = map[string]string{"golang/govulncheck-action": "govulncheck"}
+
+// versionedInstallers are actions that install a tool at the version an input names, and at the
+// latest when it says latest, a range or nothing: the tool, and the input, which must then be an
+// exact vX.Y.Z. goreleaser/goreleaser-action v7 installs the latest v2 ("~> v2") without it.
+var versionedInstallers = map[string][2]string{"goreleaser/goreleaser-action": {"goreleaser", "version"}}
+
+// privilegedTriggers run in the base repository's context, with its secrets and a token that may
+// write, on an event that any GitHub user, or a fork's pull request run, can cause; a workflow on
+// one that checks out or runs the fork's code hands that code the secrets (SECURITY.md section 8).
+// No workflow uses them. pull_request_target is refused by its own rule. pull_request_review and
+// pull_request_review_comment from a fork run as pull_request does, without secrets.
+var privilegedTriggers = map[string]bool{
+	"workflow_run": true, "issue_comment": true, "issues": true, "discussion": true,
+	"discussion_comment": true, "fork": true, "watch": true,
+}
 
 // cancelOnPR is the only cancel-in-progress value allowed besides a bare false: a newer push to a
 // pull request cancels its older run, while other runs finish. With it, the group must hold both
@@ -70,6 +110,107 @@ func lines(data []byte) []string {
 	return strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 }
 
+// indentOf returns the number of leading spaces of a line.
+func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+
+// keyColumn returns the column of a line's first key: after the dash of a sequence item.
+func keyColumn(line string) int {
+	if m := dashItem.FindString(line); m != "" {
+		return len(m)
+	}
+	return indentOf(line)
+}
+
+// unquote removes the quotes around a scalar.
+func unquote(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// commands joins the comment-stripped lines into commands: a line ending in a backslash continues
+// on the next, and the lines of a folded run scalar are one command until a blank line. It returns
+// each command by the index of its first line, and marks the lines joined into an earlier one.
+func commands(ls []string) (cmd map[int]string, joined map[int]bool) {
+	cmd, joined = map[int]string{}, map[int]bool{}
+	fold := -1 // the run key's column while inside a folded run scalar
+	for i := 0; i < len(ls); i++ {
+		code := stripComment(ls[i])
+		if m := foldedRun.FindStringSubmatch(code); m != nil {
+			cmd[i], fold = code, len(m[1])
+			continue
+		}
+		if fold >= 0 && strings.TrimSpace(code) != "" && indentOf(code) <= fold {
+			fold = -1
+		}
+		start, text := i, code
+		for i+1 < len(ls) {
+			t := strings.TrimRight(text, " \t")
+			next := stripComment(ls[i+1])
+			if strings.HasSuffix(t, `\`) {
+				text = strings.TrimSuffix(t, `\`) + " " + strings.TrimSpace(next)
+			} else if fold >= 0 && strings.TrimSpace(text) != "" && strings.TrimSpace(next) != "" && indentOf(next) > fold {
+				text += " " + strings.TrimSpace(next)
+			} else {
+				break
+			}
+			i++
+			joined[i] = true
+		}
+		cmd[start] = text
+	}
+	return cmd, joined
+}
+
+// stepInput returns the value of a with: input of the step whose uses key is on line i, and
+// whether the step gives it.
+func stepInput(ls []string, i int, input string) (string, bool) {
+	k := keyColumn(ls[i])
+	start := i
+	for start >= 0 && !(dashItem.MatchString(ls[start]) && keyColumn(ls[start]) == k) {
+		if c := stripComment(ls[start]); strings.TrimSpace(c) != "" && indentOf(c) < k && start != i {
+			return "", false // not in a sequence item: no step to read
+		}
+		start--
+	}
+	if start < 0 {
+		return "", false
+	}
+	inputRE := regexp.MustCompile(`^\s*['"]?` + regexp.QuoteMeta(input) + `['"]?\s*:\s*(.*)$`)
+	flowRE := regexp.MustCompile(`(?:^|[{,\s])['"]?` + regexp.QuoteMeta(input) + `['"]?\s*:\s*([^,}]+)`)
+	with := -1 // the with key's line, while reading its block
+	for j := start; j < len(ls); j++ {
+		c := stripComment(ls[j])
+		if strings.TrimSpace(c) == "" {
+			continue
+		}
+		if j > start && indentOf(c) < k {
+			break
+		}
+		if keyColumn(c) == k || j == start {
+			with = -1
+			if m := withKey.FindStringSubmatch(c); m != nil && keyColumn(c) == k {
+				if rest := strings.TrimSpace(m[1]); rest != "" {
+					if f := flowRE.FindStringSubmatch(rest); f != nil {
+						return unquote(f[1]), true
+					}
+					continue
+				}
+				with = j
+			}
+			continue
+		}
+		if with >= 0 {
+			if m := inputRE.FindStringSubmatch(c); m != nil {
+				return unquote(m[1]), true
+			}
+		}
+	}
+	return "", false
+}
+
 // workflowProblems returns the policy violations in one file. workflow is false for action
 // metadata files, which need pinned uses but have no permissions.
 func workflowProblems(name string, data []byte, workflow bool) []string {
@@ -81,11 +222,26 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 		}
 		probs = append(probs, where+" "+fmt.Sprintf(format, a...))
 	}
+	checkImage := func(n int, image string) {
+		if image = unquote(image); !dockerPin.MatchString(image) {
+			add(n, "container image %s is not pinned by sha256 digest", image)
+		}
+	}
+	trigger := func(n int, t string) {
+		if privilegedTriggers[t] {
+			add(n, "trigger %s runs with the repository's secrets on an event any user or fork can cause; it is not allowed", t)
+		}
+	}
 	perms := false
 	group, groupLine := "", 0 // the concurrency group seen last, for the cancel-in-progress that follows it
-	for i, line := range lines(data) {
+	inOn, onIndent := false, -1 // inside the block of the top-level on key, and its triggers' column
+	images := -1                // the column of a container or services key while reading its block
+	ls := lines(data)
+	cmds, joined := commands(ls)
+	for i, line := range ls {
 		n := i + 1
-		if m := usesLine.FindStringSubmatch(line); m != nil {
+		uses := usesLine.FindStringSubmatch(line)
+		if m := uses; m != nil {
 			ref, note := m[2], strings.TrimSpace(m[3])
 			switch {
 			case strings.HasPrefix(ref, "./"):
@@ -99,6 +255,14 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 					if tool, ok := latestInstallers[ref[:at]]; ok {
 						add(n, "%s installs %s at @latest; install the pinned version (tools/dev install-tools) instead", ref[:at], tool)
 					}
+					if vi, ok := versionedInstallers[ref[:at]]; ok {
+						switch v, given := stepInput(ls, i, vi[1]); {
+						case !given:
+							add(n, "%s installs the latest %s without with: %s; pin an exact vX.Y.Z", ref[:at], vi[0], vi[1])
+						case !exactInput.MatchString(v):
+							add(n, "%s installs %s at %q, not an exact version; pin with: %s: vX.Y.Z", ref[:at], vi[0], v, vi[1])
+						}
+					}
 				}
 				switch {
 				case at < 0 || !fullSHA.MatchString(ref[at+1:]):
@@ -109,13 +273,27 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 			}
 		}
 		code := stripComment(line)
-		if usesLine.FindStringSubmatch(line) == nil {
-			if atLatest.MatchString(code) {
+		if text, ok := cmds[i]; ok && uses == nil && !joined[i] {
+			if atLatest.MatchString(text) {
 				add(n, "installs a tool at @latest; pin an exact version")
 			} else {
-				for _, m := range goVersioned.FindAllStringSubmatch(code, -1) {
+				for _, m := range goVersioned.FindAllStringSubmatch(text, -1) {
 					if !exactVersion.MatchString(m[3]) {
 						add(n, "go %s %s@%s is not an exact version; pin vX.Y.Z", m[1], m[2], m[3])
+					}
+				}
+			}
+			for _, seg := range shellSplit.Split(text, -1) {
+				m := aptCommand.FindStringSubmatch(seg)
+				if m == nil {
+					continue
+				}
+				for _, pkg := range strings.Fields(m[1]) {
+					if strings.HasPrefix(pkg, ">") || strings.HasPrefix(pkg, "<") {
+						break
+					}
+					if pkg = unquote(pkg); !strings.HasPrefix(pkg, "-") && !strings.Contains(pkg, "=") {
+						add(n, "apt installs %s with no exact version; pin %s=<version>, or download it with a pinned SHA-256", pkg, pkg)
 					}
 				}
 			}
@@ -125,6 +303,53 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 		}
 		if prTarget.MatchString(code) {
 			add(n, "pull_request_target is not allowed")
+		}
+		if workflow {
+			blank := strings.TrimSpace(code) == ""
+			switch m := onKey.FindStringSubmatch(code); {
+			case m != nil:
+				inOn, onIndent = false, -1
+				if rest := strings.TrimSpace(m[1]); rest != "" {
+					for _, w := range wordRE.FindAllString(rest, -1) {
+						trigger(n, w)
+					}
+				} else {
+					inOn = true
+				}
+			case inOn && !blank && indentOf(code) == 0:
+				inOn = false
+			case inOn && !blank:
+				if onIndent < 0 {
+					onIndent = keyColumn(code)
+					if dashItem.MatchString(code) {
+						onIndent = indentOf(code)
+					}
+				}
+				if indentOf(code) == onIndent {
+					if t := triggerKey.FindStringSubmatch(code); t != nil {
+						trigger(n, t[1])
+					}
+				}
+			}
+		}
+		if images >= 0 && strings.TrimSpace(code) != "" && indentOf(code) <= images {
+			images = -1
+		}
+		if m := containerKey.FindStringSubmatch(code); m != nil {
+			switch rest := strings.TrimSpace(m[3]); {
+			case rest == "":
+				images = len(m[1])
+			case strings.HasPrefix(rest, "{"):
+				for _, f := range flowImage.FindAllStringSubmatch(rest, -1) {
+					checkImage(n, f[1])
+				}
+			case m[2] == "container":
+				checkImage(n, rest)
+			}
+		} else if images >= 0 {
+			if m := imageKey.FindStringSubmatch(code); m != nil {
+				checkImage(n, m[1])
+			}
 		}
 		if concurrencyKey.MatchString(code) {
 			group, groupLine = "", 0
@@ -145,8 +370,12 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 		}
 		if workflow && strings.HasPrefix(code, "permissions:") {
 			perms = true
-			if v := strings.TrimSpace(strings.TrimPrefix(code, "permissions:")); v == "read-all" || v == "write-all" {
-				add(0, "top-level permissions: %s is not least privilege", v)
+		}
+		if m := blanketPerms.FindStringSubmatch(code); m != nil && workflow {
+			if m[1] == "" {
+				add(0, "top-level permissions: %s is not least privilege", m[2])
+			} else {
+				add(n, "job-level permissions: %s is not least privilege", m[2])
 			}
 		}
 	}
