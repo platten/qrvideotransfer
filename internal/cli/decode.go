@@ -24,7 +24,9 @@ func (a *app) decodeCmd() *cobra.Command {
 		Use:   "decode <recording>... -o dir",
 		Short: "Recover the files from recordings of a code video",
 		Long: "Read one or more recordings of a code video and write the files it carries into a folder. " +
-			"Recordings of the same video can be combined: each fills in what the others missed.\n\n" +
+			"Recordings of the same video can be combined: each fills in what the others missed. " +
+			"A recording is an MP4, MOV, Matroska, WebM or MPEG-TS file, or an H.264 or HEVC elementary stream, " +
+			"and its video must be H.264 or HEVC: other video codecs are refused.\n\n" +
 			"Nothing is written unless every file is complete and its hash matches. Existing files are not replaced without --overwrite. " +
 			"With --verify-key, the transfer must be signed by one of the keys given, or it is refused before anything is decrypted or unpacked.",
 		Example: "qrvt decode IMG_0412.MOV -o received/\n" +

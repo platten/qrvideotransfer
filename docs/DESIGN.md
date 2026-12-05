@@ -3716,6 +3716,34 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   for the recordings measured, at most 75 pixels per byte at 60 fps, is at most 1,250 against
   10,000). Tests: `TestProbeWorkPromise` (the review's three files, through `NewDecoder`),
   `TestPromisedFrames`.
+  *M3, MEDIUM: the work limit counted pixels, but a frame's cost does not shrink with the frame.*
+  A 101,690-byte MP4 whose sample table repeats one chunk of 1,000 2 x 2 frames 10,000 times passed
+  both checks at 393 pixels a byte and decoded at about 56 µs a frame, about 9 minutes, 18 times
+  SECURITY.md's 5 instance-minutes a megabyte; every frame is progress, so the stall watchdog never
+  fired. Measured (H.264 through the engine in a worker, best of three): about 57 µs a frame whatever
+  its size, plus 44 to 47 ns a pixel, a fixed part of about 1,250 pixels. **Designer's ruling:** each
+  frame counts its pixels plus `video.FrameWorkPixels` = 16,384, about 13 times the measured part, as
+  margin for HEVC (not measured), other containers and slower machines; the same LimitError, in all
+  four checks (from the probe, while decoding on the engine and on the HEVC fast path, and the
+  worker's output bound). The term adds 4.0% to a 480p-preset frame and 7.1% at 640 x 360. Tests:
+  `TestTinyFrameWork` (refused from the probe), `TestFrameWork`, `TestFastPathFrameWork` (fast-path
+  tag), `TestFrameWorkOrdinary`, `TestPresetFrameWork`. Not counted: packets that cost work but
+  yield no frame; aliasing exists only in MP4 and MOV, whose stated sample count the probe checks.
+  *Suspicions.* (1) A recording is probed twice, by the scan and by its decoder, so its probes may
+  hold a worker 120 s; ruled docs only (SECURITY.md section 5, Probe row), and a cache of the first
+  probe goes on M8's performance list. (2) The input view opened a host descriptor per open, with no
+  bound: `video.MaxInputOpens`, 16 per instance (`TestInputOpens`). (3) No codec whitelist: every
+  ffmpeg job that reads a recording now passes `-codec_whitelist h264,hevc`, and the probe refuses a
+  video stream in any other codec with `video.ErrUnsupported` (`TestCodecWhitelist`). The ruled
+  whitelist could not go on ffprobe, which opens a decoder for every stream, audio included, and
+  exits when one is refused: an H.264 clip with AAC audio failed to probe (`TestCodecWhitelistAudio`).
+  So the probe's stream analysis can still reach the engine's other decoders, within its bounds.
+  Decode's help now says which recordings are read. Text left for M8: this document's three statements that
+  "every codec" is decoded in the sandbox, its list of the whitelisted demuxers (which should name
+  the codec whitelist too), and the mention of ProRes and mirrorless cameras in a bitrate argument,
+  which a reader could take as a claim that qrvt reads ProRes. *The temporary folder R1 saw left behind* is not a
+  defect: a run that reaches its deadline removes its folders, and the one left came from a larger,
+  killed run, whose cleanups never ran.
 
 #### M8: documentation, packaging and release
 
@@ -3730,7 +3758,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
   1) a capture); the vision chain runs single-threaded per capture (about 4 s a 4K-preset capture
-  in modulation 1). No optimisation in M7 (M7, "Resource limits stated"). Two design questions
+  in modulation 1). No optimisation in M7 (M7, "Resource limits stated"). A recording is probed
+  twice, by the scan and again when its decoder starts; keeping the first probe's result, keyed on
+  the file's identity, would save the second (M7, "The security review's video findings"). Two design questions
   from M7's third pull request, neither changed there: (1) bounding the anchor search once 8
   anchors are located. `rectifyLocate` gives up after 64 tries only while fewer than 8 are found,
   so a hostile claim whose pitch yields 8 or more false saddles early has every anchor of its
