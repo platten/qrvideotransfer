@@ -25,6 +25,24 @@ func TestUnsupportedCodecRefused(t *testing.T) {
 		strings.Contains(g, strings.Repeat("x", 33)) {
 		t.Errorf("a long codec name with a control character: guidance %q, want it cut to 32 bytes", g)
 	}
+	// A short name holding a control byte (review of the CLI fix pull request, L3): quoted, so the
+	// ESC is escaped, never printed, in the root error, the guidance, the plain output and the JSON
+	// line.
+	ctl := &video.UnsupportedCodecError{Codec: "vp9\x1b[2J"}
+	if _, g := splitGuidance(guide(ctl, nil, nil)); strings.Contains(g, "\x1b") || !strings.Contains(g, `"vp9\x1b[2J"`) {
+		t.Errorf("control byte: guidance %q, want the name Go-quoted", g)
+	}
+	if s := (&qrvt.UnsupportedCodecError{Codec: ctl.Codec}).Error(); strings.Contains(s, "\x1b") || !strings.Contains(s, `"vp9\x1b[2J"`) {
+		t.Errorf("control byte: root error %q, want the name Go-quoted", s)
+	}
+	cf := newFiles(t)
+	_, plain, _ := run(t, &fakeAPI{err: ctl}, nil, "decode", cf.r1, "-o", cf.dir)
+	jsonOut, _, _ := run(t, &fakeAPI{err: ctl}, nil, "decode", cf.r1, "-o", cf.dir, "--json")
+	for what, s := range map[string]string{"plain": plain, "json": jsonOut} {
+		if strings.Contains(s, "\x1b") || strings.Contains(s, `\u001b`) {
+			t.Errorf("control byte: %s output %q holds the ESC", what, s)
+		}
+	}
 	if code := ExitCode(err); code != exitRefused {
 		t.Errorf("exit code %d, want %d", code, exitRefused)
 	}
