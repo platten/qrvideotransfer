@@ -204,6 +204,13 @@ func (s *scanRun) recording(ctx context.Context, path string, apply func(r *capt
 		return 0, &info, err
 	}
 	defer func() { _ = dec.Close() }()
+	// The budget above is the first probe's; the decoder opened the recording again. A recording
+	// that changed in between (a file on a share the attacker serves, or one still being written)
+	// is refused, and so, below, is any capture not of the size budgeted for (SECURITY.md section 5).
+	if got := dec.Info(); got.Width != info.Width || got.Height != info.Height || got.BitDepth != info.BitDepth {
+		return 0, &info, fmt.Errorf("%w: the recording changed between its probe and its decoding: probed %dx%d %d-bit, opened as %dx%d %d-bit",
+			video.ErrInvalidVideo, info.Width, info.Height, info.BitDepth, got.Width, got.Height, got.BitDepth)
+	}
 	s.emit.stage(StageDecodeVideo, KindStarted, 0, info.Frames, UnitFrames)
 
 	type job struct {
@@ -238,6 +245,11 @@ func (s *scanRun) recording(ctx context.Context, path string, apply func(r *capt
 				if !errors.Is(err, io.EOF) {
 					readErr = err
 				}
+				return
+			}
+			if f.W != info.Width || f.H != info.Height {
+				readErr = fmt.Errorf("%w: the recording changed between its probe and its decoding: probed %dx%d %d-bit, capture %d is %dx%d",
+					video.ErrInvalidVideo, info.Width, info.Height, info.BitDepth, i, f.W, f.H)
 				return
 			}
 			select {
