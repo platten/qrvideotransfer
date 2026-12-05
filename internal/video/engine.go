@@ -236,7 +236,7 @@ func (e *engine) exec(ctx context.Context, j *job, m *meter) (int, error) {
 	if j.input != "" {
 		name := inputName(j.input)
 		in = "/in/" + name
-		fsc = fsc.WithFSMount(inputFS{path: j.input, name: name, reads: reads, m: m}, "/in")
+		fsc = fsc.WithFSMount(inputFS{path: j.input, name: name, reads: reads, m: m, opens: &atomic.Int64{}}, "/in")
 	}
 	if j.outDir != "" {
 		fsc = fsc.WithDirMount(j.outDir, "/out")
