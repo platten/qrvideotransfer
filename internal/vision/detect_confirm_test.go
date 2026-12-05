@@ -136,14 +136,22 @@ func geomFakeGrid(t *testing.T, c *geomCode, gridX, gridY int) []uint16 {
 	return f.Y
 }
 
-// TestDetectHostileGrid: a frame whose header claims a 2047 x 2047 grid, alternating with 2047 x
-// 2046 from call to call, is never located; each Detect allocates at most 16 MB for an 848 x 480
-// frame (a 2047 x 2047 layout alone allocates about 22 MB) and takes at most twice as long as
-// locating the real code in the same process. The grid exceeds MaxGridCells, and would fail the
-// 1.5-pixel gate besides, so no layout is built and the three-finder path is not tried either.
+// TestDetectHostileGrid: at 848 x 480, a frame whose header claims a 2047 x 2047 grid, alternating
+// with 2047 x 2046 from call to call, and one whose header claims hostileGateClaims (1000 x 565
+// and 999 x 565), are never located; each Detect allocates at most 16 MB (a 2047 x 2047 layout
+// alone allocates about 22 MB) and takes at most twice as long as locating the cost reference in
+// the same process. The first exceeds MaxGridCells, and would fail the 1.5-pixel gate besides; the
+// second is within MaxGridCells and only the gate refuses it (TestHostileClaimsAtTheGate). So no
+// layout is built for either.
 func TestDetectHostileGrid(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 212, 120, 4, 2, 1, 26)
+	ref := geomCostReference(t, c)
 	a, b := geomFakeGrid(t, c, 2047, 2047), geomFakeGrid(t, c, 2047, 2046)
-	geomCostRatio(t, "2047-cell header", geomCostReference(t, c), geomPlain(c, 0), [][]uint16{a, b}, geomGridMost, 16<<20)
+	geomCostRatio(t, "2047-cell header", ref, geomPlain(c, 0), [][]uint16{a, b}, geomGridMost, 16<<20)
+	var gate [][]uint16
+	for _, g := range hostileGateClaims {
+		gate = append(gate, geomFakeGrid(t, c, g[0], g[1]))
+	}
+	geomCostRatio(t, "1000 x 565 header, refused by the gate", ref, geomPlain(c, 0), gate, geomGridMost, 16<<20)
 }

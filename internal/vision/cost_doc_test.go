@@ -42,7 +42,7 @@ func TestCostBoundsDocumented(t *testing.T) {
 	ratios := find("`TestDetectThreeHostile`, `TestDetectThreeHostile4K`, `TestDetectHostileGrid` and " +
 		"`TestDetectHostileGrid4K` assert these as ratios to the cost reference's Detect in the same process " +
 		`\((\d+), (\d+), (\d+) and (\d+) times\)`)
-	mirrored := find("`TestDetectThreeHostile4K` and `TestDetectMirroredHostile4K` keep their claim and their bound of (\\d+)")
+	mirrored := find("`TestDetectMirroredHostile4K` asserts a bound of (\\d+)")
 	alloc := find(`which allocate the most \(\d+\.\d+ MB, against the bound of (\d+) MB\)`)
 	for _, k := range []struct {
 		name      string
@@ -50,7 +50,6 @@ func TestCostBoundsDocumented(t *testing.T) {
 	}{
 		{"TestDetectThreeHostile", geomThreeMost, float64(ratios[0])},
 		{"TestDetectThreeHostile4K", geomThree4KMost, float64(ratios[1])},
-		{"TestDetectThreeHostile4K, kept", geomThree4KMost, float64(mirrored[0])},
 		{"TestDetectHostileGrid", geomGridMost, float64(ratios[2])},
 		{"TestDetectHostileGrid4K", hostileGrid4KMost, float64(ratios[3])},
 		{"TestDetectMirroredHostile4K", geomMirrored4KMost, float64(mirrored[0])},

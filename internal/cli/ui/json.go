@@ -67,10 +67,16 @@ type jsonSummary struct {
 }
 
 type jsonError struct {
-	Type     string `json:"type"`
-	Message  string `json:"message"`
-	Guidance string `json:"guidance,omitempty"`
-	Exit     int    `json:"exit"`
+	Type      string `json:"type"`
+	Message   string `json:"message"`
+	Guidance  string `json:"guidance,omitempty"`
+	Exit      int    `json:"exit"`
+	Disagreed int64  `json:"disagreed,omitempty"` // additive (M7): absent when 0
+}
+
+// errorLine is a failure's error line.
+func errorLine(f Failure) jsonError {
+	return jsonError{Type: "error", Message: Clean(f.Message), Guidance: Clean(f.Guidance), Exit: f.Exit, Disagreed: count(f.Disagreed)}
 }
 
 func newJSON(o Options, info Info) *jsonOut {
@@ -101,7 +107,7 @@ func (j *jsonOut) write(v any) {
 // that happen before a job starts, such as usage errors.
 func WriteJSONFailure(w io.Writer, f Failure) error {
 	j := &jsonOut{out: w}
-	j.write(jsonError{Type: "error", Message: Clean(f.Message), Guidance: Clean(f.Guidance), Exit: f.Exit})
+	j.write(errorLine(f))
 	return j.err
 }
 
@@ -150,7 +156,7 @@ func (j *jsonOut) Pause(fn func() error) error { return fn() }
 func (j *jsonOut) Finish(s *Summary, f *Failure) error {
 	switch {
 	case f != nil:
-		j.write(jsonError{Type: "error", Message: Clean(f.Message), Guidance: Clean(f.Guidance), Exit: f.Exit})
+		j.write(errorLine(*f))
 	case s != nil:
 		js := jsonSummary{Type: "summary", Title: Clean(s.Title), Fields: jsonFields(s.Fields)}
 		for _, w := range s.Warnings {

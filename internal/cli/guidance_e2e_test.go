@@ -235,6 +235,54 @@ func TestFailureGuidanceEndToEnd(t *testing.T) {
 			}
 		}
 	})
+	// A forged copy in every frame (M7): header copy 0 of each frame names another session on the
+	// true grid, so the copies of every capture disagree and none is located. The decode ends short
+	// (exit 3, as before), every capture counted as disagreeing, and the guidance says the
+	// recording is damaged or altered, not how to film.
+	t.Run("forged copy in every frame", func(t *testing.T) {
+		r, err := render.New(212, 120, 4, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := r.Layout()
+		var fs []*video.Frame
+		for i := range 3 {
+			h := same(i)
+			f := codeFrame(t, h, true, &g)
+			h.Session++
+			forged := codeFrame(t, h, true, &g)
+			for s := range frame.HeaderSlots {
+				px := l.Slot(frame.Corner(0), s/4, s%4).Pixels(4)
+				for y := px.Min.Y; y < px.Max.Y; y++ {
+					for x := px.Min.X; x < px.Max.X; x++ {
+						f.Y[y*f.W+x] = forged.Y[y*f.W+x]
+					}
+				}
+			}
+			fs = append(fs, f)
+		}
+		rec := writeMP4(t, fs)
+		out := filepath.Join(t.TempDir(), "o")
+		_, apiErr := qrvt.Decode(context.Background(), qrvt.DecodeOptions{Recordings: []string{rec}, OutputDir: out})
+		var e *qrvt.NotEnoughDataError
+		if !errors.As(apiErr, &e) || e.Disagreed != 3 || e.Captures != 3 {
+			t.Errorf("root API: %v (%+v)", apiErr, e)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Error("the output folder was created")
+		}
+		jsonOut, _, err := runRoot(t, "--json", "decode", rec, "-o", filepath.Join(t.TempDir(), "out"))
+		lines := strings.Split(strings.TrimSpace(jsonOut), "\n")
+		if ExitCode(err) != exitShort || !strings.Contains(lines[len(lines)-1], `"disagreed":3`) ||
+			!strings.Contains(lines[len(lines)-1], "disagree in 3 of 3 captures") {
+			t.Errorf("--json: exit %d, last line %q", ExitCode(err), lines[len(lines)-1])
+		}
+		_, errOut, err := runRoot(t, "decode", rec, "-o", filepath.Join(t.TempDir(), "out"))
+		if ExitCode(err) != exitShort || !strings.Contains(errOut, "damaged or altered") || strings.Contains(errOut, "Film the") ||
+			strings.Contains(errOut, "Film closer") {
+			t.Errorf("exit %d, stderr %q", ExitCode(err), errOut)
+		}
+	})
 	// Blocks short: a transfer's code video with half its frames.
 	t.Run("blocks short", func(t *testing.T) {
 		dir := t.TempDir()

@@ -87,8 +87,9 @@ func softCaptures(b []byte, key params, truth map[uint32][]int8) []captureResult
 // three bytes a patch (a position, big-endian 16 bits, and the value); c&16 shows no code; c&32
 // names another transfer in its header (the session plus one); c&64 credits the next frame with the
 // same soft bits as well; c&128 divides them by 8. Must hold: no panic; a decode that succeeds
-// writes exactly the transfer's files; nothing is written outside the output folder and the
-// temporary folder, and the temporary folder is left empty.
+// writes exactly the transfer's files and folders, and one that fails leaves no output folder;
+// nothing else is left in the input's folder, of any type, and the temporary folder is left empty
+// (decodeTreeProblem, which walks the whole tree).
 func FuzzDecodeSoft(f *testing.F) {
 	sf := newSoftFixture(f)
 	for _, s := range softSeeds {
@@ -118,8 +119,8 @@ type softFixture struct {
 	want  map[string][32]byte
 }
 
-// softShared is the fixture, made once per test binary for TestDecodeSoftSeeds and FuzzDecodeSoft,
-// which never run at once; it is read only.
+// softShared is the fixture, made once per test binary for TestDecodeSoftSeeds,
+// TestOverconfidentSoftBits and FuzzDecodeSoft, which never run at once; it is read only.
 var softShared *softFixture
 
 func newSoftFixture(tb testing.TB) *softFixture {
@@ -168,20 +169,9 @@ func (sf *softFixture) decode(t *testing.T, b []byte) error {
 		Unpack: payload.UnpackOptions{OutputDir: out}})
 	if err == nil {
 		checkOutput(t, out, sf.want)
-	} else if fs := filesUnder(t, out); len(fs) != 0 {
-		t.Fatalf("a failed decode (%v) wrote %v", err, fs)
 	}
-	if fs := filesUnder(t, tmp); len(fs) != 0 {
-		t.Fatalf("temporary files left: %v", fs)
-	}
-	es, rerr := os.ReadDir(dir)
-	if rerr != nil {
-		t.Fatal(rerr)
-	}
-	for _, e := range es {
-		if n := e.Name(); n != "tmp" && n != "out" && n != filepath.Base(rec) {
-			t.Fatalf("written beside the output folder: %s", n)
-		}
+	if p := decodeTreeProblem(dir, rec, err == nil, sf.want, inputFolders...); p != "" {
+		t.Fatalf("decode (error %v): %s", err, p)
 	}
 	return err
 }

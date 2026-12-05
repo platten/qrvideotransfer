@@ -170,6 +170,39 @@ func TestJSONValidatesAgainstSchema(t *testing.T) {
 	}
 }
 
+// TestJSONErrorDisagreed: a failure's count of captures whose frame-header copies disagreed is the
+// error line's additive key "disagreed", valid against the schema; a failure without one has no
+// such key, so every other error line is unchanged.
+func TestJSONErrorDisagreed(t *testing.T) {
+	root := schema(t)
+	for _, k := range []struct {
+		f    Failure
+		want any
+	}{
+		{Failure{Message: "not enough data", Guidance: "g", Exit: 3, Disagreed: 7}, float64(7)},
+		{Failure{Message: "not enough data", Guidance: "g", Exit: 3}, nil},
+	} {
+		out, _ := play(t, Options{Mode: JSON}, DemoInfo(), nil, nil, &k.f)
+		ls := lines(t, out)
+		last := ls[len(ls)-1]
+		if err := validate(root, root, last, "error line"); err != nil {
+			t.Error(err)
+		}
+		if last["disagreed"] != k.want {
+			t.Errorf("Disagreed %d: error line %v, want disagreed %v", k.f.Disagreed, last, k.want)
+		}
+	}
+	var b strings.Builder
+	if err := WriteJSONFailure(&b, Failure{Message: "m", Exit: 3, Disagreed: 4}); err != nil || !strings.Contains(b.String(), `"disagreed":4`) {
+		t.Errorf("WriteJSONFailure: %q, %v", b.String(), err)
+	}
+	var v any
+	_ = json.Unmarshal([]byte(`{"type":"error","message":"m","exit":3,"disagreed":-1}`), &v)
+	if validate(root, root, v, "bad") == nil {
+		t.Error("the schema accepts a negative disagreed")
+	}
+}
+
 func TestJSONGolden(t *testing.T) {
 	out, _ := play(t, Options{Mode: JSON}, DemoInfo(), DemoEvents(t0), DemoSummary(), nil)
 	golden(t, "cli-events.ndjson", out)

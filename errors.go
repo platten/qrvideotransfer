@@ -32,9 +32,14 @@ type NotEnoughDataError struct {
 	Located     int64       // captures in which the code's finders were found (a header was tried, whether or not it was read)
 	HeadersRead int64       // captures whose frame header was read, of any transfer
 	Other       int64       // of those, captures of a transfer other than the one decoded (or, when none was decoded, the one read most often), which were ignored
-	FramesSeen  int         // code frames of the decoded transfer seen
-	FramesTotal int         // its code frames; 0 when no header was read
-	Descriptor  bool        // the stream descriptor was read
+	// Disagreed counts the captures not used because the copies of their frame header, on the grid
+	// the detector confirmed, named different transfers (session, modulation, inner code or frame
+	// count): a damaged or altered recording. They are not in HeadersRead. Added in M7; zero for
+	// every capture whose copies agree, so it changes nothing for an ordinary recording.
+	Disagreed   int64
+	FramesSeen  int  // code frames of the decoded transfer seen
+	FramesTotal int  // its code frames; 0 when no header was read
+	Descriptor  bool // the stream descriptor was read
 	// Calibration is set when the frame headers read are a calibration video's (qrvt calibrate
 	// make, DESIGN.md section 13), all of one video size, and no stream descriptor was read: the
 	// recordings are to be measured with AnalyzeCalibration, not decoded.

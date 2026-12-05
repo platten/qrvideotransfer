@@ -127,7 +127,7 @@ const (
 	geomThreeMost      = 16       // TestDetectThreeHostile
 	geomThree4KMost    = 6        // TestDetectThreeHostile4K
 	geomGridMost       = 2        // TestDetectHostileGrid
-	geomMirrored4KMost = 6        // TestDetectMirroredHostile4K
+	geomMirrored4KMost = 8        // TestDetectMirroredHostile4K
 	geomCost4KAlloc    = 32 << 20 // bytes per Detect: the 4K tests and TestDetectThreeHostile
 )
 
@@ -154,7 +154,9 @@ func geomPairRatios(real, hostile []time.Duration) (lo, med, hi float64) {
 // serially (no t.Parallel): the package's parallel tests would share the cores unevenly between
 // the two runs of a pair.
 //
-// The real code is geomCostReference's: the slowest legitimate frame of its size.
+// The real code is geomCostReference's: the slowest clockwise, four-finder legitimate frame of its
+// size measured (legitimate mirrored captures cost up to about 7 times it; docs/SECURITY.md section
+// 9.1).
 //
 // The callers skip with geomCostSkip under the race detector and in a coverage build. Under
 // emulation the ratio is logged rather than asserted (geomRatioReport).
@@ -206,7 +208,8 @@ func geomRatioReport(t testing.TB, name string, ratio, most float64) {
 }
 
 // Cost reference lens and fill (docs/SECURITY.md section 9.1). The reference of every cost ratio
-// is the slowest legitimate frame the detector is specified to accept: the real code filmed by the
+// is the slowest clockwise, four-finder legitimate frame measured, the cheapest kind of legitimate
+// frame (M7 measured mirrored and three-finder captures slower): the real code filmed by the
 // ideal camera through a lens at the edge of the supported range, k1 = k2 = +geomLensMax, so that
 // the header's lens search runs on to its later stages and the anchors are refitted, with the
 // code filling 70% of the width so that its finders stay in the frame. Of the range's corners it

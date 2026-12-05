@@ -82,10 +82,14 @@ type Shortfall struct {
 type ShortError struct {
 	Blocks []Shortfall
 	// What the recordings showed, for the failure guidance of DESIGN.md section 13.
-	Captures    int64              // captures read
-	Located     int64              // captures in which the code's finders were found (a header was tried, whether or not it was read)
-	HeadersRead int64              // captures whose header was read, of any transfer
-	Other       int64              // of those, captures of a transfer other than the one decoded (or, when none was, the one read most often)
+	Captures    int64 // captures read
+	Located     int64 // captures in which the code's finders were found (a header was tried, whether or not it was read)
+	HeadersRead int64 // captures whose header was read, of any transfer
+	Other       int64 // of those, captures of a transfer other than the one decoded (or, when none was, the one read most often)
+	// Disagreed are the captures not located because the headers read of the grid the detector
+	// confirmed named different transfers (session, modulation, inner code or frame count): a
+	// forged or falsely CRC-passing copy. They are not in HeadersRead.
+	Disagreed   int64
 	FramesSeen  int                // code frames of the decoded transfer seen
 	FramesTotal int                // its code frames, F; 0 when no header was read
 	Descriptor  bool               // the stream descriptor was read

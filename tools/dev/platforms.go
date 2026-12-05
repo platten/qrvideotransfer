@@ -34,6 +34,9 @@ import (
 //
 // The routine run before a push leaves out arm64 (about 12 minutes); -full runs every step and
 // fails on any step that could not run, once per pull request, before the push that opens it.
+// A failing test binary's whole output is kept in a file under -log-dir (by default a folder of the
+// run under the user's cache folder), which the failure names; the temporary directories are
+// removed on exit, the log folder is not.
 
 // zigVersion is the pinned zig, installed by scripts/setup.sh --cross.
 const zigVersion = "0.17.1"
@@ -43,7 +46,8 @@ const zigVersion = "0.17.1"
 const emulatedEnv = "QRVT_EMULATED=1"
 
 // emulationNotice names every assertion that is logged rather than asserted under emulation.
-const emulationNotice = "under emulation (QRVT_EMULATED=1) these bounds are logged, not asserted: internal/video TestHostileFiles, 60 s per hostile file; " +
+const emulationNotice = "under emulation (QRVT_EMULATED=1) these bounds are logged, not asserted: internal/video TestHostileFiles, 60 s per hostile file, and TestSkipPictures, 60 s for the lying file's decode " +
+	"(its limit error, frame count, heap and resident memory still asserted); " +
 	"internal/vision's hostile cost ratios, TestDetectHostileGrid, TestDetectHostileGrid4K, TestDetectThreeHostile, TestDetectThreeHostile4K and TestDetectMirroredHostile4K " +
 	"(their allocation bounds and refusals still asserted)"
 
@@ -81,6 +85,7 @@ type platformOpts struct {
 	strict          bool              // a step that could not run fails the task
 	timeout         time.Duration     // per test binary
 	emulatedTimeout time.Duration     // per test binary under emulation
+	logDir          string            // where failing binaries' output is kept; "" for platformLogDir's default
 }
 
 // parsePlatformArgs parses the task's flags. Without -full, arm64 is left out (the routine run).
@@ -91,11 +96,12 @@ func parsePlatformArgs(args []string) (platformOpts, error) {
 	skip := fs.String("skip", "", "comma-separated steps to leave out: "+strings.Join(platformSteps, ", "))
 	timeout := fs.Duration("timeout", 30*time.Minute, "time limit per test binary")
 	emulated := fs.Duration("emulated-timeout", 90*time.Minute, "time limit per test binary under emulation")
+	logDir := fs.String("log-dir", "", "folder for each failing test binary's whole output (default: a folder of this run under the user's cache folder, qrvt/platforms/<UTC time>)")
 	_ = fs.Parse(args) // ExitOnError: never returns an error
 	if *full && strings.TrimSpace(*skip) != "" {
 		return platformOpts{}, errors.New("-full runs every step: it takes no -skip")
 	}
-	o := platformOpts{skip: map[string]string{}, strict: *strict || *full, timeout: *timeout, emulatedTimeout: *emulated}
+	o := platformOpts{skip: map[string]string{}, strict: *strict || *full, timeout: *timeout, emulatedTimeout: *emulated, logDir: *logDir}
 	if !*full {
 		o.skip["arm64"] = "routine run; -full runs it"
 	}
@@ -131,6 +137,34 @@ type platformDeps struct {
 	report    io.Writer // where results are printed as they come (nil: not printed)
 	tags      string    // the release build tags
 	tempRoot  string    // where the task's own temporary directories go
+	logDir    string    // where failing test binaries' whole output is kept, outside tempRoot
+}
+
+// platformLogDir returns the folder for failing test binaries' whole output: flag when set, else a
+// folder of the run started at now under the user's cache folder, which outlives the task's
+// temporary directory.
+func platformLogDir(flag string, cacheDir func() (string, error), now time.Time) (string, error) {
+	if flag != "" {
+		return flag, nil
+	}
+	c, err := cacheDir()
+	if err != nil {
+		return "", fmt.Errorf("no user cache folder for the failing output (%w); give -log-dir", err)
+	}
+	return filepath.Join(c, "qrvt", "platforms", now.UTC().Format("20060102T150405Z")), nil
+}
+
+// logName matches what may not appear in a log file's name.
+var logName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// keepOutput writes a failing test binary's whole output to a file under dir named after the run
+// and the package, and returns its path.
+func keepOutput(dir, label, pkg string, out []byte) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, strings.Trim(logName.ReplaceAllString(label+" "+pkg, "_"), "_")+".txt")
+	return p, os.WriteFile(p, out, 0o644)
 }
 
 type platformJob struct {
@@ -509,7 +543,13 @@ func runBinaries(ctx context.Context, r *platformReport, d platformDeps, label, 
 			detail += ", skipped: " + strings.Join(res.skipped, " ")
 		}
 		if err != nil {
-			r.add(kindFail, "%s %s; %v, failed: %s", label, detail, err, strings.Join(res.failed, ", "))
+			kept := "full output: "
+			if file, kerr := keepOutput(d.logDir, label, p, out); kerr != nil {
+				kept = "full output not kept: " + kerr.Error()
+			} else {
+				kept += file
+			}
+			r.add(kindFail, "%s %s; %v, failed: %s; %s", label, detail, err, strings.Join(res.failed, ", "), kept)
 			if r.w != nil {
 				_, _ = fmt.Fprintln(r.w, lastLines(string(out), 30))
 			}
@@ -686,7 +726,7 @@ func commandWithCancel(ctx context.Context, name string, args ...string) *exec.C
 }
 
 // realPlatformDeps returns the task's dependencies on this machine.
-func realPlatformDeps(tags, tempRoot string) platformDeps {
+func realPlatformDeps(tags, tempRoot, logDir string) platformDeps {
 	return platformDeps{
 		hostOS: runtime.GOOS, hostArch: runtime.GOARCH,
 		lookPath: exec.LookPath, readFile: os.ReadFile, getenv: os.Getenv,
@@ -715,7 +755,7 @@ func realPlatformDeps(tags, tempRoot string) platformDeps {
 			}
 			return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), nil
 		},
-		report: os.Stdout, tags: tags, tempRoot: tempRoot,
+		report: os.Stdout, tags: tags, tempRoot: tempRoot, logDir: logDir,
 	}
 }
 
@@ -747,6 +787,11 @@ func platforms(args []string) error {
 	if err != nil {
 		return err
 	}
+	start := time.Now()
+	logDir, err := platformLogDir(o.logDir, os.UserCacheDir, start)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	removeStale(os.TempDir())
@@ -755,8 +800,7 @@ func platforms(args []string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	start := time.Now()
-	r, err := runPlatforms(ctx, o, realPlatformDeps(tags, tmp))
+	r, err := runPlatforms(ctx, o, realPlatformDeps(tags, tmp, logDir))
 	fmt.Println()
 	fmt.Println("platforms summary:")
 	for _, l := range r.summary(o.strict) {

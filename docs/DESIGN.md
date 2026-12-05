@@ -1531,7 +1531,15 @@ qrvt profiles | version | completion | man
   captures of another transfer and no blocks known (decode each transfer's recordings
   separately; beside a blocks shortfall the other transfer is a clause of the shortfall's
   sentence); headers but no stream descriptor, and blocks short (record one more loop). The
-  guidance is the JSON error line's `guidance`; the events schema is unchanged. **Agreed
+  guidance is the JSON error line's `guidance`; the events schema is unchanged. **Disagreeing
+  header copies (M7, additive).** A capture whose frame-header copies on the confirmed grid name
+  different transfers is not used and is counted (`NotEnoughDataError.Disagreed`, added beside the
+  other counts; the `--json` error line's key `disagreed`, present only when not 0, added to the
+  events schema; neither changes anything else). When those captures are a majority of the
+  captures read, a class of its own comes first: the copies of the frame header disagree in N of M
+  captures, the recording is damaged or altered, nothing was written, and filming again will not
+  help if the video itself is at fault; no advice on framing, focus or glare; exit 3. Below a
+  majority the guidance is the other classes' and `--verbose` adds the count. **Agreed
   refusal.** When no header was read, each capture reports the strongest refusal among the
   headers its detector tried (`vision.SlotReader.ReadReason`: a `Validate` failure, which passed
   the CRC and names a value, over a CRC failure, over no soft bits or no contrast). A refusal
@@ -1611,7 +1619,8 @@ qrvt profiles | version | completion | man
   grid-cell limit a `LimitError` (exit 5), by the same rule as `decode`. The guidance follows decode's failure classes with inspect's own actions: record at least one
   whole loop in one recording and run `qrvt inspect` on it, run `qrvt inspect` again, and, for
   another transfer, film one transfer at a time; it never asks to pass recordings to `qrvt
-  decode`.
+  decode`. The disagreeing-header-copies class and the `Disagreed` count (M7, additive) apply to
+  inspect as to decode.
 - **calibrate.** `make` writes a test video stepping through modes, densities and display rates. `read`
   measures each step in a recording and prints a table with the recommended `encode` command, plus
   warnings for clipping, dropped frames, exposure, a scaled video, a re-compressed copy and moire
@@ -2484,8 +2493,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   the pinned module (checked by the module checksum database) and the vulnerability database,
   which stays current, as the scan needs. Its limit stays 5 minutes (locally 3.2 s warm).
   The detector's hostile-cost tests (`TestDetectThreeHostile` 16 times, `TestDetectThreeHostile4K`
-  6, `TestDetectHostileGrid4K` 8 since M7's third pull request, `TestDetectHostileGrid` 2;
-  SECURITY.md section 9.1) bound a ratio to a real code's Detect in the same process and run
+  6, `TestDetectHostileGrid4K` 10 since M7's sixth pull request (8 from its third), `TestDetectHostileGrid` 2,
+  `TestDetectMirroredHostile4K` 8 since M7's sixth (6 before); SECURITY.md section 9.1) bound a ratio to a real code's Detect in the same process and run
   serially; under emulation (`QRVT_EMULATED=1`) the ratio is logged, not asserted. The ratio is
   the median, over 15 hostile runs, of each run's time against the mean of the real-code runs
   either side of it. It was the ratio of the two kinds' fastest runs until CI run 43967374482,
@@ -2494,15 +2503,31 @@ linux/amd64. darwin/arm64 and Windows were not run.
   one machine, the noise case reads 12.6 times (12.9 at most) by either estimator; when the bound
   was set it read 11.1, and the rise came from #38's three-candidate path (the hostile Detect from
   260 to 295 ms, the real one unchanged at 23 ms). **Residual for the security pass (M7):** the
-  16-times bound has about 24% of quiet headroom (16 against 12.9); any detector change that adds
-  hostile cost re-measures it.
+  16-times bound had about 24% of quiet headroom (16 against 12.9), against the reference of that
+  time. **Corrected in M7's sixth pull request:** against today's cost reference (since the S2
+  geometry fix) the noise case reads 8.4 to 8.5 times pinned to 4 CPUs, so 16 has about 1.9 times
+  of headroom, and it stays; any detector change that adds hostile cost re-measures it. The same
+  pull request re-examined every bound against a sweep of 4K claims (SECURITY.md section 9.1): the
+  4K tests now cycle the costliest claim of their own path, `TestDetectHostileGrid4K` 1600 x 720
+  under 10, `TestDetectMirroredHostile4K` 1600 x 720 under 8, `TestDetectThreeHostile4K` 1600 x 900
+  under 6, each at least about 1.45 times its path's worst native median (6.55, 5.20 and 4.01), and
+  `TestDetectHostileGrid` adds a case refused by the 1.5-pixel gate alone (1000 x 565 at 848 x
+  480). A further test, the 1600 x 720 claim against a legitimate mirrored handheld 4K capture
+  under a bound of 2, read medians of 1.06, 1.07 and 1.06 in three local runs but took 17 s alone,
+  more than the 15 s allowed for the step, so it was left out.
   Re-measured for M4's failure diagnostics, which read the refusal reason in the detector
   (2026-11-20, pinned to 4 CPUs, before and after): the noise case 8.89 and 8.92 times (bound
   16), `TestDetectHostileGrid4K` 3.46 and 3.36 (6), `TestDetectThreeHostile4K` 3.20 and 3.16 (6),
   `TestDetectHostileGrid` 0.38 and 0.37 (2).
-  A step of the `check` job ("Hostile-cost ratios") runs the four tests verbosely and keeps
+  A step of the `check` job ("Hostile-cost ratios") runs the five tests verbosely and keeps
   their ratio lines, so that every runner's figures, a near miss included, can be read from the job
-  log on a pass too. Since the vision test trim (2026-11-18) that step, without coverage, is where
+  log on a pass too; it fails unless all five ran and passed. Until M7's sixth pull request it ran
+  four: `TestDetectMirroredHostile4K` was asserted by no CI step. `tools/dev`'s
+  `TestHostileCostStep` now requires the step to run exactly the tests of `internal/vision` that
+  call `geomCostRatio`, to count that many passes and to keep its 5-minute limit. The five took
+  40.7 s together on the development machine, unpinned (the mirrored test 7.8 s of it), and 42.6 s
+  with the costlier claims and the gate case of the same pull request; in #82's CI run the four
+  took 31 to 49 s per runner. Since the vision test trim (2026-11-18) that step, without coverage, is where
   CI asserts them on every runner: they skip under the race detector and in a coverage build
   (`geomCostSkip`), whose instrumentation slows the two runs of a pair unevenly (pinned to 4 CPUs
   the noise case read 8.52 and 8.61 times under coverage against 8.99 and 8.92 without), and they
@@ -2763,7 +2788,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
     a 90-minute limit per test binary; `internal/video` runs with the fast-path tag set too. qemu without binfmt is reported as NOT RUN, because tests
     that start their own binary again need binfmt. Under emulation `internal/video`'s
     `TestHostileFiles` logs instead of asserting its time threshold per hostile file (`nostsd.mp4` took
-    65 s), and `internal/vision`'s hostile cost-ratio tests (every caller of `geomCostRatio`:
+    65 s), `TestSkipPictures` its 60 s bound on the lying file's decode (about 14 s emulated against
+    2.2 s natively; its limit error, frame count, heap and resident memory stay asserted; M7's
+    sixth pull request), and `internal/vision`'s hostile cost-ratio tests (every caller of `geomCostRatio`:
     `TestDetectHostileGrid`, `TestDetectHostileGrid4K`, `TestDetectThreeHostile`,
     `TestDetectThreeHostile4K`, `TestDetectMirroredHostile4K`) log instead of asserting their ratio,
     which emulation distorts (the former 4K header claim, 2047 x 1012 alternating with 2046 x 1012,
@@ -2775,6 +2802,13 @@ linux/amd64. darwin/arm64 and Windows were not run.
     would match another run's), reports the interruption once as INTERRUPTED, which fails the run
     in every mode, and removes the temporary directories; directories that an earlier run left
     behind more than six hours ago are removed at the start.
+  - **A failing test binary's whole output is kept** (M7's sixth pull request): the task prints
+    its last 30 lines, as before, and writes all of it to a file named after the run and the
+    package in the log folder, which the failure names (or says why the file could not be
+    written). The log folder is `-log-dir`, by default `qrvt/platforms/<UTC start time>` under the
+    user's cache folder (`os.UserCacheDir`), outside the temporary directories, so it survives the
+    task's exit; nothing removes it. The 30 lines alone lost failure messages, among them
+    `TestSkipPictures`' at M7's fourth pull request (section 19). Passing output is not kept.
   - The task prints, per package, the time, the tests passed and the tests skipped. On the
     developer machine of spike S1 (16 threads, WSL2) a `-full` run took 48 min 09 s with the build
     cache warm: compile (three tag sets) 35 s, lint 29 s, race builds 8 s, Windows 13 min 13 s
@@ -3330,6 +3364,18 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 - **For M7: overconfident soft bits and wrong output.** Confirm that overconfident soft values
   (section 19, "After v1", "Overconfident soft bits") cannot make the decoder emit wrong output
   rather than an error. The CRC and the stream hash should already guarantee it; M7 checks it.
+  **Checked in M7's sixth pull request** (`internal/pipeline` `TestOverconfidentSoftBits`, always
+  on, 0.65 s run alone, making `FuzzDecodeSoft`'s shared transfer included): every code frame shown once with
+  every soft bit at the decoder's full confidence, 127, and one data-shard codeword forged from its
+  frame's true codewords. The inner code and the CRC-32C at the end of each codeword's information
+  are linear but for the CRC's constant, so the sum of two codewords satisfies every parity check
+  and fails only its CRC: it is never stored, the outer code rebuilds the shard, and the transfer
+  decodes exactly. The sum of three satisfies the parity checks and the CRC with a wrong shard:
+  only the stream hash refuses it, `ErrStreamHash`, nothing written. The true codewords negated
+  end in a `ShortError`. Each decode's whole folder tree is checked, folders included. Mutants
+  that drop the CRC from the inner code's acceptance or the stream-hash check fail the test
+  (without the stream hash the file's own SHA-256 in the manifest refuses it, but an empty output
+  folder is left behind).
 - **For M7: calibrate read's frame mappings sat outside its soft-bit count (`held`).** The figure
   given, about 81 MiB for the largest plan a header can recover to (7680 x 4320), was not the
   largest: M7's fifth pull request found 106.0 MiB of tables at 8016 x 2592, and 105.6 MiB within
@@ -3598,7 +3644,31 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   exactly that key give phases; work stays bounded by the confirmed grid. **Open M7 item, severity
   LOW:** headers that agree on the grid but differ in session, modulation or inner code can still
   key a capture, a denial of service and never wrong output; a proposal for it is planned in a
-  later M7 pull request. Of the portrait grids,
+  later M7 pull request. **Closed in M7's sixth pull request** (designer's ruling, option 1 of the
+  proposal, unanimity, in the pipeline only): every header read of the confirmed grid must name the
+  same transfer (session, modulation, inner code and frame count), or the capture is not located;
+  the diagnostics count it, reported as `ShortError.Disagreed` by decode and inspect. An ordinary
+  capture's headers agree, so it is keyed as before; the pipeline and root long runs are the
+  evidence that every preset's ordinary decode is unchanged. Tests: `TestSeeKeyAgreement` (copy 0
+  forging each field on the true grid: not located; all four forged: keyed on the forgery, another
+  transfer's capture), `TestDecodeKeyForgedMinority` (a forged copy in every fourth frame of a first
+  pass, the first capture among them, then a plain pass: decoded byte-identically, locked onto the
+  true transfer, the forged captures counted), `TestDecodeKeyForgedEvery`; `TestDecodeForgedCopy`
+  and `TestSeeConfirmedGrid` unchanged. **What remains:** a recording with a forged copy in every
+  frame still fails to decode (`TestDecodeKeyForgedEvery`: short, nothing written, every capture
+  counted as disagreeing). That is a denial of service by whoever made the recording, never wrong
+  output. A majority vote among the copies (it would need the vision package to report per-copy
+  readings) and a decoder that re-locks onto another transfer were rejected. **Reported to the
+  user** (designer's ruling (b), additive only): the root's `NotEnoughDataError.Disagreed` carries
+  the count, and the `--json` error line the key `disagreed`, present only when not 0, so every
+  other error line is unchanged (`internal/cli/ui/events.schema.json`). When those captures are a
+  majority of the captures read, the guidance of decode and inspect says that the copies of the
+  frame header disagree in N of M captures, that the recording is damaged or altered, that nothing
+  was written, and that filming again will not help if the video itself is at fault; it gives no
+  advice on framing, focus or glare. The exit code stays 3. Below a majority the guidance is
+  unchanged, and `--verbose` adds the count (`TestDisagreedGuidance`, `TestDisagreedOutput`,
+  `TestJSONErrorDisagreed`, and a recording forged in every frame through the command line in
+  `TestFailureGuidanceEndToEnd`, long). Of the portrait grids,
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 - **Main red at deda2be: a module download on windows-11-arm (2026-12-04).** Main's push run for
@@ -3625,7 +3695,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   measured time), a worker that exits before its first resident-memory sample, heap growth that
   counts other tests' allocations, and a cleanup failure. By the designer's ruling there was no
   second `-full`; the test's emulation-awareness and keeping each failing test's full output in
-  the platforms task go to a later M7 pull request.
+  the platforms task go to a later M7 pull request. **M7's sixth pull request** keeps the full
+  output (section 17) and, by the designer's ruling, logs the test's 60 s decode bound under
+  emulation instead of asserting it, for consistency with the other wall-clock bounds (its limit
+  error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
+  **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
+  whole output will be kept.
 
 #### M8: documentation, packaging and release
 
@@ -3648,7 +3723,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   also change what a partly occluded real capture computes, whose later anchors refine its fit.
   (2) The duplicate header lens search per locate: the quad's lens is searched once to read the
   headers (`locate`, through `SlotReader.ReadReason` and `copySoft`, `headerModelLens`) and again
-  for every grid tried (`locateGrid`, through `headerModel`).
+  for every grid tried (`locateGrid`, through `headerModel`). (3) Legitimate mirrored captures cost
+  4 to 7 times a clockwise one (M7's sixth pull request: up to 6.1 times the cost reference at 4K
+  and 6.8 at 1080p), because the mirrored attempt comes last, after the clockwise and three-finder
+  searches have failed. No change now.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
