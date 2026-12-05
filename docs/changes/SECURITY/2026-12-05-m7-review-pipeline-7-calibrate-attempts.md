@@ -1,0 +1,1 @@
+Section 9.5, time (M7, review): calibrate read's per-capture LDPC cost, unstated before, is stated: it decodes each frame with all three inner codes, so a capture can bring 4 x (C1 + C2 + C3) attempts, 6,884 for the 3840 x 2160 plan and 17,364 for 8016 x 2592 (about 9 to 10 s), at most about 22,000 for any segment under condition 4's 3 million bits.
