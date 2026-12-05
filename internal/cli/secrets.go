@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/cli/ui"
+	"github.com/platten/qrvideotransfer/internal/payload"
 )
 
 // Key-file prefixes (SECURITY.md section 6).
@@ -111,8 +111,9 @@ func (a *app) decodePassphrase(fromFile string, r func() ui.Renderer) func() (st
 	}
 }
 
-// readKeyFile reads a key file of at most maxSecretFile bytes. Errors begin with label, which
-// names the flag and, when it may be shown, the path.
+// readKeyFile reads a key file and returns its key line without its line ending (keyLine). A file
+// over maxSecretFile bytes is refused (SECURITY.md section 6). Errors begin with label, which names
+// the flag and, when it may be shown, the path.
 func readKeyFile(label, path string) ([]byte, os.FileInfo, error) {
 	f, err := os.Open(path) //nolint:gosec // the user names the file
 	if err != nil {
@@ -126,25 +127,45 @@ func readKeyFile(label, path string) ([]byte, os.FileInfo, error) {
 	if st.IsDir() {
 		return nil, nil, usagef("%s: is a folder", label)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxSecretFile))
+	b, err := io.ReadAll(io.LimitReader(f, maxSecretFile+1))
 	if err != nil {
 		return nil, nil, usagef("%s: %v", label, pathError(err))
 	}
-	return b, st, nil
-}
-
-// keyBytes decodes a key line with the given prefix to its 32 bytes.
-func keyBytes(line, prefix string) ([]byte, bool) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(line), prefix)
-	if !ok {
-		return nil, false
+	if len(b) > maxSecretFile {
+		return nil, nil, usagef("%s: the file is larger than %d bytes, and a key file is one short line", label, maxSecretFile)
 	}
-	b, err := base64.StdEncoding.DecodeString(rest)
-	return b, err == nil && len(b) == 32
+	return keyLine(b), st, nil
 }
 
-// readSignKey reads --sign-key and returns its key line, trimmed. It warns, through the renderer,
-// when the file is readable by others (SECURITY.md T10). No error shows the value.
+// keyLine removes one trailing line ending, LF or CRLF, from the contents of a key file, and
+// nothing else: other white space, a lone CR or a second line ending stays and the key is refused
+// (SECURITY.md section 6, the rule of payload.ParsePublicKey and payload.ParsePrivateKey).
+func keyLine(b []byte) []byte {
+	if rest, ok := bytes.CutSuffix(b, []byte("\n")); ok {
+		return bytes.TrimSuffix(rest, []byte("\r"))
+	}
+	return b
+}
+
+// validKey reports whether line, with no line ending, is exactly a key line of the given prefix, by
+// the parser the root package applies (SECURITY.md section 6).
+func validKey(line []byte, prefix string) bool {
+	var err error
+	switch prefix {
+	case privatePrefix:
+		_, err = payload.ParsePrivateKey(line)
+	case publicPrefix:
+		_, err = payload.ParsePublicKey(line)
+	default:
+		return false
+	}
+	return err == nil && !bytes.HasSuffix(line, []byte("\n"))
+}
+
+// readSignKey reads --sign-key and returns its key line, without its line ending. The file must
+// follow SECURITY.md section 6: at most 4 KiB, the key line and at most one line ending. It warns,
+// through the renderer, when the file is readable by others (SECURITY.md T10). No error shows the
+// value.
 func (a *app) readSignKey(path string) ([]byte, error) {
 	if strings.HasPrefix(strings.TrimSpace(path), privatePrefix) {
 		return nil, usagef("--sign-key: give the path of the key file, not the key")
@@ -152,26 +173,27 @@ func (a *app) readSignKey(path string) ([]byte, error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil, usagef("--sign-key: no such file %s", hidden)
 	}
-	b, st, err := readKeyFile("--sign-key", path)
+	line, st, err := readKeyFile("--sign-key", path)
 	if err != nil {
 		return nil, fmt.Errorf("%w %s", err, hidden)
 	}
-	line := strings.TrimSpace(string(b))
-	if _, ok := keyBytes(line, privatePrefix); !ok {
+	if !validKey(line, privatePrefix) {
 		return nil, usagef("--sign-key: not a qrvt private key %s", hidden)
 	}
 	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		a.warnings = append(a.warnings, qrvt.Warning{Code: warnReadableKey,
 			Text: fmt.Sprintf("The private key %s is readable by others; make it owner-only (chmod 600 %s).", path, path)})
 	}
-	return []byte(line), nil
+	return line, nil
 }
 
 // warnReadableKey is the code of the warning for a private key file readable by others.
 const warnReadableKey qrvt.WarningCode = "ReadableKey"
 
 // readVerifyKey reads a --verify-key value, a key line or the path of a public key file, and
-// returns the key line, trimmed. No error shows the value: a mistyped value may be a secret.
+// returns the key line. A key line given as the value may have white space around it, which is
+// removed; a key file must follow SECURITY.md section 6: at most 4 KiB, the key line and at most
+// one line ending. No error shows the value: a mistyped value may be a secret.
 func readVerifyKey(v string) ([]byte, error) {
 	const private = "this is a private key; give the public key"
 	t := strings.TrimSpace(v)
@@ -179,7 +201,7 @@ func readVerifyKey(v string) ([]byte, error) {
 	case strings.HasPrefix(t, privatePrefix):
 		return nil, usagef("--verify-key: %s", private)
 	case strings.HasPrefix(t, publicPrefix):
-		if _, ok := keyBytes(t, publicPrefix); !ok {
+		if !validKey([]byte(t), publicPrefix) {
 			return nil, usagef("--verify-key: not a valid qrvt public key %s", hidden)
 		}
 		return []byte(t), nil
@@ -187,18 +209,17 @@ func readVerifyKey(v string) ([]byte, error) {
 	if _, err := os.Stat(v); errors.Is(err, fs.ErrNotExist) {
 		return nil, usagef("--verify-key: no such file, and not a qrvt public key %s", hidden)
 	}
-	b, _, err := readKeyFile("--verify-key", v)
+	line, _, err := readKeyFile("--verify-key", v)
 	if err != nil {
 		return nil, fmt.Errorf("%w %s", err, hidden)
 	}
-	line := strings.TrimSpace(string(b))
-	if strings.HasPrefix(line, privatePrefix) {
+	if bytes.HasPrefix(bytes.TrimSpace(line), []byte(privatePrefix)) {
 		return nil, usagef("--verify-key: %s", private)
 	}
-	if _, ok := keyBytes(line, publicPrefix); !ok {
+	if !validKey(line, publicPrefix) {
 		return nil, usagef("--verify-key: not a qrvt public key %s", hidden)
 	}
-	return []byte(line), nil
+	return line, nil
 }
 
 // fingerprint is the first 16 hexadecimal digits of the SHA-256 of a raw 32-byte public key, as

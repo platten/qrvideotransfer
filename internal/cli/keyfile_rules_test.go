@@ -49,6 +49,36 @@ func TestVerifyKeyFileRules(t *testing.T) {
 	}
 }
 
+// TestKeyFileLineEndings: a key file with no line ending, LF or CRLF is accepted for both flags,
+// and the key line reaches the API without its line ending.
+func TestKeyFileLineEndings(t *testing.T) {
+	for _, end := range []string{"", "\n", "\r\n"} {
+		f := newFiles(t)
+		pub := filepath.Join(f.dir, "k.pub")
+		priv := filepath.Join(f.dir, "k.key")
+		if err := os.WriteFile(pub, []byte(testPub+end), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(priv, []byte(testPriv+end), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fa := &fakeAPI{}
+		if _, _, err := run(t, fa, nil, "decode", f.r1, "-o", f.dir, "--verify-key", pub); err != nil {
+			t.Fatalf("%q: decode: %v", end, err)
+		}
+		if got := string(fa.dec.VerifyKeys[0]); got != testPub {
+			t.Errorf("%q: verify key %q, want %q", end, got, testPub)
+		}
+		fa = &fakeAPI{}
+		if _, _, err := run(t, fa, nil, "encode", f.a, "-o", filepath.Join(f.dir, "o.mp4"), "--sign-key", priv); err != nil {
+			t.Fatalf("%q: encode: %v", end, err)
+		}
+		if got := string(fa.enc.SignKey); got != testPriv {
+			t.Errorf("%q: sign key %q, want %q", end, got, testPriv)
+		}
+	}
+}
+
 // TestSignKeyFileRules: the same for qrvt encode --sign-key and a private key file.
 func TestSignKeyFileRules(t *testing.T) {
 	for name, content := range keyFileRuleBreaks(testPriv) {
