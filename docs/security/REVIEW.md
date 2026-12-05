@@ -10,8 +10,9 @@ with its whole package and whether the reviewer has confirmed the fix.
 
 Severities are the designer's (SECURITY.md section 10). Reviewer identifiers: R1 to R6 for the six
 surfaces in the order of section 10's list (R4 is stream to files), RA for the whole-tree review;
-M1 and M2 are the designer's names for the two medium findings. "CLI PR M1" and "CLI PR L1" are
-findings of the CLI fix pull request's own independent review, named apart from the review's M1.
+M1 and M2 are the designer's names for the two medium findings. "CLI PR M1", "CLI PR L1" and
+"CLI PR N1" are findings of the CLI fix pull request's own independent review and re-review, named
+apart from the review's M1.
 
 ## Findings
 
@@ -23,13 +24,14 @@ findings of the CLI fix pull request's own independent review, named apart from 
 | RA F3 | Low | Payload | `internal/payload` `TestFailedExtractionLeavesNoOutputFolder` | `fix: a failed extraction removes the output folders it created` | The test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
 | M3 | Medium | Video | `internal/video` `TestTinyFrameWork`, `TestFrameWork`, `TestFrameWorkOrdinary`, `TestFastPathFrameWork` (tag `unsandboxedhevc`); `internal/cli` `TestPresetFrameWork` | `fix(video): each decoded frame counts FrameWorkPixels besides its pixels` | The tests pass with their packages, the tagged one in its tagged run; confirmed by the fix PR's independent review (test first; mutants killed) |
 | R1 F2 | Low | Video | `internal/video` `TestProbeWorkPromise`, `TestPromisedFrames` | `fix(video): a stated value too large to use counts as the most work in the probe's check` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
-| R5 F3 | Medium | CLI and root | root `TestReportInsideOutput`, `TestReportRefusedBeforeDecode`; `internal/cli` `TestReportFlagRules`; `internal/payload` `TestWithinFolder` | `fix: the decode report replaces no decoded or existing file` | The tests pass in targeted runs; whole-package runs pending |
-| R5 F4 | Medium | CLI and root | root `TestReportReplacesExisting`, `TestReportOverwrite`; `internal/cli` `TestReportFlagRules` | `fix: the decode report replaces no decoded or existing file` | The tests pass in targeted runs; whole-package runs pending |
-| R5 F1 | Low | CLI and root | `internal/cli` `TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings` | `fix: the CLI applies SECURITY section 6's key-file rule` | The tests pass in targeted runs; whole-package runs pending |
-| R5 F2 | Low | CLI and root | root `TestEngineLimitIsLimitError`; `internal/cli` `TestVideoLimitExitCode`, `TestVideoLimitGuidance` | `fix: an engine limit is a qrvt.LimitError and exits 5` | The tests pass in targeted runs; whole-package runs pending |
-| R5 F5 | Low | CLI and root | `internal/cli` `TestJSONSpellings` | `fix: every --json spelling pflag reads as true selects JSON errors` | The tests pass in targeted runs; whole-package runs pending |
-| CLI PR M1 | Medium | CLI and root | `internal/payload` `TestWithinFolderLinkThenDotDot`; root `TestReportLinkThenDotDot`, `TestReportRelativeParent`, `TestReportBadName`; `internal/cli` `TestReportFlagLinksAndNames` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the tests pass in targeted runs; whole-package runs pending |
-| CLI PR L1 | Low | CLI and root | root `TestEngineLimitUnbounded` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the test passes in a targeted run; whole-package runs pending |
+| R5 F3 | Medium | CLI and root | root `TestReportInsideOutput`, `TestReportRefusedBeforeDecode`; `internal/cli` `TestReportFlagRules`; `internal/payload` `TestWithinFolder` | `fix: the decode report replaces no decoded or existing file` | The tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R5 F4 | Medium | CLI and root | root `TestReportReplacesExisting`, `TestReportOverwrite`; `internal/cli` `TestReportFlagRules` | `fix: the decode report replaces no decoded or existing file` | The tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R5 F1 | Low | CLI and root | `internal/cli` `TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings` | `fix: the CLI applies SECURITY section 6's key-file rule` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R5 F2 | Low | CLI and root | root `TestEngineLimitIsLimitError`; `internal/cli` `TestVideoLimitExitCode`, `TestVideoLimitGuidance` | `fix: an engine limit is a qrvt.LimitError and exits 5` | The tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R5 F5 | Low | CLI and root | `internal/cli` `TestJSONSpellings` | `fix: every --json spelling pflag reads as true selects JSON errors` | The test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CLI PR M1 | Medium | CLI and root | `internal/payload` `TestWithinFolderLinkThenDotDot`; root `TestReportLinkThenDotDot`, `TestReportRelativeParent`, `TestReportBadName`; `internal/cli` `TestReportFlagLinksAndNames` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CLI PR L1 | Low | CLI and root | root `TestEngineLimitUnbounded` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CLI PR N1 | Low | CLI and root | root `TestReportMissingFolder`, `TestReportWrittenWhereChecked` | `fix: root refuses a report whose folder does not exist, before decoding` | Found by the CLI fix PR's re-review; the tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
 
 **M1. The archive length was not checked against the output folder's free space.** SECURITY.md
 T4 says the archive length declared in the stream header must not exceed `--max-size` or the free
@@ -130,6 +132,14 @@ is out of scope.
 **CLI PR L1. An unbounded engine limit converted to the smallest value.** `int64(math.Ceil(+Inf))`
 gives `math.MinInt64` on amd64, so an engine limit whose value is unbounded was a `LimitError` with
 a negative value. **Fix:** the value and the limit are clamped to the int64 range.
+
+**CLI PR N1. Root ignored a report folder that does not exist** (found by the CLI fix pull
+request's re-review). Root `Decode`'s check ignored whether the report's folder exists, so it
+decoded and the write failed afterwards, and `missing/../r.json` was written as `r.json`, the path
+cleaned as written, where opening the path itself fails. **Fix** (designer's ruling): root refuses a
+report path whose folder does not exist with `ErrReportPath`, before any decoding, as the command
+line does; a small behaviour change of the root API, an early refusal where there was a late write
+error.
 
 ## Deferred to M8 (the release surface)
 

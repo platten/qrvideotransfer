@@ -1,0 +1,1 @@
+T5 (the CLI fix pull request's re-review, N1): a report path whose folder does not exist is refused before any decoding, by root Decode as by the command line; before, root wrote missing/../r.json as r.json, the path cleaned as written.

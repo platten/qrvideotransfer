@@ -50,8 +50,8 @@ func TestWithinFolderLinkThenDotDot(t *testing.T) {
 	// A folder that does not exist after the link, then "..": the existing part, the link, is
 	// resolved first and the missing tail is applied to its target, so ".." cannot step back into
 	// the output folder unseen. Each lands in it (out/docs, out itself, and through the link that
-	// points away, out again) and is refused; the folder is reported missing, as the kernel cannot
-	// traverse it anyway.
+	// points away, out again) and is refused; the folder is also reported missing, as the kernel
+	// cannot traverse it anyway.
 	for _, p := range []string{
 		root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + "x.json",
 		root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + ".." + sep + "x.json",
@@ -64,7 +64,7 @@ func TestWithinFolderLinkThenDotDot(t *testing.T) {
 		}
 	}
 	// A missing tail whose ".." lands outside the output folder resolves outside it, with the folder
-	// missing, so the write then fails.
+	// reported missing, which the callers refuse (the command line and root Decode, N1).
 	p := root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + ".." + sep + ".." + sep + "x.json"
 	if resolved, exists, err := ResolveBeside(p, out); err != nil || exists || resolved != filepath.Join(root, "x.json") {
 		t.Errorf("ResolveBeside(%s, out) = %s, folder exists %v, %v; want %s, a missing folder and no error",

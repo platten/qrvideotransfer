@@ -85,7 +85,9 @@ type DecodeOptions struct {
 	// it could replace a decoded file, nor an existing folder, nor an existing file unless
 	// Overwrite is set; Decode refuses such a path with ErrReportPath. The path is resolved as the
 	// kernel resolves it, its folder's symbolic links followed before "..", and the report is written
-	// at that resolved path; a base name of "." or "..", or a trailing separator, is refused too.
+	// at that resolved path; a base name of "." or "..", or a trailing separator, is refused too, as
+	// is a path whose folder does not exist (since M7's re-review, N1: refused before any decoding,
+	// where the write used to fail after it).
 	Report  string
 	Backend string
 	// UnsandboxedHEVC opts in to decoding HEVC recordings in-process with the pure-Go decoder, outside

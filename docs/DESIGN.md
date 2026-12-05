@@ -1868,7 +1868,10 @@ designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the
 symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
 existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
 before any work and again when it writes the report, which it creates exclusively or, with
-`Overwrite`, renames over the old file, at the resolved path. Before, it wrote the report over whatever was there after
+`Overwrite`, renames over the old file, at the resolved path. A `Report` path whose folder does not
+exist is refused the same way, before any decoding (the re-review's N1, a small behaviour change:
+before, `Decode` decoded and the write failed afterwards, and `missing/../r.json` was written as
+`r.json`). Before, it wrote the report over whatever was there after
 extraction, which could replace a decoded, hash-checked file. A refusal at write time comes after the
 files were placed; they stay. A recording whose video codec is not H.264 or HEVC is an
 `*UnsupportedCodecError` (additive; `Codec`, the name the probe reported, and the engine's
@@ -3885,8 +3888,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   lexical cleaning, makes it absolute, compares it with the output folder resolved the same way, and
   the report is created or renamed at the resolved folder plus the base name, so the path checked is
   the path written. `..` is not refused (`../reports/run.json` works); a base name of `.` or `..`,
-  or a trailing separator, is refused; a folder that does not exist gives the same errors as before;
-  Windows keeps its behaviour. Links are resolved at the time of each check: a link changed between
+  or a trailing separator, is refused; a folder that does not exist is refused, by the command line
+  as before and, since the re-review's N1, by root `Decode` before any decoding (it used to decode
+  and fail at the write, and wrote `missing/../r.json` as `r.json`; `TestReportMissingFolder`). On
+  Windows a link followed by `..` is now also resolved through the link, the safe direction; that
+  is not verified on a Windows machine, as the symbolic-link tests skip on Windows, where the Windows
+  legs of `-full` and CI run the tests without links. Links are resolved at the time of each check: a link changed between
   the check and the write, on the user's own machine, is out of scope. Tests:
   `TestWithinFolderLinkThenDotDot`, `TestReportLinkThenDotDot` (with `--overwrite`, the decoded files
   untouched), `TestReportRelativeParent`, `TestReportBadName`, `TestReportFlagLinksAndNames`. *L1,
@@ -3895,6 +3902,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   killing tests:* `TestReportCreateExclusive` makes a file appear between the check and the create
   (the hook `testBeforeReportCreate`) and kills a truncating create; `TestUnsupportedCodecRefused`
   gains a short codec name holding an ESC and kills a guidance that quotes the raw name by hand.
+  *Re-review, N1, LOW:* root `checkReport` ignored whether the report's folder exists, so a report
+  in a missing folder failed only after the decode, and `missing/../r.json` was written as `r.json`,
+  the path cleaned as written; root now refuses it before any decoding with `ErrReportPath`, as the
+  command line does (`TestReportMissingFolder`). `TestReportWrittenWhereChecked` repoints a link in
+  `testBeforeReportCreate` and checks that the `Overwrite` rename goes to the path checked; it kills
+  a rename to the raw path.
 
 #### M8: documentation, packaging and release
 
