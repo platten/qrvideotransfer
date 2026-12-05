@@ -21,9 +21,9 @@ func TestShortDiagnosticsConverted(t *testing.T) {
 		return &pipeline.ShortError{Captures: 5, Located: 4, Reject: &frame.HeaderError{Reason: r, Header: v}}
 	}
 	full := &pipeline.ShortError{Blocks: []pipeline.Shortfall{{Block: 1, Have: 2, Need: 3}}, Captures: 40, Located: 38,
-		HeadersRead: 37, Other: 3, FramesSeen: 7, FramesTotal: 8, Descriptor: true, LockedRate: true}
+		HeadersRead: 37, Other: 3, Disagreed: 2, FramesSeen: 7, FramesTotal: 8, Descriptor: true, LockedRate: true}
 	want := &NotEnoughDataError{Blocks: []Shortfall{{Block: 1, Have: 2, Need: 3}}, Captures: 40, Located: 38, HeadersRead: 37,
-		Other: 3, FramesSeen: 7, FramesTotal: 8, Descriptor: true, LockedRate: true}
+		Other: 3, Disagreed: 2, FramesSeen: 7, FramesTotal: 8, Descriptor: true, LockedRate: true}
 	var short *NotEnoughDataError
 	if err := convertError(full); !errors.As(err, &short) || !reflect.DeepEqual(short, want) {
 		t.Errorf("converted to %+v, want %+v", err, want)
