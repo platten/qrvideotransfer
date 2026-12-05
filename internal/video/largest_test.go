@@ -8,15 +8,13 @@ import (
 	"time"
 )
 
-// TestLargestCaptureDecodes (long only): a frame at the largest size the probe accepts, 4320 x 7680
-// (the capture limit, portrait-coded), decodes within the existing limits. TestCaptureLimits checks
-// the size limit with uncompressed clips, which the probe refuses for their codec, so this is the
-// check that such a frame passes the size check and the codec whitelist and actually decodes. The
-// clip is one H.264 frame made with the embedded encoder; each step's time is logged.
+// TestLargestCaptureDecodes: a frame at the largest size the probe accepts, 4320 x 7680 (the capture
+// limit, portrait-coded), decodes within the existing limits. TestCaptureLimits checks the size limit
+// with uncompressed clips, which the probe refuses for their codec, so this is the only check that
+// such a frame passes the size check and the codec whitelist and actually decodes. The clip is one
+// H.264 frame made with the embedded encoder; each step's time is logged, none asserted. It runs
+// always: about 4 s on the development machine (encode 1.9 s, probe 0.7 s, decode 1.5 s).
 func TestLargestCaptureDecodes(t *testing.T) {
-	if os.Getenv("QRVT_LONG_TESTS") != "1" {
-		t.Skip("long test: QRVT_LONG_TESTS=1")
-	}
 	const w, h, cell = MaxCaptureShortSide, MaxCaptureLongSide, 8
 	b := embedded(t)
 	path := filepath.Join(t.TempDir(), "largest.mp4")
