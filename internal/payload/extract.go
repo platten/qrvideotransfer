@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // extractor writes verified files into a staging folder inside the output folder, through os.Root,
@@ -289,8 +291,30 @@ func (x *extractor) commit() error {
 			return nil
 		}
 		e := x.entries[i]
-		return errors.Join(parent.Chmod(at(name), os.FileMode(e.perm())), parent.Chtimes(at(name), e.MTime, e.MTime))
+		mt := settableMTime(e.MTime)
+		return errors.Join(parent.Chmod(at(name), os.FileMode(e.perm())), parent.Chtimes(at(name), mt, mt))
 	}))
+}
+
+// The modification times the extractor can set: Chtimes passes nanoseconds since 1970 in an int64, so
+// a time outside about the years 1678 to 2262 would be set to an unrelated time, and it leaves Go's
+// zero time (year 1) unset. A manifest may hold any time in the years 0000 to 9999 (FORMAT.md section
+// 12), the encoder's own clamp 9999-12-31T23:59:59Z among them; such a time is set as the nearest
+// whole second within these, and the file system may clamp it further to what it stores.
+var (
+	minSetMTime = time.Unix(math.MinInt64/int64(time.Second), 0)
+	maxSetMTime = time.Unix(math.MaxInt64/int64(time.Second), 0)
+)
+
+// settableMTime returns t clamped to the times the extractor can set.
+func settableMTime(t time.Time) time.Time {
+	switch {
+	case t.Before(minSetMTime):
+		return minSetMTime
+	case t.After(maxSetMTime):
+		return maxSetMTime
+	}
+	return t
 }
 
 // commitOne creates a folder or places a file.
@@ -337,7 +361,8 @@ func (x *extractor) place(i int, e Entry) error {
 	// shares them, and a rename keeps them. A read-only mode is set after placing on Windows, because a
 	// read-only staged name could not be removed there.
 	s := x.staged(i)
-	err := x.root.Chtimes(at(s), e.MTime, e.MTime)
+	mt := settableMTime(e.MTime)
+	err := x.root.Chtimes(at(s), mt, mt)
 	if err == nil && !x.modeLater(e) {
 		err = x.root.Chmod(at(s), os.FileMode(e.perm()))
 	}
