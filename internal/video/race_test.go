@@ -9,7 +9,8 @@ package video
 // the 4K clip and 60 s (SECURITY.md 9.5).
 //
 // Its bound on a worker's resident memory is logged, not asserted, under the race detector
-// (designer's ruling, M7): after TestLargestCaptureDecodes a race-built worker reached about 3.1 GiB
-// against 1 GiB, by a mechanism not known, where natively it peaks at 223-225 MiB (DESIGN.md section
-// 19). The non-race step asserts it.
+// (designer's ruling, M7): in some race runs the sampler reported the test process's own peak (up to
+// about 3.1 GiB) as a worker's, intermittently; the workers themselves measure 450-462 MiB under race
+// and 223-227 MiB natively. The likely cause, not shown, is a sample taken before the child's exec
+// replaced the parent's memory image (DESIGN.md section 19). The non-race step asserts it.
 func init() { skipDecodeClip, skipTimeFactor, skipRSSAsserted = "skip1080.mkv", 5, false }

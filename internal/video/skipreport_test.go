@@ -61,10 +61,11 @@ func TestSkipRSSReport(t *testing.T) {
 	}
 }
 
-// TestSkipTimeReport:TestSkipPictures' decode-time bound fails the test natively when exceeded;
+// TestSkipTimeReport: TestSkipPictures' decode-time bound fails the test natively when exceeded;
 // under emulation (QRVT_EMULATED=1) it is logged instead, with the phrase tools/dev platforms
 // collects. A time within the bound does neither. Its other checks (the limit error, the frames
-// decoded, heap and resident memory) are asserted everywhere.
+// decoded, the heap) are asserted everywhere, and a worker's resident memory everywhere but under
+// the race detector (TestSkipRSSReport).
 func TestSkipTimeReport(t *testing.T) {
 	const marker = "logged rather than asserted under emulation"
 	for _, k := range []struct {
