@@ -1,0 +1,1 @@
+T8 (M7's sixth pull request): overconfident soft bits end in correct files or an error. TestOverconfidentSoftBits, always on, forges a codeword at full confidence from its frame's true ones: one that satisfies every parity check is refused by its CRC-32C, one that also passes its CRC, with a wrong shard, by the stream hash, nothing written.

@@ -2484,8 +2484,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   the pinned module (checked by the module checksum database) and the vulnerability database,
   which stays current, as the scan needs. Its limit stays 5 minutes (locally 3.2 s warm).
   The detector's hostile-cost tests (`TestDetectThreeHostile` 16 times, `TestDetectThreeHostile4K`
-  6, `TestDetectHostileGrid4K` 8 since M7's third pull request, `TestDetectHostileGrid` 2;
-  SECURITY.md section 9.1) bound a ratio to a real code's Detect in the same process and run
+  6, `TestDetectHostileGrid4K` 8 since M7's third pull request, `TestDetectHostileGrid` 2,
+  `TestDetectMirroredHostile4K` 6; SECURITY.md section 9.1) bound a ratio to a real code's Detect in the same process and run
   serially; under emulation (`QRVT_EMULATED=1`) the ratio is logged, not asserted. The ratio is
   the median, over 15 hostile runs, of each run's time against the mean of the real-code runs
   either side of it. It was the ratio of the two kinds' fastest runs until CI run 43967374482,
@@ -2500,9 +2500,13 @@ linux/amd64. darwin/arm64 and Windows were not run.
   (2026-11-20, pinned to 4 CPUs, before and after): the noise case 8.89 and 8.92 times (bound
   16), `TestDetectHostileGrid4K` 3.46 and 3.36 (6), `TestDetectThreeHostile4K` 3.20 and 3.16 (6),
   `TestDetectHostileGrid` 0.38 and 0.37 (2).
-  A step of the `check` job ("Hostile-cost ratios") runs the four tests verbosely and keeps
+  A step of the `check` job ("Hostile-cost ratios") runs the five tests verbosely and keeps
   their ratio lines, so that every runner's figures, a near miss included, can be read from the job
-  log on a pass too. Since the vision test trim (2026-11-18) that step, without coverage, is where
+  log on a pass too; it fails unless all five ran and passed. Until M7's sixth pull request it ran
+  four: `TestDetectMirroredHostile4K` was asserted by no CI step. `tools/dev`'s
+  `TestHostileCostStep` now requires the step to run exactly the tests of `internal/vision` that
+  call `geomCostRatio`, to count that many passes and to keep its 5-minute limit. The five took
+  40.7 s together on the development machine, unpinned (the mirrored test 7.8 s of it). Since the vision test trim (2026-11-18) that step, without coverage, is where
   CI asserts them on every runner: they skip under the race detector and in a coverage build
   (`geomCostSkip`), whose instrumentation slows the two runs of a pair unevenly (pinned to 4 CPUs
   the noise case read 8.52 and 8.61 times under coverage against 8.99 and 8.92 without), and they
@@ -2775,6 +2779,13 @@ linux/amd64. darwin/arm64 and Windows were not run.
     would match another run's), reports the interruption once as INTERRUPTED, which fails the run
     in every mode, and removes the temporary directories; directories that an earlier run left
     behind more than six hours ago are removed at the start.
+  - **A failing test binary's whole output is kept** (M7's sixth pull request): the task prints
+    its last 30 lines, as before, and writes all of it to a file named after the run and the
+    package in the log folder, which the failure names (or says why the file could not be
+    written). The log folder is `-log-dir`, by default `qrvt/platforms/<UTC start time>` under the
+    user's cache folder (`os.UserCacheDir`), outside the temporary directories, so it survives the
+    task's exit; nothing removes it. The 30 lines alone lost failure messages, among them
+    `TestSkipPictures`' at M7's fourth pull request (section 19). Passing output is not kept.
   - The task prints, per package, the time, the tests passed and the tests skipped. On the
     developer machine of spike S1 (16 threads, WSL2) a `-full` run took 48 min 09 s with the build
     cache warm: compile (three tag sets) 35 s, lint 29 s, race builds 8 s, Windows 13 min 13 s
@@ -3330,6 +3341,18 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 - **For M7: overconfident soft bits and wrong output.** Confirm that overconfident soft values
   (section 19, "After v1", "Overconfident soft bits") cannot make the decoder emit wrong output
   rather than an error. The CRC and the stream hash should already guarantee it; M7 checks it.
+  **Checked in M7's sixth pull request** (`internal/pipeline` `TestOverconfidentSoftBits`, always
+  on, 0.65 s run alone, making `FuzzDecodeSoft`'s shared transfer included): every code frame shown once with
+  every soft bit at the decoder's full confidence, 127, and one data-shard codeword forged from its
+  frame's true codewords. The inner code and the CRC-32C at the end of each codeword's information
+  are linear but for the CRC's constant, so the sum of two codewords satisfies every parity check
+  and fails only its CRC: it is never stored, the outer code rebuilds the shard, and the transfer
+  decodes exactly. The sum of three satisfies the parity checks and the CRC with a wrong shard:
+  only the stream hash refuses it, `ErrStreamHash`, nothing written. The true codewords negated
+  end in a `ShortError`. Each decode's whole folder tree is checked, folders included. Mutants
+  that drop the CRC from the inner code's acceptance or the stream-hash check fail the test
+  (without the stream hash the file's own SHA-256 in the manifest refuses it, but an empty output
+  folder is left behind).
 - **For M7: calibrate read's frame mappings sat outside its soft-bit count (`held`).** The figure
   given, about 81 MiB for the largest plan a header can recover to (7680 x 4320), was not the
   largest: M7's fifth pull request found 106.0 MiB of tables at 8016 x 2592, and 105.6 MiB within
@@ -3625,7 +3648,8 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   measured time), a worker that exits before its first resident-memory sample, heap growth that
   counts other tests' allocations, and a cleanup failure. By the designer's ruling there was no
   second `-full`; the test's emulation-awareness and keeping each failing test's full output in
-  the platforms task go to a later M7 pull request.
+  the platforms task go to a later M7 pull request. **M7's sixth pull request** keeps the full
+  output (section 17); the test's emulation-awareness is proposed there, not built.
 
 #### M8: documentation, packaging and release
 
