@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -65,9 +66,21 @@ var stallTimeout = EngineStallTimeout
 // is refused before it is opened, whatever the file's extension.
 const formatWhitelist = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mpegts,h264,hevc"
 
-// inputOptions precede the input of every job that reads a recording: local files only, and only
-// the whitelisted containers.
-var inputOptions = []string{"-protocol_whitelist", "file,pipe", "-format_whitelist", formatWhitelist}
+// codecWhitelist names the only decoders an ffmpeg job that reads a recording may open: H.264 and
+// HEVC (M7 security review, R1 S3). Without it every decoder the engine is built with could be
+// reached from inside a whitelisted container. ffprobe is not given it: ffprobe opens a decoder for
+// every stream, audio included, and exits when one is refused, so a phone recording with AAC audio
+// would fail (TestCodecWhitelistAudio); the probe instead refuses a video stream in any other codec
+// (parseProbe) before decoding starts.
+const codecWhitelist = "h264,hevc"
+
+// probeInputOptions precede the input of every probe: local files only, and only the whitelisted
+// containers.
+var probeInputOptions = []string{"-protocol_whitelist", "file,pipe", "-format_whitelist", formatWhitelist}
+
+// inputOptions precede the input of every ffmpeg job that reads a recording: the probe's, and only
+// the whitelisted decoders.
+var inputOptions = append(slices.Clip(probeInputOptions), "-codec_whitelist", codecWhitelist)
 
 // runner runs jobs: the embedded engine or a native ffmpeg.
 type runner interface {

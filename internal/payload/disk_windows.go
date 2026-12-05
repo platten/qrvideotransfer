@@ -1,11 +1,11 @@
 //go:build windows
 
-package pipeline
+package payload
 
 import "golang.org/x/sys/windows"
 
-// platformDiskFree returns the bytes available to this process's user in dir.
-func platformDiskFree(dir string) (int64, error) {
+// DiskFree returns the bytes available to this process's user in dir.
+func DiskFree(dir string) (int64, error) {
 	p, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
 		return 0, err

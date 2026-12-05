@@ -267,7 +267,7 @@ func (b *ff) NewDecoder(ctx context.Context, path string, c DecodeConfig) (Decod
 	if err != nil {
 		return nil, err
 	}
-	if err := checkWork(float64(p.Frames)*float64(p.Width)*float64(p.Height), p.Size); err != nil {
+	if err := checkWork(p.Promised*frameWork(p.Width, p.Height), p.Size); err != nil {
 		return nil, err
 	}
 	if b.fast && p.Codec == "hevc" {
@@ -302,8 +302,8 @@ func startDecoder(ctx context.Context, r runner, path string, p probeInfo, c Dec
 	return d
 }
 
-// maxOutput is the raw output MaxDecodedPixelsPerInputByte allows for a file, plus one frame: the
-// bound a worker process enforces by itself.
+// maxOutput is the raw output MaxDecodedPixelsPerInputByte allows for a file, each frame counted
+// with FrameWorkPixels, plus one frame: the bound a worker process enforces by itself.
 func maxOutput(p probeInfo, c DecodeConfig) int64 {
 	n := float64(p.Width) * float64(p.Height)
 	if !c.BrightnessOnly {
@@ -312,7 +312,7 @@ func maxOutput(p probeInfo, c DecodeConfig) int64 {
 	if p.BitDepth > 8 {
 		n *= 2
 	}
-	frames := MaxDecodedPixelsPerInputByte*float64(p.Size)/(float64(p.Width)*float64(p.Height)) + 1
+	frames := MaxDecodedPixelsPerInputByte*float64(p.Size)/frameWork(p.Width, p.Height) + 1
 	return int64(min(frames*n, 1<<62))
 }
 
@@ -381,7 +381,7 @@ func (d *pipeDecoder) next(f *Frame) error {
 		return d.stop(fmt.Errorf("%w: picture size changed from %dx%d to %dx%d", ErrInvalidVideo, d.p.Width, d.p.Height, t.w, t.h))
 	}
 	d.m.n.Add(1)
-	d.pixels += float64(t.w) * float64(t.h)
+	d.pixels += frameWork(t.w, t.h)
 	if err := checkWork(d.pixels, d.p.Size); err != nil {
 		return d.stop(err)
 	}

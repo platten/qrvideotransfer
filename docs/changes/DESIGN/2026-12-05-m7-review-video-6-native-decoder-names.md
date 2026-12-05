@@ -1,0 +1,1 @@
+Section 19, M8 (the security review's fix for the video surface, review follow-up): two questions, not commitments: whether to whitelist a native ffmpeg's other H.264 and HEVC decoder names for `--ffmpeg system`, and whether its "not on whitelist" failure should get a clear guidance message instead of the raw engine error.

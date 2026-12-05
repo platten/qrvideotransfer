@@ -9,6 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"filippo.io/age"
@@ -88,13 +91,14 @@ type Progress struct {
 
 // UnpackOptions are the inputs of [Unpack].
 type UnpackOptions struct {
-	OutputDir  string                 // created if missing
-	Passphrase func() (string, error) // asked only after the signature checks, and only if encrypted
-	VerifyKeys []ed25519.PublicKey    // non-empty: the stream must be signed by one of these
-	MaxSize    int64                  // largest archive and total file size; 0: DefaultMaxSize
-	Overwrite  bool                   // replace existing regular files
-	MaxEntries int64                  // the manifest limits (--max-entries): 0 the defaults, else N entries and N x 64 MiB / 1,000,000 bytes
-	Progress   func(Progress)         // called from Unpack's goroutine; nil allowed
+	OutputDir  string                          // created if missing
+	Passphrase func() (string, error)          // asked only after the signature checks, and only if encrypted
+	VerifyKeys []ed25519.PublicKey             // non-empty: the stream must be signed by one of these
+	MaxSize    int64                           // largest archive and total file size; 0: DefaultMaxSize
+	Overwrite  bool                            // replace existing regular files
+	MaxEntries int64                           // the manifest limits (--max-entries): 0 the defaults, else N entries and N x 64 MiB / 1,000,000 bytes
+	Progress   func(Progress)                  // called from Unpack's goroutine; nil allowed
+	FreeSpace  func(dir string) (int64, error) // the bytes free in a folder; nil: DiskFree
 }
 
 // UnpackResult describes an unpacked stream.
@@ -119,6 +123,9 @@ func Unpack(ctx context.Context, stream io.ReaderAt, streamLen int64, o UnpackOp
 	if max := maxSize(o); h.ArchiveLen > max {
 		return nil, &LimitError{"archive length", h.ArchiveLen, max, "--max-size"}
 	}
+	if err := checkOutputSpace(o, h.ArchiveLen); err != nil {
+		return nil, err
+	}
 	var body io.Reader = io.NewSectionReader(stream, HeaderSize, h.BodyLen)
 	if h.Encrypted {
 		if body, err = decrypt(body, o.Passphrase); err != nil {
@@ -136,6 +143,39 @@ func Unpack(ctx context.Context, stream io.ReaderAt, streamLen int64, o UnpackOp
 	}
 	res.Verified = *v
 	return res, nil
+}
+
+// checkOutputSpace refuses an archive of need bytes unless it fits in the free space of the output
+// folder, or of its nearest existing parent while it does not exist, less ReserveBytes (SECURITY.md
+// T4). The archive length counts in full: a sparse file's runs of zeros, which extraction skips, and
+// the files an overwrite would replace, whose space is freed only at the end.
+func checkOutputSpace(o UnpackOptions, need int64) error {
+	free := o.FreeSpace
+	if free == nil {
+		free = DiskFree
+	}
+	dir := existingFolder(o.OutputDir)
+	n, err := free(dir)
+	if err != nil {
+		return fmt.Errorf("payload: free space of the output folder: %w", err)
+	}
+	if avail := n - ReserveBytes; need > avail {
+		return &LimitError{"free disk space", need, max(avail, 0), ""}
+	}
+	return nil
+}
+
+// existingFolder returns dir, or its nearest parent that exists when dir does not.
+func existingFolder(dir string) string {
+	p := filepath.Clean(dir)
+	for {
+		_, err := os.Stat(p)
+		up := filepath.Dir(p)
+		if !errors.Is(err, fs.ErrNotExist) || up == p {
+			return p
+		}
+		p = up
+	}
 }
 
 func maxSize(o UnpackOptions) int64 {
