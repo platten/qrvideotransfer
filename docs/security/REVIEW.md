@@ -16,8 +16,8 @@ M1 and M2 are the designer's names for the two medium findings.
 
 | ID | Severity | Surface | Test | Fix | Confirmation |
 | --- | --- | --- | --- | --- | --- |
-| M1 | Medium | Payload | `internal/payload` `TestArchiveBeyondFreeSpace` (Linux); `internal/pipeline` `TestArchiveVersusOutputFreeSpace` | Pending | Pending |
-| M2 | Medium | Payload | `internal/payload` `TestFoldersNamedByManifest`, `TestFoldersBoundedByEntries`, `TestFoldedParentCreatesNoFolder` (Linux), `TestFoldersWorstCaseLong` (Linux, long) | Pending | Pending |
+| M1 | Medium | Payload | `internal/payload` `TestArchiveBeyondFreeSpace` (Linux), `TestOutputSpaceRule`; `internal/pipeline` `TestArchiveVersusOutputFreeSpace`; `internal/cli` `TestFreeSpaceGuidance` | `fix: refuse an archive beyond the output folder's free space` | The tests pass with their packages; the reviewer's confirmation is pending |
+| M2 | Medium | Payload | `internal/payload` `TestFoldersNamedByManifest`, `TestFoldersBoundedByEntries`, `TestFoldedParentCreatesNoFolder` (Linux), `TestFoldersWorstCaseLong` (Linux, long), `TestEncodeShapesPassParentRule`, `TestHostileManifests` (three new manifests) | `fix: a folder that holds an entry must be a dir entry with the same bytes` | The tests pass with their package; the reviewer's confirmation is pending |
 | R4 F3 | Low | Payload | `internal/payload` `TestMTimeOutsideUnixNano` | `fix: set a modification time outside int64 nanoseconds as the nearest one that can be set` | The test passes with its package; the reviewer's confirmation is pending |
 | RA F3 | Low | Payload | `internal/payload` `TestFailedExtractionLeavesNoOutputFolder` | `fix: a failed extraction removes the output folders it created` | The test passes with its package; the reviewer's confirmation is pending |
 
@@ -25,14 +25,26 @@ M1 and M2 are the designer's names for the two medium findings.
 T4 says the archive length declared in the stream header must not exceed `--max-size` or the free
 space on disk. Only `--max-size` was checked; the decode's free-space check covered the temporary
 folder, where the shard store and the stream are kept, and not the output folder. A stream of a few
-kilobytes could therefore write up to `--max-size` into the output folder.
+kilobytes could therefore write up to `--max-size` into the output folder. **Fix** (designer's
+ruling): the archive length must fit the free space of the output folder, or of its nearest existing
+parent, less 1 GiB; it is checked from the stream header after `--max-size`, before the passphrase is
+asked or anything is created, and a transfer beyond it stops with the `LimitError` "free disk space",
+exit 5, whose guidance names the space needed and the space available. Accepted as visible changes:
+the refusal comes up front, where the archive was written before or failed with the disk full; a
+sparse file counts at its full length; the space of files `--overwrite` replaces is not counted.
 
 **M2. Folders were checked after case folding but created by their bytes.** FORMAT.md section 12
 requires every folder that contains an entry to be an entry of type dir, compared after case folding.
 Extraction created each folder under the bytes of the path that contains it. A dir entry `A` admitted
 a file `a/x`, and extraction made a folder `a` that no entry names; `SS` and `ß` do the same on every
 platform. The folders created could then grow as files times depth instead of with the entries,
-against FORMAT.md section 12's bound and SECURITY.md section 5's "Extraction work" worst case.
+against FORMAT.md section 12's bound and SECURITY.md section 5's "Extraction work" worst case: at
+the default limits a manifest of 23,836 entries names 1,197,643 distinct folders by their bytes.
+**Fix** (designer's ruling): every folder that holds an entry must be a dir entry with exactly the
+same bytes; one that matches only after case folding is refused before anything is written, with
+the reason `its folder is the entry "A" only after case folding`. The check that no two entries are
+equal after case folding stays. This tightens what the decoder accepts and changes no bits and no
+version; an encoder's manifest always meets it, and every shape of encode input still round-trips.
 
 **R4 F3. Modification times outside about the years 1678 to 2262 were set wrong.** The extractor set
 times with `Chtimes`, which passes nanoseconds since 1970 in 64 bits and leaves Go's zero time (year
@@ -66,4 +78,4 @@ Each is assessed in its surface's fix pull request and recorded there.
 | The guest reopens its input without limit | Assessed in its surface's fix PR |
 | No codec whitelist | Assessed in its surface's fix PR |
 | `calibrate read`'s cost of LDPC decoding per capture is not stated | Assessed in its surface's fix PR |
-| macOS: a dir entry of mode 0 and a file beneath its other spelling | Assessed in the payload fix PR, by reading the code; not run on macOS. With the dir entry `a` (mode 0) and the file `A/x`, `A/x` sorts first, `a` is then found existing and is not created, so its mode is never set and nothing fails. With the dir entry `A` (mode 0) and the file `a/x`, on a case-insensitive file system the last phase sets `A` to mode 0 and then opens `a`, the same folder, for the file beneath it: that fails with a permission error after every file is placed, and is not rolled back. The decode reports failure with the files in place. The fix proposed for M2 refuses both manifests before anything is written |
+| macOS: a dir entry of mode 0 and a file beneath its other spelling | Assessed in the payload fix PR, by reading the code; not run on macOS. With the dir entry `a` (mode 0) and the file `A/x`, `A/x` sorts first, `a` is then found existing and is not created, so its mode is never set and nothing fails. With the dir entry `A` (mode 0) and the file `a/x`, on a case-insensitive file system the last phase sets `A` to mode 0 and then opens `a`, the same folder, for the file beneath it: that fails with a permission error after every file is placed, and is not rolled back. The decode reports failure with the files in place. M2's fix refuses both manifests before anything is written |

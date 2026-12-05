@@ -3714,10 +3714,25 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   the output folder it had created; it now removes the output folder, and any folders above it
   that it created, when it fails before the files are placed, each only if empty; a folder that
   existed before stays (`TestFailedExtractionLeavesNoOutputFolder`), as SECURITY.md section 9.1's
-  whole-decode row states. Two MEDIUM findings have failing tests and proposals before the
-  designer: M1, the archive length is not checked against the output folder's free space (T4);
-  M2, folders are checked after case folding but created by their bytes, so a decode can create
-  folders the manifest does not name, growing as files times depth.
+  whole-decode row states. Two MEDIUM findings, fixed by the designer's rulings on their
+  proposals. (3) M1: the archive length was not checked against the output folder's free space
+  (T4). `payload.Unpack` now checks it from the stream header after `--max-size`, before the
+  passphrase or anything created, against the free space of the output folder or its nearest
+  existing parent less `payload.ReserveBytes` (1 GiB; the free-space query and the reserve moved
+  there from the pipeline, which passes its test seam as `UnpackOptions.FreeSpace`): `LimitError`
+  "free disk space", exit 5, with guidance naming the space needed and available. Accepted as
+  visible: a refusal up front, a sparse file counted at its full length, and the space of files
+  `--overwrite` replaces not counted; checking while writing was rejected. (4) M2: the parent rule
+  compared folded paths while extraction creates folders by their bytes, so a dir entry `A`
+  admitted `a/x` and created a folder no entry names; at the default limits 23,836 entries named
+  1,197,643 folders. Every folder that holds an entry must now be a dir entry with exactly the
+  same bytes (FORMAT.md section 12: it tightens what the decoder accepts and changes no bits and no
+  version), so the folders created are at most the dir entries. The encoder's manifests always
+  meet it (`TestEncodeShapesPassParentRule`: a single file, nested folders, several roots, empty
+  folders, non-ASCII and mixed-case names); the hostile corpus gains three manifests. (5) The
+  macOS mode-0 suspicion, assessed by reading (REVIEW.md): the spelling with the dir entry `A` of
+  mode 0 and the file `a/x` failed after placing every file, without rollback; M2's rule refuses
+  it.
 
 #### M8: documentation, packaging and release
 
