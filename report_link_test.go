@@ -33,6 +33,9 @@ func payloadDirSub(t *testing.T, seed uint64, sizes ...int) (string, map[string]
 // symbolic link into the output folder followed by ".." (link -> out/docs/sub, link/../filea.bin,
 // which the kernel resolves to out/docs/filea.bin) is refused, with Overwrite, and the decoded file
 // is untouched. Cleaning the path as written removed "link/.." and let the rename replace it.
+// Since N1 a decode whose link still dangles is refused up front (the report's folder does not
+// exist), so the files are decoded first and the report written after, as Decode's write does, and
+// a decode with the link in place is refused before any work.
 func TestReportLinkThenDotDot(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symbolic links need a privilege on Windows")
@@ -48,7 +51,17 @@ func TestReportLinkThenDotDot(t *testing.T) {
 	report := dir + sep + "link" + sep + ".." + sep + "filea.bin"
 	_, _, err := decodeTest(t, DecodeOptions{Recordings: []string{vid}, OutputDir: out, Report: report, Overwrite: true})
 	if !errors.Is(err, ErrReportPath) {
-		t.Errorf("decode: %v, want ErrReportPath", err)
+		t.Errorf("decode, the link dangling: %v, want ErrReportPath", err)
+	}
+	if _, _, err := decodeTest(t, DecodeOptions{Recordings: []string{vid}, OutputDir: out}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeReport(report, out, true, []byte("{}\n")); !errors.Is(err, ErrReportPath) {
+		t.Errorf("write, the link resolving into out: %v, want ErrReportPath", err)
+	}
+	_, _, err = decodeTest(t, DecodeOptions{Recordings: []string{vid}, OutputDir: out, Report: report, Overwrite: true})
+	if !errors.Is(err, ErrReportPath) {
+		t.Errorf("decode, the link resolving into out: %v, want ErrReportPath", err)
 	}
 	sameFiles(t, out, want)
 }
