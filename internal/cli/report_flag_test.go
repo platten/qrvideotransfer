@@ -15,7 +15,7 @@ import (
 func TestReportFlagRules(t *testing.T) {
 	f := newFiles(t)
 	out := filepath.Join(f.dir, "out")
-	if err := os.Mkdir(out, 0o755); err != nil {
+	if err := os.Mkdir(out, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	existing := filepath.Join(f.dir, "notes.txt")

@@ -12,7 +12,7 @@ import (
 func TestWithinFolder(t *testing.T) {
 	root := t.TempDir()
 	out := filepath.Join(root, "out")
-	if err := os.MkdirAll(filepath.Join(out, "docs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(out, "docs"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
