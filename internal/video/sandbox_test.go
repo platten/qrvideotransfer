@@ -900,6 +900,21 @@ func TestCaptureLimits(t *testing.T) {
 	}
 }
 
+// skipTimeReport fails t when TestSkipPictures' decode took more than bound, or under emulation
+// (emulated) logs it instead with the phrase tools/dev platforms collects. Emulation slowed the
+// decode from about 2.2 s to about 14 s; the decode's other checks stay asserted there.
+func skipTimeReport(t testing.TB, el, bound time.Duration) {
+	t.Helper()
+	if el <= bound {
+		return
+	}
+	if emulated() {
+		t.Logf("took %v, over the %v bound, logged rather than asserted under emulation", el, bound)
+		return
+	}
+	t.Errorf("took %v, more than %v", el, bound)
+}
+
 // The clip and time factor of TestSkipPictures' decode-time check; race_test.go changes them.
 var (
 	skipDecodeClip = "skip.mkv"
@@ -914,7 +929,8 @@ var (
 // peak since exec (VmHWM), on macOS its current size from ps, whose largest sample approximates the
 // peak. A worker's rusage cannot be used: on Linux it carries the parent's high-water mark. Windows is
 // not measured. Race builds use a smaller clip and a longer time bound (race_test.go); every runner's
-// non-race step asserts the 4K clip within 60 s.
+// non-race step asserts the 4K clip within 60 s. Under emulation the time bound is logged, not
+// asserted (skipTimeReport); everything else is asserted there too.
 func TestSkipPictures(t *testing.T) {
 	w, _ := currentWorkers()
 	defer setWorkers(w, nil)
@@ -1001,9 +1017,7 @@ func TestSkipPictures(t *testing.T) {
 	bound := 60 * time.Second * time.Duration(skipTimeFactor)
 	el := time.Since(start)
 	t.Logf("decoding took %v", el)
-	if el > bound {
-		t.Errorf("took %v, more than %v", el, bound)
-	}
+	skipTimeReport(t, el, bound)
 	if used := peak.Load() - min(peak.Load(), heap0); used > 1<<30 {
 		t.Errorf("the test process's Go heap grew %d MiB", used>>20)
 	} else {
