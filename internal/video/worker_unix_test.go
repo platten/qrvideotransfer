@@ -82,6 +82,14 @@ func TestOpenFDsFallback(t *testing.T) {
 // TestConcatCancel: cancelling a Concat whose input stalls (a FIFO that delivers nothing) stops it
 // promptly, because its input is closed on cancellation, as an encoder's is. Concat runs in qrvt's
 // own process with close-on-cancel off, so closing its input is its only stop.
+//
+// The 15 s allowance comes from the cancel path's measured bound (DESIGN.md section 19, M7): an
+// in-process instance cancelled while it reserves its 512 MiB and sets up its module returns when
+// they finish, at worst 3.7 s in TestMeasureCancelBeforeFrames' own measurement (2 CPUs pinned,
+// race detector on, background allocation), and then exits within about 0.9 s (the worst measured
+// after the reservation); 15 s is about three times those 4.6 s. Against the larger tails recorded
+// in section 19, 4.74 s locally and 5 to 6 s inferred on the Intel macOS runner (no longer a
+// target), 6 s plus 0.9 s, it is about 2.2 times.
 func TestConcatCancel(t *testing.T) {
 	t.Parallel()
 	b := embedded(t)

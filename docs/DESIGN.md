@@ -3479,16 +3479,43 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   established. A bounded code reading found the cancel path sound and the same on every platform:
   `Concat` feeds the engine through an in-memory pipe and closes it when the context is cancelled
   (`internal/video/ff.go:197-202`), which ends the guest's read of its input at once; no file on
-  the path has a build tag. The 15 s allowance may be tight under the race detector on that
-  runner; it changes only in a later pull request that touches `internal/video`. The reading found
-  two cancellability gaps, to be judged in the security pass:
-  - (a) `loadEngine` takes the global engines lock and compiles while holding it, without
-    honouring the context (`internal/video/engine.go:58-65`; the runtime and the compilation at
-    113-117).
-  - (b) Engine instantiation and start-up cannot be interrupted: `engine.go`'s `exec`, then
-    `wasm.Run` (line 208), and the 512 MiB allocation of linear memory (`memory.go:36`).
+  the path has a build tag. The reading found two cancellability gaps, judged in M7's fourth pull
+  request:
+  - (a) `loadEngine` took the global engines lock and compiled while holding it, without
+    honouring the context. **Closed:** the lock now guards only the map of engines; the first
+    caller starts the compilation in its own goroutine, and each caller waits for it or for its
+    own context. A cancelled caller returns at once (under 1 ms; `TestLoadEngineCancel` asserts
+    1 s), engines of other keys compile alongside, an abandoned compilation is kept for the next
+    caller (`TestLoadEngineAbandoned`) and a failed one is not (`TestLoadEngineFailureNotKept`).
+    There is no shutdown to tie the compilation to: engines are process-global and never closed,
+    so a compilation that hangs for ever leaves one goroutine, where before the change it hung
+    every caller under the lock.
+  - (b) Engine instantiation and start-up cannot be interrupted: `exec`, then `wasm.Run`, and the
+    512 MiB allocation of linear memory. **Stated, not fixed** (SECURITY.md section 5, "Engine
+    load", and section 9.5). Measured with `TestMeasureCancelBeforeFrames` (run on request,
+    `QRVT_CANCEL_MEASURE=1`, in no CI job), cancelling across start-up to just past the first
+    frame, on the development machine. Under load (4 or 2 CPUs pinned, race detector on, four
+    goroutines allocating 64 MiB buffers alongside, 30 cancellations per path): a worker decode
+    returned at worst 774 ms (4 CPUs) and 967 ms (2 CPUs) after its cancellation; an in-process
+    instance cancelled during its reservation and module set-up, 958 ms and 3.68 s (guarded) and
+    1.28 s and 2.98 s (trusted, fed as `Concat` is); after the reservation, at most 737 ms and
+    871 ms. Unloaded (4 CPUs pinned, no race detector, 15 per path): about 10 ms for a worker,
+    705 ms worst for an in-process instance, all of it in the reservation. No guest code runs and
+    no input is read in that window, so a recording cannot lengthen it, and `EngineLoadLimit`
+    bounds it formally. Returning early instead, while the instance finishes in the background,
+    was rejected: it would hold the memory and the slot after the caller returned, and a trusted
+    guest could still write to a folder its caller is removing. **Fixed alongside:** a caller
+    whose context had already ended could still start an instance or a worker, because the select
+    that takes a slot picks a free slot as readily as an ended context (in one sample of 50 worker
+    calls, 14 started a process; 14 to 26 of 50 were seen across runs); both now check the context
+    first (`TestExecCancelledStartsNoInstance`, `TestWorkerCancelledStartsNoProcess`).
 
-  The bound they affect is how long a cancel can take before any frame is read.
+  **`TestConcatCancel` keeps its 15 s**, now derived from that bound. The 3.7 s is the worst
+  reservation tail in `TestMeasureCancelBeforeFrames`' own measurement, under its stated
+  conditions; with about 0.9 s to exit after it, 4.6 s, and 15 s is about three times that.
+  Larger reservation tails are recorded above: 4.74 s locally (2 CPUs, race, background load,
+  uncapped) and 5 to 6 s inferred on the Intel macOS runner (run 44400775718), which is no longer
+  a target; against 6 s plus 0.9 s, 15 s is about 2.2 times.
 - **Resource limits stated (M7's second and third pull requests, 2026-12-04).** M7's second pull
   request measured the decode on the development machine (16 CPUs, 15.4 GiB, Linux under WSL2;
   per capture pinned to 4 CPUs, the warm median of 5; whole decodes at GOMAXPROCS 16, the median of
@@ -3566,6 +3593,31 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   later M7 pull request. Of the portrait grids,
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
+- **Main red at deda2be: a module download on windows-11-arm (2026-12-04).** Main's push run for
+  #81's merge (CI run 47416046956) failed in one job, check (windows-11-arm), so the aggregate ci
+  result failed; every other job, the other four check jobs included, succeeded. It failed in step
+  "Lint (Windows)": the runner could not download a module, `charm.land/lipgloss/v2@v2.1.0: Get
+  "https://proxy.golang.org/charm.land/lipgloss/v2/@v/v2.1.0.zip": dial tcp 142.251.40.113:443:
+  bind: An operation on a socket could not be performed because the system lacked sufficient
+  buffer space or because a queue was full.`, so the linter's typecheck failed, and lint itself
+  reported 0 issues. The same code passed that step on windows-11-arm in #81's own run
+  (47408736369), and #81 changed no `go.mod`, `go.sum` or `internal/cli/ui` code. By the
+  designer's ruling it was not rerun; M7's fourth pull request's CI run and push run clear main.
+- **`TestSkipPictures` failed once under emulation (2026-12-04).** `platforms -full` at M7's fourth
+  pull request's head (dfb091a) on the development machine reported one failure, `internal/video`
+  under emulated linux/arm64 (8 min 14 s, 91 passed, `TestSkipPictures` failed); the test's
+  message was lost, because the task keeps only the last 30 lines. That run took 1 h 58 min
+  against the usual 1 h 30 min, and its emulated packages ran slower than in #81's (vision 30 min
+  58 s against 24 min 36 s, `internal/video` 8 min 14 s against 5 min 18 s). It was not
+  reproduced: the test alone under emulation passed three times (decode 14.3 to 14.7 s against
+  the 60 s bound, 20 MiB of heap growth, worker peak resident 257 MiB; natively 2.2 to 2.3 s), and
+  the whole package under emulation passed once per tag set (noasm,nounsafe 309 s, unsandboxedhevc
+  441 s; decode 14.0 and 14.4 s, heap 22 MiB, resident 257 to 258 MiB). The cause is unknown; the
+  candidates are a 60 s wall-clock miss under emulation on a loaded machine (about 4 times the
+  measured time), a worker that exits before its first resident-memory sample, heap growth that
+  counts other tests' allocations, and a cleanup failure. By the designer's ruling there was no
+  second `-full`; the test's emulation-awareness and keeping each failing test's full output in
+  the platforms task go to a later M7 pull request.
 
 #### M8: documentation, packaging and release
 
