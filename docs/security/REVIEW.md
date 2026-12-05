@@ -39,7 +39,9 @@ Extraction created each folder under the bytes of the path that contains it. A d
 a file `a/x`, and extraction made a folder `a` that no entry names; `SS` and `ß` do the same on every
 platform. The folders created could then grow as files times depth instead of with the entries,
 against FORMAT.md section 12's bound and SECURITY.md section 5's "Extraction work" worst case: at
-the default limits a manifest of 23,836 entries names 1,197,643 distinct folders by their bytes.
+the default limits a manifest of 23,836 entries made extraction create 1,197,643 folders, 4,678 MiB
+of folder blocks on ext4, in 2 min 18 s (`TestFoldersWorstCaseLong`, one run before the fix); after
+the fix the same manifest is refused in under a second, with no folder created.
 **Fix** (designer's ruling): every folder that holds an entry must be a dir entry with exactly the
 same bytes; one that matches only after case folding is refused before anything is written, with
 the reason `its folder is the entry "A" only after case folding`. The check that no two entries are
