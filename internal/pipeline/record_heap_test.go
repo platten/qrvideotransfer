@@ -65,7 +65,7 @@ func gridOfC(t *testing.T, key params, c int) params {
 			continue
 		}
 		k := key
-		k.gridX, k.gridY = uint16(lo), uint16(gy) //nolint:gosec // at most 2047
+		k.gridX, k.gridY = uint16(lo), uint16(gy)
 		if g, err := newGeometry(k); err == nil && g.cpf == c {
 			return k
 		}
@@ -96,7 +96,7 @@ func recordHeap(t *testing.T, key params) {
 	runtime.ReadMemStats(&before)
 	for i := range n {
 		if err := d.apply(captureResult{index: 3 * i, located: true, key: key, cells: 1, clean: 1,
-			phases: []phaseBits{{frame: uint32(i), soft: soft}}}); err != nil { //nolint:gosec // i < 100000
+			phases: []phaseBits{{frame: uint32(i), soft: soft}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
