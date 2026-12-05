@@ -349,8 +349,9 @@ a CodecID holding a newline and a showinfo line, and requires that no frame come
 decode fails); a second case (review round 3 of PR #9) puts a forged configuration line before the
 forged frame, which before the second-configuration rule let a whole decode return its first frame at
 the forged time and a slice end silently empty, and requires that the first frame, of a whole decode
-and of a slice, already fails. `TestCaptureLimits` has the engine write a portrait-coded 4,320 x 7,680 clip, accepted,
-and clips one even step over on the longer and the shorter side, refused from the probe (the probe's
+and of a slice, already fails. `TestCaptureLimits` has the engine write a portrait-coded 4,320 x 7,680 uncompressed clip, which
+passes the size check and is then refused for its codec (`TestLargestCaptureDecodes` decodes an
+H.264 frame at that size), and clips one even step over on the longer and the shorter side, refused from the probe (the probe's
 unit test and the fast path's parameter-set test cover one sample over), and a stream whose picture
 size changes, which stops when it does. With the fast-path tag (a CI step runs these
 tests on all five runners): the copy instance is stopped at its size bound, the engine's takeover abandons
@@ -398,7 +399,11 @@ runs; whole decodes at GOMAXPROCS 16, the median of 3, as the growth of the Go h
   memory limit (`debug.SetMemoryLimit`) is applied.
 - **The worker process.** Its memory is bounded by construction (its 512 MiB linear-memory
   reservation, about 920 MB of process memory per instance at worst in spike S1), and is also
-  measured, by sampling each worker while it runs, and asserted under 1 GiB: on Linux its peak
+  measured, by sampling each worker while it runs, and asserted under 1 GiB in ordinary builds
+  (`TestSkipPictures`); under the race detector the test logs that figure, with the test process's
+  own peak beside it, instead of asserting it, because after `TestLargestCaptureDecodes` a race-built
+  worker reached about 3.1 GiB, by a mechanism not known, where natively it peaks at 223 to 225 MiB
+  (M7, designer's ruling; DESIGN.md section 19): on Linux its peak
   resident memory since exec (`VmHWM`), on macOS its current resident size from `ps` (the largest
   sample approximates the peak); on Windows it is not measured. A worker's rusage cannot be used: on
   Linux it carries the parent's high-water mark, because Go starts children sharing the parent's

@@ -3790,6 +3790,20 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   which a reader could take as a claim that qrvt reads ProRes. *The temporary folder R1 saw left behind* is not a
   defect: a run that reaches its deadline removes its folders, and the one left came from a larger,
   killed run, whose cleanups never ran.
+- **TestSkipPictures' worker memory under the race detector (M7's video review fix, designer's
+  ruling).** Under the race detector the whole `internal/video` package failed `TestSkipPictures`:
+  its sampler measured a worker at 3,106 MiB and then 3,103 MiB, against the test's 1 GiB bound.
+  Measured worker peaks: under race, 450 to 451 MiB with the test alone (the branch, and main's
+  video code), 1,398 MiB right after `TestLargestCaptureDecodes`, 940 MiB in main's whole package
+  and about 3.1 GiB in the branch's; natively 223 to 225 MiB everywhere (alone, after the 8K test,
+  and in the whole package, on the branch and on main). The trigger is `TestLargestCaptureDecodes`,
+  and the effect exists only under race. The mechanism is not known; one reading is that the
+  worker's figure grows with the parent test process's own memory, which the test now logs beside it
+  under race. Main's 84 MiB margin under race (940 MiB against 1,024) was the same latent flake.
+  **Ruling:** under the race detector the bound is logged, with the marker "logged rather than
+  asserted under the race detector" (`skipRSSReport`, `skipRSSAsserted` in `race_test.go`); in
+  ordinary builds it is asserted exactly as before (`TestSkipRSSReport` checks both). Finding the
+  mechanism is on M8's tidy list.
 
 #### M8: documentation, packaging and release
 
@@ -3836,6 +3850,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   clear guidance message (what failed, and to use the embedded engine or an ffmpeg with the
   built-in decoders) instead of the raw engine error? Both are questions; nothing is changed now.
   The engine's enforcement of the whitelist is tested by `TestCodecWhitelistEnforced`.
+- **M8 tidy: find the mechanism of TestSkipPictures' race-only worker peak (from M7's video
+  review fix).** Under the race detector, after `TestLargestCaptureDecodes`, the skip-pictures
+  worker reached about 3.1 GiB where natively it peaks at 223 to 225 MiB; the bound is logged under
+  race until the cause is known (section 19, M7, "TestSkipPictures' worker memory under the race
+  detector"), and the test process's own peak is logged beside it.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
