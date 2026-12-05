@@ -846,6 +846,9 @@ func TestCaptureLimits(t *testing.T) {
 	// clips are uncompressed grey frames in Matroska, which the probe reads without decoding: probing
 	// a coded 33-megapixel stream decodes a picture, which took over 15 s in the engine. Writing a
 	// clip shows no progress until its one frame is written (3-6 s here), hence the longer limit.
+	// The probe checks the size before the codec (parseProbe), so the clip at the limit passes the
+	// size check and is then refused as uncompressed video, which qrvt does not read; an H.264 clip
+	// at the limit is accepted in TestParseProbe.
 	for _, c := range []struct {
 		size, limit string
 		value       float64
@@ -863,8 +866,8 @@ func TestCaptureLimits(t *testing.T) {
 		_ = os.Remove(filepath.Join(dir, c.size+".mkv"))
 		var le *LimitError
 		switch {
-		case c.limit == "" && (err != nil || info.Width != 4320 || info.Height != 7680):
-			t.Errorf("%s: %+v %v", c.size, info, err)
+		case c.limit == "" && (errors.As(err, &le) || !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), `video codec "rawvideo"`)):
+			t.Errorf("%s: %+v %v, want past the size check and refused for its codec", c.size, info, err)
 		case c.limit != "" && (!errors.As(err, &le) || le.Limit != c.limit || le.Value != c.value):
 			t.Errorf("%s: %v", c.size, err)
 		}
