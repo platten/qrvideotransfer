@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/video"
 )
 
@@ -13,6 +14,17 @@ import (
 // setting that gives one of them; in the plain form on stderr and as the --json error line.
 func TestUnsupportedCodecRefused(t *testing.T) {
 	err := &video.UnsupportedCodecError{Codec: "vp9"}
+	// The root's type, as a caller of the API (or a fake) may build it, is refused alike.
+	if code := ExitCode(&qrvt.UnsupportedCodecError{Codec: "prores"}); code != exitRefused {
+		t.Errorf("root type: exit code %d, want %d", code, exitRefused)
+	}
+	if _, g := splitGuidance(guide(&qrvt.UnsupportedCodecError{Codec: "prores"}, nil, nil)); !strings.Contains(g, `"prores"`) {
+		t.Errorf("root type: guidance %q", g)
+	}
+	if _, g := splitGuidance(guide(&video.UnsupportedCodecError{Codec: strings.Repeat("x", 40) + "\x1b[2J"}, nil, nil)); strings.Contains(g, "\x1b") ||
+		strings.Contains(g, strings.Repeat("x", 33)) {
+		t.Errorf("a long codec name with a control character: guidance %q, want it cut to 32 bytes", g)
+	}
 	if code := ExitCode(err); code != exitRefused {
 		t.Errorf("exit code %d, want %d", code, exitRefused)
 	}

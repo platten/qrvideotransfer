@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/platten/qrvideotransfer/internal/video"
@@ -53,5 +55,13 @@ func TestUnsupportedCodecConverted(t *testing.T) {
 		if got := fmt.Sprintf("%T", err); got != "*qrvt.UnsupportedCodecError" {
 			t.Errorf("%s: %s %v, want a *qrvt.UnsupportedCodecError", what, got, err)
 		}
+		var qe *UnsupportedCodecError
+		if !errors.As(err, &qe) || qe.Codec != "vp9" ||
+			err.Error() != `qrvt: unsupported video codec "vp9": qrvt reads H.264 and HEVC recordings only` {
+			t.Errorf("%s: %v, want the codec named", what, err)
+		}
+	}
+	if got := quoteCodec(strings.Repeat("é", 20)); got != strconv.Quote(strings.Repeat("é", 16)) {
+		t.Errorf("quoteCodec cut %q, want 16 characters of two bytes", got)
 	}
 }

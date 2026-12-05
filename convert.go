@@ -67,6 +67,7 @@ func convertError(err error) error {
 		version *payload.UnsupportedVersionError
 		limit   *payload.LimitError
 		engine  *video.LimitError
+		codec   *video.UnsupportedCodecError
 	)
 	switch {
 	case err == nil:
@@ -81,6 +82,8 @@ func convertError(err error) error {
 		return &LimitError{Limit: limit.Limit, Value: limit.Value, Max: limit.Max, Flag: limit.Flag}
 	case errors.As(err, &engine):
 		return engineLimitError(engine)
+	case errors.As(err, &codec):
+		return &UnsupportedCodecError{Codec: codec.Codec, cause: codec}
 	case errors.Is(err, payload.ErrWrongPassphrase), errors.Is(err, payload.ErrPassphraseRequired):
 		return fmt.Errorf("%w: %w", ErrWrongPassphrase, err)
 	case errors.Is(err, payload.ErrBadSignature):

@@ -3,7 +3,9 @@ package qrvt
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Sentinel errors. Test with errors.Is.
@@ -116,6 +118,38 @@ type UnsupportedVersionError struct {
 // Error implements the error interface.
 func (e *UnsupportedVersionError) Error() string {
 	return fmt.Sprintf("qrvt: unsupported %s %d", e.What, e.Value)
+}
+
+// UnsupportedCodecError reports a recording whose video stream is in a codec qrvt does not read:
+// anything but H.264 and HEVC. It is refused from the probe, before any decoding starts, as an
+// unsupported version is (the command line's exit 5). Codec is the name the probe reported, as it
+// came from the file; Error quotes it, cut to 32 bytes. The error wraps the video engine's own,
+// which is video.ErrUnsupported. Added in M7 (security review, R1 S3); build it with keyed fields.
+type UnsupportedCodecError struct {
+	Codec string
+
+	cause error // the engine's error
+}
+
+// Error implements the error interface.
+func (e *UnsupportedCodecError) Error() string {
+	return fmt.Sprintf("qrvt: unsupported video codec %s: qrvt reads H.264 and HEVC recordings only", quoteCodec(e.Codec))
+}
+
+// Unwrap returns the video engine's error.
+func (e *UnsupportedCodecError) Unwrap() error { return e.cause }
+
+// quoteCodec quotes a codec name taken from a recording for a message: Go-quoted, so control
+// characters are escaped, and cut to 32 bytes on a character boundary.
+func quoteCodec(codec string) string {
+	if len(codec) > 32 {
+		i := 32
+		for i > 0 && !utf8.RuneStart(codec[i]) {
+			i--
+		}
+		codec = codec[:i]
+	}
+	return strconv.Quote(codec)
 }
 
 // CalibrationReason says why [AnalyzeCalibration] found no calibration video it could measure.

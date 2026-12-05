@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"unicode/utf8"
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/frame"
@@ -41,8 +43,8 @@ func (e *guidedError) Unwrap() error { return e.err }
 // ExitCode maps an error returned by [Execute] to the process exit code: 0 for none, 2 for a bad
 // command line, 3 when a decode lacks data (record more and try again), 4 for a wrong passphrase
 // or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, including
-// a limit of the video engine, an unsupported version), 130 when stopped by the user and 1
-// otherwise.
+// a limit of the video engine, an unsupported version, a video codec qrvt does not read), 130 when
+// stopped by the user and 1 otherwise.
 func ExitCode(err error) int {
 	var (
 		usage  *usageError
@@ -52,6 +54,8 @@ func ExitCode(err error) int {
 		ver    *qrvt.UnsupportedVersionError
 		cal    *qrvt.CalibrationError
 		engine *video.LimitError
+		codec  *video.UnsupportedCodecError
+		qcodec *qrvt.UnsupportedCodecError
 	)
 	switch {
 	case err == nil:
@@ -69,7 +73,8 @@ func ExitCode(err error) int {
 		return exitShort
 	case errors.Is(err, qrvt.ErrWrongPassphrase), errors.Is(err, qrvt.ErrBadSignature), errors.Is(err, qrvt.ErrMissingSignature):
 		return exitAuth
-	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver), errors.As(err, &engine):
+	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver), errors.As(err, &engine), errors.As(err, &codec),
+		errors.As(err, &qcodec):
 		return exitRefused
 	}
 	return exitFailure
@@ -110,6 +115,8 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		ver    *qrvt.UnsupportedVersionError
 		cal    *qrvt.CalibrationError
 		engine *video.LimitError
+		qcodec *qrvt.UnsupportedCodecError
+		codec  *video.UnsupportedCodecError // one that did not pass through the root's conversion
 		g      string
 	)
 	switch {
@@ -147,6 +154,10 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		g = "The stream descriptor was read but is not one qrvt can read: the video was made by another program or a newer " +
 			"qrvt, or was altered. Nothing was written. Check that the video playing is one qrvt encode wrote, and update " +
 			"qrvt if a newer one made it."
+	case errors.As(err, &qcodec):
+		g = codecGuidance(qcodec.Codec)
+	case errors.As(err, &codec):
+		g = codecGuidance(codec.Codec)
 	case errors.As(err, &ver):
 		g = fmt.Sprintf("The video uses %s %d, which this qrvt cannot read: it was made by a newer qrvt or another program. "+
 			"Update qrvt, or use the program that made the video.", ver.What, ver.Value)
@@ -161,6 +172,21 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		return err
 	}
 	return &guidedError{err, g}
+}
+
+// codecGuidance is the guidance for a recording refused for its video codec (designer's ruling
+// (b), M7): the codec found, quoted and cut to 32 bytes, as it comes from the file; that qrvt reads
+// H.264 and HEVC only; and to record with a camera setting that gives one of them.
+func codecGuidance(codec string) string {
+	if len(codec) > 32 {
+		i := 32
+		for i > 0 && !utf8.RuneStart(codec[i]) {
+			i--
+		}
+		codec = codec[:i]
+	}
+	return fmt.Sprintf("The recording's video is in the codec %s; qrvt reads H.264 and HEVC recordings only. Nothing was written. "+
+		"Change the camera's recording format to one that gives H.264 or HEVC video, and record again.", strconv.Quote(codec))
 }
 
 // sizeText writes a byte count for a person: the bytes, and in KiB, MiB or GiB from 1 KiB.
