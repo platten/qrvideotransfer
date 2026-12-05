@@ -118,8 +118,8 @@ type softFixture struct {
 	want  map[string][32]byte
 }
 
-// softShared is the fixture, made once per test binary for TestDecodeSoftSeeds and FuzzDecodeSoft,
-// which never run at once; it is read only.
+// softShared is the fixture, made once per test binary for TestDecodeSoftSeeds,
+// TestOverconfidentSoftBits and FuzzDecodeSoft, which never run at once; it is read only.
 var softShared *softFixture
 
 func newSoftFixture(tb testing.TB) *softFixture {
