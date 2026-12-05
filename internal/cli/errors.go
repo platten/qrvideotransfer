@@ -7,6 +7,7 @@ import (
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/frame"
+	"github.com/platten/qrvideotransfer/internal/video"
 )
 
 // Exit codes, returned by [ExitCode].
@@ -39,8 +40,9 @@ func (e *guidedError) Unwrap() error { return e.err }
 
 // ExitCode maps an error returned by [Execute] to the process exit code: 0 for none, 2 for a bad
 // command line, 3 when a decode lacks data (record more and try again), 4 for a wrong passphrase
-// or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, an
-// unsupported version), 130 when stopped by the user and 1 otherwise.
+// or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, including
+// a limit of the video engine, an unsupported version), 130 when stopped by the user and 1
+// otherwise.
 func ExitCode(err error) int {
 	var (
 		usage  *usageError
@@ -49,6 +51,7 @@ func ExitCode(err error) int {
 		limit  *qrvt.LimitError
 		ver    *qrvt.UnsupportedVersionError
 		cal    *qrvt.CalibrationError
+		engine *video.LimitError
 	)
 	switch {
 	case err == nil:
@@ -66,10 +69,25 @@ func ExitCode(err error) int {
 		return exitShort
 	case errors.Is(err, qrvt.ErrWrongPassphrase), errors.Is(err, qrvt.ErrBadSignature), errors.Is(err, qrvt.ErrMissingSignature):
 		return exitAuth
-	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver):
+	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver), errors.As(err, &engine):
 		return exitRefused
 	}
 	return exitFailure
+}
+
+// engineTimeLimits are the limits of the video engine on time, which a busy computer can reach as
+// well as a hostile input.
+var engineTimeLimits = map[string]bool{"EngineStallTimeout": true, "EngineProbeTime": true, "EngineLoadLimit": true}
+
+// limitGuidance is the guidance of a limit named name that flag raises ("" when none does).
+func limitGuidance(name, flag string) string {
+	switch {
+	case flag != "":
+		return "If you expect a transfer this large, raise the limit with " + flag + "."
+	case engineTimeLimits[name]:
+		return "No flag raises it: the input is unusual, damaged or hostile, or the computer was too busy to run the video engine."
+	}
+	return "No flag raises it: the input is unusual, damaged or hostile."
 }
 
 // guide adds failure guidance (DESIGN.md section 13) to the typed errors of the root package, as
@@ -91,6 +109,7 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		limit  *qrvt.LimitError
 		ver    *qrvt.UnsupportedVersionError
 		cal    *qrvt.CalibrationError
+		engine *video.LimitError
 		g      string
 	)
 	switch {
@@ -114,11 +133,9 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		g = fmt.Sprintf("The recording shows a code whose frame header claims a grid of %d cells, more than any qrvt encode "+
 			"writes (%d): the recording is damaged or hostile. Nothing was written. No flag raises this limit.", limit.Value, limit.Max)
 	case errors.As(err, &limit):
-		if limit.Flag != "" {
-			g = "If you expect a transfer this large, raise the limit with " + limit.Flag + "."
-		} else {
-			g = "No flag raises it: the input is unusual, damaged or hostile."
-		}
+		g = limitGuidance(limit.Limit, limit.Flag)
+	case errors.As(err, &engine): // an engine limit that did not pass through the root's conversion
+		g = limitGuidance(engine.Limit, "")
 	case errors.Is(err, frame.ErrDescriptor):
 		// Codeword 0 decoded, but the stream descriptor it holds was refused (FORMAT.md section 10):
 		// its CRC, or a field against the frame header. The error and exit 1 stay (designer's ruling,

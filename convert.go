@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/platten/qrvideotransfer/internal/calib"
@@ -65,6 +66,7 @@ func convertError(err error) error {
 		unsafe  *payload.UnsafeArchiveError
 		version *payload.UnsupportedVersionError
 		limit   *payload.LimitError
+		engine  *video.LimitError
 	)
 	switch {
 	case err == nil:
@@ -77,6 +79,8 @@ func convertError(err error) error {
 		return &UnsupportedVersionError{What: version.What, Value: int(version.Value)}
 	case errors.As(err, &limit):
 		return &LimitError{Limit: limit.Limit, Value: limit.Value, Max: limit.Max, Flag: limit.Flag}
+	case errors.As(err, &engine):
+		return engineLimitError(engine)
 	case errors.Is(err, payload.ErrWrongPassphrase), errors.Is(err, payload.ErrPassphraseRequired):
 		return fmt.Errorf("%w: %w", ErrWrongPassphrase, err)
 	case errors.Is(err, payload.ErrBadSignature):
@@ -85,6 +89,13 @@ func convertError(err error) error {
 		return fmt.Errorf("%w: %w", ErrMissingSignature, err)
 	}
 	return err
+}
+
+// engineLimitError is the LimitError of a limit of the video engine (SECURITY.md section 5): its
+// name, the value rounded up and the limit rounded down, so that the value still exceeds it, no
+// flag, and the engine's error wrapped, whose message it keeps.
+func engineLimitError(e *video.LimitError) *LimitError {
+	return &LimitError{Limit: e.Limit, Value: int64(math.Ceil(e.Value)), Max: int64(math.Floor(e.Max)), cause: e}
 }
 
 // convertShort turns the pipeline's ShortError into a NotEnoughDataError with its diagnostics, or,

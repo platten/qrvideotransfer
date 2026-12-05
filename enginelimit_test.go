@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	qrvt "github.com/platten/qrvideotransfer"
@@ -30,6 +31,9 @@ func TestEngineLimitIsLimitError(t *testing.T) {
 	var ql *qrvt.LimitError
 	if !errors.As(err, &ql) {
 		t.Errorf("the engine limit is not a *qrvt.LimitError: %T %v", err, err)
+	} else if ql.Limit != le.Limit || ql.Flag != "" || ql.Value <= ql.Max ||
+		!strings.HasPrefix(err.Error(), "qrvt: MaxDecodedPixelsPerInputByte exceeded: ") || !strings.Contains(err.Error(), le.Hint) {
+		t.Errorf("converted engine limit %+v, message %q; want the limit's name, no flag, the value over the limit and the engine's message", *ql, err)
 	}
 	if code := cli.ExitCode(err); code != 5 {
 		t.Errorf("exit code %d for an engine limit, want 5 (a limit exceeded)", code)

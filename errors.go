@@ -3,6 +3,7 @@ package qrvt
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Sentinel errors. Test with errors.Is.
@@ -73,16 +74,31 @@ func (e *UnsafeArchiveError) Error() string {
 }
 
 // LimitError reports that a value exceeds a configured or built-in limit.
+//
+// A limit of the video engine (SECURITY.md section 5: MaxDecodedPixelsPerInputByte,
+// MaxCaptureLongSide, MaxCaptureShortSide, MaxProbeReads, EngineProbeTime, EngineStallTimeout,
+// EngineLoadLimit, FastPathCopySize, FastPathPictureTime) is a LimitError too, since M7: Limit is
+// the limit's name, Value and Max are rounded up and down to whole numbers (seconds for a time),
+// Flag is empty, as no flag raises them, and the error wraps the engine's own, whose message, with
+// its advice, it keeps.
 type LimitError struct {
 	Limit      string
 	Value, Max int64
 	Flag       string // the command-line flag that raises the limit, such as "--max-size"; "" when none can, including a limit already at its ceiling
+
+	cause error // the engine's error, for a limit of the video engine; nil otherwise
 }
 
 // Error implements the error interface.
 func (e *LimitError) Error() string {
+	if e.cause != nil {
+		return "qrvt: " + strings.TrimPrefix(e.cause.Error(), "video: ")
+	}
 	return fmt.Sprintf("qrvt: %s %d exceeds the limit %d", e.Limit, e.Value, e.Max)
 }
+
+// Unwrap returns the engine's error for a limit of the video engine, and nil otherwise.
+func (e *LimitError) Unwrap() error { return e.cause }
 
 // UnsupportedVersionError reports an unknown version or registry id met in a video or stream.
 type UnsupportedVersionError struct {
