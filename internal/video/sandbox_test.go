@@ -71,7 +71,9 @@ func TestInputFS(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reads atomic.Int64
-	v := inputFS{path: p, name: "input.mp4", reads: &reads}
+	// The view counts its opens as an instance's does (engine.exec); one without its counter refuses
+	// every open (TestInputOpens).
+	v := inputFS{path: p, name: "input.mp4", reads: &reads, opens: &atomic.Int64{}}
 	f, err := v.Open("input.mp4")
 	if err != nil {
 		t.Fatal(err)
