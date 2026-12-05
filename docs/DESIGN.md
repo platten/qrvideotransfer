@@ -2702,7 +2702,24 @@ linux/amd64. darwin/arm64 and Windows were not run.
   windows). Every action is pinned by a full commit SHA with a
   version comment, every workflow declares top-level permissions (jobs widen them only where needed),
   and nothing runs on `pull_request_target`; a `tools/dev` test enforces this and CI also checks each
-  comment's tag against the pinned commit. The licence check (go-licenses) allows only licences whose
+  comment's tag against the pinned commit. Since M7's security review of CI and release the same
+  policy (`tools/dev` `workflows.go`, SECURITY.md section 8) also requires a sha256 digest on every
+  job container and service image and an exact `version` for goreleaser-action, and refuses an apt
+  install without an exact version, a job-level `read-all` or `write-all`, and the triggers that
+  run with the repository's secrets on an event any user or fork can cause (`workflow_run`,
+  `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
+  command split by a line continuation or a folded run scalar before checking it, reads a quoted
+  `uses` key, and sees `pull_request_target` in a flow mapping. It stays a line-based check of
+  workflows in this repository's style, not a YAML parser. release.yml installs osslsigncode, which
+  receives the Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
+  Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
+  pinned developer tools are used only as `install-tools` installed them: it records beside each
+  tool in GOBIN the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and every task
+  that runs a tool hashes it against that record first; PATH is no longer searched. The cost: a
+  developer whose tools came from elsewhere (a package manager, an earlier install-tools) runs
+  `go run ./tools/dev install-tools` once, a few seconds of downloads, and each use hashes the
+  binary (about 0.1 s for GoReleaser's 126 MB, the largest, on the development machine). The
+  licence check (go-licenses) allows only licences whose
   code may be distributed under GPL-3.0-or-later; GPL-2.0 is not on the list, because the tool cannot
   tell GPL-2.0-only from GPL-2.0-or-later. Vulnerabilities are reported privately (SECURITY.md section
   11).
@@ -3402,6 +3419,22 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   a new recording starting three indices on. So at most 8 frames stay open between captures and
   12 while one is added; the worst listed plan, 8016 x 2592, holds 106.6 MiB of mappings and
   81.1 MiB of open frames, under the 256 MiB cap.
+- **M7's security review of CI and release (2026-12-05).** An independent review of the workflows,
+  the release job and `tools/dev`'s tool handling. Fixed, each with a regression test that failed
+  first (`tools/dev` `workflows_policy_test.go`, `TestFindRefusesUnverifiedPATH`): release.yml
+  installed osslsigncode, which receives the Authenticode certificate, from the runner's apt,
+  unpinned (now Ubuntu 24.04's 2.8-2 package from Launchpad, SHA-256 checked, installed with
+  dpkg); SECURITY.md section 8 claimed the ffmpeg rebuild script is in the repository, which it is
+  not (now a release prerequisite: no `v*` tag before it exists); `tools/dev`'s `find` took any
+  executable on PATH that printed the pinned version (now only the copy `install-tools` installed,
+  its SHA-256 checked at each use); and the workflow policy missed `pull_request_target` as a flow
+  mapping, the triggers that run with secrets on events any user or fork can cause, job-level
+  `read-all` and `write-all`, a `go install` split over lines, a quoted `uses` key, goreleaser-action
+  at latest or a range, and unpinned job container and service images (section 17). No existing
+  workflow's behaviour changed but the osslsigncode step's. **Deferred to M8:** release-please's
+  fallback to `github.token` (a tag it creates does not start release.yml); the hash of the
+  GoReleaser binary that goreleaser-action downloads; naming the release signer's identity in
+  SECURITY.md; tests in release.yml, which runs none; and the ffmpeg rebuild script itself.
 - **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
   decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
   the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each
