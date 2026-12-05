@@ -169,6 +169,26 @@ func TestVersionToken(t *testing.T) {
 	}
 }
 
+// TestFindRefusesUnverifiedPATH: a pinned tool is one install-tools downloaded and checked against
+// the pinned SHA-256 (or built with go install at its pinned version); an executable on PATH whose
+// version output merely names the pinned version is not it.
+func TestFindRefusesUnverifiedPATH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake tool")
+	}
+	fake := t.TempDir()
+	script := "#!/bin/sh\necho 'actionlint 1.7.12 (not the pinned release archive)'\n"
+	if err := os.WriteFile(filepath.Join(fake, "actionlint"), []byte(script), 0o755); err != nil { //nolint:gosec // a test executable
+		t.Fatal(err)
+	}
+	t.Setenv("GOBIN", t.TempDir()) // the verified install location is empty
+	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p, err := find(toolNamed("actionlint"))
+	if err == nil {
+		t.Errorf("find accepted the fake %q, an unhashed binary on PATH, as the pinned actionlint 1.7.12", filepath.Base(p))
+	}
+}
+
 func TestToolCandidatesPreferGOBIN(t *testing.T) {
 	inGOBIN := filepath.Join("/gobin", exe("x"))
 	got := toolCandidates("x", "/gobin", func(string) (string, error) { return "/path/on/PATH/x", nil })
