@@ -303,20 +303,22 @@ func TestDetectMirroredAfterThree(t *testing.T) {
 }
 
 // TestDetectMirroredHostile4K: the mirrored attempt's worst case at 4K. A real 480 x 270 code at 8
-// pixels per cell, mirrored, whose four header copies claim 2047 x 1012, alternating with
-// 2046 x 1012, inside the 1.5-pixel gate and MaxGridCells, so that its mirrored quad builds a
-// layout and searches the anchors after the clockwise and three-finder searches have failed. It is
-// never located; each Detect allocates at most 32 MB and takes at most 6 times as long as locating
-// the real code (measured 4.3 to 4.8 natively across the claims TestDetectHostileGrid4K tried, this
-// claim 4.6; docs/SECURITY.md section 9.1). The layout cache keeps both grids after the first calls.
+// pixels per cell, mirrored, whose four header copies claim, call by call, each grid of
+// hostileMirrored4KClaims (1600 x 720 and its neighbours, the costliest on the mirrored path in M7's
+// sweep, 5.20 times the cost reference), inside the 1.5-pixel gate and MaxGridCells, so that its
+// mirrored quad builds a layout and searches the anchors after the clockwise and three-finder
+// searches have failed. Three claims, more than layoutFor keeps, so that every call rebuilds its
+// layout. It is never located; each Detect allocates at most 32 MB and takes at most
+// geomMirrored4KMost times as long as locating the cost reference (docs/SECURITY.md section 9.1).
 func TestDetectMirroredHostile4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 37)
 	var planes [][]uint16
-	for _, gx := range []int{2047, 2046} {
+	for _, p := range hostileClaimPlanes(t, c, hostileMirrored4KClaims) {
 		g := geomPlain(c, 0)
-		g.Y = geomFakeCopies(t, c, gx, 1012, 0, 1, 2, 3)
+		g.Y = p
 		planes = append(planes, geomMirrored(g).Y)
 	}
-	geomCostRatio(t, "4K mirrored header at the gate", geomCostReference(t, c), geomPlain(c, 0), planes, geomMirrored4KMost, geomCost4KAlloc)
+	geomCostRatio(t, "4K mirrored header at the gate, 1600 x 720 cycled", geomCostReference(t, c), geomPlain(c, 0), planes,
+		geomMirrored4KMost, geomCost4KAlloc)
 }

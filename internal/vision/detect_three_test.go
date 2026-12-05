@@ -112,22 +112,25 @@ func TestDetectThreeHostile(t *testing.T) {
 }
 
 // TestDetectThreeHostile4K: the costly three-finder path at 4K. A real 480 x 270 code at 8 pixels
-// per cell, its bottom-right finder covered, whose four header copies claim 2047 x 1012 (inside the
-// 1.5-pixel gate and MaxGridCells, so a layout is built and the anchors are searched), alternating
-// with 2046 x 1012, is never located; each Detect allocates at most 32 MB and takes at most 6 times
-// as long as locating the real code in the same process.
+// per cell, its bottom-right finder covered, whose four header copies claim, call by call, each
+// grid of hostileThree4KClaims (1600 x 900 and its neighbours, the costliest on the three-finder
+// path in M7's sweep, 4.01 times the cost reference; inside the 1.5-pixel gate and MaxGridCells, so
+// a layout is built and the anchors are searched; three claims, so that every call rebuilds its
+// layout), is never located; each Detect allocates at most 32 MB and takes at most 6 times as long
+// as locating the cost reference in the same process.
 func TestDetectThreeHostile4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 40)
 	q := geomPlainQuad(c)
 	var planes [][]uint16
-	for _, gx := range []int{2047, 2046} {
+	for _, p := range hostileClaimPlanes(t, c, hostileThree4KClaims) {
 		g := geomPlain(c, 0)
-		g.Y = geomFakeCopies(t, c, gx, 1012, 0, 1, 2, 3)
+		g.Y = p
 		geomPaintDisc(g, q.Centres[3].X, q.Centres[3].Y, 12*float64(c.pitch), 235)
 		planes = append(planes, g.Y)
 	}
-	geomCostRatio(t, "4K three-finder hostile header", geomCostReference(t, c), geomPlain(c, 0), planes, geomThree4KMost, geomCost4KAlloc)
+	geomCostRatio(t, "4K three-finder hostile header, 1600 x 900 cycled", geomCostReference(t, c), geomPlain(c, 0), planes,
+		geomThree4KMost, geomCost4KAlloc)
 }
 
 // TestThreeFindersConflictingCopy: with finder k covered and header copy j repainted to claim a

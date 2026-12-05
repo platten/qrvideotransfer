@@ -127,7 +127,7 @@ const (
 	geomThreeMost      = 16       // TestDetectThreeHostile
 	geomThree4KMost    = 6        // TestDetectThreeHostile4K
 	geomGridMost       = 2        // TestDetectHostileGrid
-	geomMirrored4KMost = 6        // TestDetectMirroredHostile4K
+	geomMirrored4KMost = 8        // TestDetectMirroredHostile4K
 	geomCost4KAlloc    = 32 << 20 // bytes per Detect: the 4K tests and TestDetectThreeHostile
 )
 

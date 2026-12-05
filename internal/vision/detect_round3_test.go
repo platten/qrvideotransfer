@@ -71,23 +71,53 @@ func TestFitFinderOff(t *testing.T) {
 // follows a claim's implied pitch against the real code's cells, not its cell count: the anchor
 // search gives up after confirmGiveUp tries only while fewer than confirmMinAnchors are located,
 // and some pitches find that many false saddles early, after which every anchor is tried
-// (docs/SECURITY.md section 9.1). 960 x 540, 4 pixels per claimed cell against the real 8, was the
-// costliest in the run of cycled claims (1280 x 720 alternating read highest in the first, uncycled
-// run); 2047 x 1012, the most cells within MaxGridCells at the widest grid, allocates the most. Three claims per case, more than layoutFor keeps (confirmMaxLayouts),
-// so that the cache never hides a layout's rebuild.
+// (docs/SECURITY.md section 9.1). 1600 x 720 was the costliest clockwise claim of M7's sweep of 4K
+// claims, each cycled over three (6.55 times the cost reference, pinned to 4 CPUs); 2047 x 1012,
+// the most cells within MaxGridCells at the widest grid, allocates the most. Three claims per
+// case, more than layoutFor keeps (confirmMaxLayouts), so that the cache never hides a layout's
+// rebuild. Every claim passes the 1.5-pixel gate (TestHostileClaimsAtTheGate).
 var hostileGrid4KCases = []struct {
 	name   string
 	claims [][2]int
 }{
-	{"4K header at the gate, 960 x 540 cycled", [][2]int{{960, 540}, {959, 540}, {958, 540}}},
+	{"4K header at the gate, 1600 x 720 cycled", [][2]int{{1600, 720}, {1599, 720}, {1598, 720}}},
 	{"4K header at the gate, 2047 x 1012 cycled", [][2]int{{2047, 1012}, {2046, 1012}, {2045, 1012}}},
 }
 
 // hostileGrid4KMost is TestDetectHostileGrid4K's bound on the median cost ratio, for both cases:
-// the costliest claims measured read medians of 4.9 to 5.5 natively on the development machine,
-// single pairs up to 7.2, and the CI runners read about 1.05 times that machine's ratios
+// the costliest claim measured, 1600 x 720 cycled, read a median of 6.55 (pairs 6.00 to 6.83)
+// pinned to 4 CPUs, and the CI runners read about 1.05 times that machine's ratios
 // (docs/SECURITY.md section 9.1).
-const hostileGrid4KMost = 8
+const hostileGrid4KMost = 10
+
+// hostileMirrored4KClaims and hostileThree4KClaims are the claims TestDetectMirroredHostile4K and
+// TestDetectThreeHostile4K cycle: the costliest of M7's sweep on each path (5.20 and 4.01 times the
+// cost reference), three each so that the layout cache never spares a rebuild.
+var (
+	hostileMirrored4KClaims = [][2]int{{1600, 720}, {1599, 720}, {1598, 720}}
+	hostileThree4KClaims    = [][2]int{{1600, 900}, {1599, 900}, {1598, 900}}
+)
+
+// hostileGateClaims are the claims of TestDetectHostileGrid's second case at 848 x 480: within
+// MaxGridCells, refused by the 1.5-pixel gate alone (about 0.85 pixel a cell).
+var hostileGateClaims = [][2]int{{1000, 565}, {999, 565}}
+
+// hostileClaimPlanes returns the brightness planes of code c's rendered frame with all four header
+// copies claiming each grid of claims in turn, after checking that each claim passes the 1.5-pixel
+// gate on the frame's quad (a layout is built for it) and is within MaxGridCells.
+func hostileClaimPlanes(t *testing.T, c *geomCode, claims [][2]int) [][]uint16 {
+	t.Helper()
+	v, _ := geomView(geomPlain(c, 0))
+	var planes [][]uint16
+	for _, g := range claims {
+		var d FinderDetector
+		if _, ok := d.locateGrid(&v, geomPlainQuad(c), []int{0, 1, 2, 3}, g[0], g[1]); !ok || g[0]*g[1] > MaxGridCells {
+			t.Fatalf("the claim %d x %d: no layout built (gate failed: %v), or over MaxGridCells", g[0], g[1], d.gateFailed)
+		}
+		planes = append(planes, geomFakeCopies(t, c, g[0], g[1], 0, 1, 2, 3))
+	}
+	return planes
+}
 
 // TestDetectHostileGrid4K: the costliest claims measured inside the 1.5-pixel gate and
 // MaxGridCells at 4K (docs/SECURITY.md section 9.1). A real 480 x 270 code at 8 pixels per cell
@@ -100,17 +130,8 @@ func TestDetectHostileGrid4K(t *testing.T) {
 	geomCostSkip(t)
 	c := geomNewCode(t, 480, 270, 8, 2, 1, 37)
 	ref := geomCostReference(t, c)
-	v, _ := geomView(geomPlain(c, 0))
 	for _, k := range hostileGrid4KCases {
-		var planes [][]uint16
-		for _, g := range k.claims {
-			var d FinderDetector
-			if _, ok := d.locateGrid(&v, geomPlainQuad(c), []int{0, 1, 2, 3}, g[0], g[1]); !ok {
-				t.Fatalf("%s: no layout built for the claim %d x %d (gate failed: %v)", k.name, g[0], g[1], d.gateFailed)
-			}
-			planes = append(planes, geomFakeCopies(t, c, g[0], g[1], 0, 1, 2, 3))
-		}
-		geomCostRatio(t, k.name, ref, geomPlain(c, 0), planes, hostileGrid4KMost, geomCost4KAlloc)
+		geomCostRatio(t, k.name, ref, geomPlain(c, 0), hostileClaimPlanes(t, c, k.claims), hostileGrid4KMost, geomCost4KAlloc)
 	}
 }
 
