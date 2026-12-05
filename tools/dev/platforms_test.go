@@ -416,15 +416,27 @@ func TestEmulationMarkerInVideoTests(t *testing.T) {
 		t.Fatalf("internal/video tests: %v", err)
 	}
 	found := false
+	var src strings.Builder
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
+		src.Write(b)
 		found = found || strings.Contains(string(b), emulationMarker)
 	}
 	if !found {
 		t.Errorf("no internal/video test logs %q", emulationMarker)
+	}
+	// The video tests whose wall-clock bound is logged under emulation: named in the notice, and
+	// present in the package.
+	for _, name := range []string{"TestHostileFiles", "TestSkipPictures"} {
+		if !regexp.MustCompile(`\b` + name + `\b`).MatchString(emulationNotice) {
+			t.Errorf("the notice does not name %s: %q", name, emulationNotice)
+		}
+		if !strings.Contains(src.String(), "func "+name+"(t *testing.T)") {
+			t.Errorf("the notice names %s, which internal/video does not have", name)
+		}
 	}
 	if !loggedBound.MatchString("    sandbox_test.go:579: nostsd.mp4: 1m5s, over the 60 s bound, " + emulationMarker) {
 		t.Error("loggedBound does not match a test log line with the marker")
