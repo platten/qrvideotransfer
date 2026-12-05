@@ -149,8 +149,8 @@ var workLimits = map[string]bool{"MaxDecodedPixelsPerInputByte": true}
 // TestTinyFrameWork (M7 security review, M3): MaxDecodedPixelsPerInputByte counted pixels, but the
 // cost of a decoded frame does not shrink with the frame. A 2 x 2 file whose sample table repeats one
 // chunk of 1,000 frames 10,000 times (about 100 KB declaring 10 million frames) passed both the
-// probe's check and the check while decoding (about 380 pixels per byte against the limit of
-// 10,000), and took about 53 us a frame through a worker, about 17 times SECURITY.md's "about 5
+// probe's check and the check while decoding (393 pixels per byte against the limit of 10,000),
+// and took about 56 us a frame through a worker, about 18 times SECURITY.md's "about 5
 // instance-minutes" per megabyte; the stall watchdog never fires, since every frame is progress. Each
 // frame now counts FrameWorkPixels besides its pixels, so it must be refused from the probe, within
 // twice the time SECURITY.md states a file of its size may demand at the limit.

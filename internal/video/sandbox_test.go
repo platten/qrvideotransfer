@@ -847,8 +847,9 @@ func TestCaptureLimits(t *testing.T) {
 	// a coded 33-megapixel stream decodes a picture, which took over 15 s in the engine. Writing a
 	// clip shows no progress until its one frame is written (3-6 s here), hence the longer limit.
 	// The probe checks the size before the codec (parseProbe), so the clip at the limit passes the
-	// size check and is then refused as uncompressed video, which qrvt does not read; an H.264 clip
-	// at the limit is accepted in TestParseProbe.
+	// size check and is then refused as uncompressed video, which qrvt does not read.
+	// TestLargestCaptureDecodes decodes an H.264 clip at the limit; TestParseProbe checks that the
+	// parser accepts a probe report at that size.
 	for _, c := range []struct {
 		size, limit string
 		value       float64
