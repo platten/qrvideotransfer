@@ -36,6 +36,36 @@ func (l *jobLog) jobs() []string {
 	return p
 }
 
+// TestCodecWhitelistEnforced (M7 security review, R1 S3): the engine itself enforces the codec
+// whitelist, not only the probe's check. A decoding job is given an MPEG-4 Part 2 clip with a forged
+// probe that says H.264, as if the probe had been lied to; the job's -codec_whitelist h264,hevc makes
+// the engine refuse to open the decoder, so no frame comes out and the decode fails. Without the
+// whitelist the engine decodes the clip's 2 frames.
+func TestCodecWhitelistEnforced(t *testing.T) {
+	b := embedded(t)
+	path := codecClip(t, b, "mpeg4", "")
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := probeInfo{ClipInfo: ClipInfo{Codec: "h264", Width: 64, Height: 64, BitDepth: 8, FPSNum: 10, FPSDen: 1, Frames: 2},
+		PixFmt: "yuv420p", Size: st.Size(), Container: "mov,mp4,m4a,3gp,3g2,mj2"}
+	d := startDecoder(t.Context(), b.r, path, forged, DecodeConfig{}, "yuv420p")
+	var f Frame
+	n := 0
+	for err == nil {
+		if err = d.Next(&f); err == nil {
+			n++
+		}
+	}
+	_ = d.Close()
+	// The engine is pinned (ffmpeg 5.1 in go-ffmpreg v0.6.22), so its message is stable; it is near
+	// the end of the log, inside the error's kept tail.
+	if n != 0 || !errors.Is(err, ErrEngine) || !strings.Contains(err.Error(), "Codec (mpeg4) not on whitelist 'h264,hevc'") {
+		t.Errorf("an MPEG-4 Part 2 clip probed as H.264: %d frames, %v; want none and the engine's whitelist refusal", n, err)
+	}
+}
+
 // TestUnsupportedCodecError (M7 security review, R1 S3, ruling (b)): a recording whose video is in a
 // codec other than H.264 or HEVC is refused with an UnsupportedCodecError naming the codec, sanitised,
 // which is also ErrUnsupported; through Probe and NewDecoder alike only the probe runs, no decoding job.
