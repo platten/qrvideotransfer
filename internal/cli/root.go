@@ -161,6 +161,9 @@ func (a *app) run(cmd *cobra.Command, info ui.Info, d *qrvt.DecodeOptions, do jo
 		r.Event(e)
 	})
 	err = guideFor(info.Command, err, last, d)
+	if a.verbose {
+		err = withDisagreedNote(err)
+	}
 	var f *ui.Failure
 	if err != nil {
 		f = failure(err)
@@ -175,7 +178,27 @@ func (a *app) run(cmd *cobra.Command, info ui.Info, d *qrvt.DecodeOptions, do jo
 // failure describes an error for a renderer.
 func failure(err error) *ui.Failure {
 	msg, g := splitGuidance(err)
-	return &ui.Failure{Message: msg, Guidance: g, Exit: ExitCode(err)}
+	f := &ui.Failure{Message: msg, Guidance: g, Exit: ExitCode(err)}
+	var short *qrvt.NotEnoughDataError
+	if errors.As(err, &short) {
+		f.Disagreed = short.Disagreed
+	}
+	return f
+}
+
+// withDisagreedNote adds to a shortfall's guidance, for --verbose, the captures not used because
+// their frame-header copies disagreed, when they are not the majority that has guidance of its own
+// (disagreedMajority).
+func withDisagreedNote(err error) error {
+	var (
+		short *qrvt.NotEnoughDataError
+		g     *guidedError
+	)
+	if !errors.As(err, &short) || short.Disagreed == 0 || disagreedMajority(short) || !errors.As(err, &g) {
+		return err
+	}
+	return &guidedError{g.err, g.guidance + fmt.Sprintf(" %d captures were not used: the copies of their frame header disagreed.",
+		short.Disagreed)}
 }
 
 // jsonRequested reports whether the command line asks for --json, for errors met before or while

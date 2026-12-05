@@ -47,6 +47,10 @@ type Failure struct {
 	Message  string // what went wrong
 	Guidance string // what to do about it; may be empty
 	Exit     int    // the process exit code
+	// Disagreed are the captures not used because the copies of their frame header disagreed on
+	// the transfer (qrvt.NotEnoughDataError.Disagreed); 0 for any other failure. The --json error
+	// line carries it as "disagreed" when not 0 (additive, M7).
+	Disagreed int64
 }
 
 // Renderer shows the progress of one job. Event is called from one goroutine; Finish is called

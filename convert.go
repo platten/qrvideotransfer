@@ -106,7 +106,7 @@ func convertShort(short *pipeline.ShortError) error {
 		}
 	}
 	e := &NotEnoughDataError{Captures: short.Captures, Located: short.Located, HeadersRead: short.HeadersRead,
-		Other: short.Other, FramesSeen: short.FramesSeen, FramesTotal: short.FramesTotal, Descriptor: short.Descriptor,
+		Other: short.Other, Disagreed: short.Disagreed, FramesSeen: short.FramesSeen, FramesTotal: short.FramesTotal, Descriptor: short.Descriptor,
 		LockedRate: short.LockedRate}
 	for _, s := range short.Blocks {
 		e.Blocks = append(e.Blocks, Shortfall(s))

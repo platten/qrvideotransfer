@@ -62,7 +62,8 @@
         "type": { "const": "error" },
         "message": { "type": "string" },
         "guidance": { "type": "string" },
-        "exit": { "type": "integer", "minimum": 1 }
+        "exit": { "type": "integer", "minimum": 1 },
+        "disagreed": { "type": "integer", "minimum": 0, "description": "Added in M7, present only when not 0: captures of a decode or inspect that falls short whose frame-header copies named different transfers and were not used" }
       }
     },
     "stage": {

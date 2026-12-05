@@ -146,6 +146,12 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 // transfer", as the decoder's agreement on a refusal needs 3 captures.
 const otherMin = 3
 
+// disagreedMajority reports whether the captures whose frame-header copies disagreed on the
+// transfer are a majority of those read: the recording, not the filming, is then at fault.
+func disagreedMajority(e *qrvt.NotEnoughDataError) bool {
+	return e.Disagreed > 0 && 2*e.Disagreed > e.Captures
+}
+
 // shortGuidance says what a decode lacks, with its numbers, in one sentence, and what to do in
 // another (DESIGN.md section 13), by failure class: no code found, finders but no header read,
 // another transfer (when no blocks are known; beside a blocks shortfall it is a clause of the
@@ -172,6 +178,11 @@ func shortGuidance(e *qrvt.NotEnoughDataError, last *qrvt.Stats, o *qrvt.DecodeO
 	}
 	var missing string
 	switch {
+	case disagreedMajority(e):
+		// The video, not the filming, is at fault: no advice on framing, focus or glare.
+		return fmt.Sprintf("The copies of the frame header disagree in %d of %d captures: the recording is damaged or altered. "+
+			"Nothing was written. Filming again will not help if the video itself is at fault; check that the video playing "+
+			"is one qrvt encode wrote.", e.Disagreed, e.Captures)
 	case e.Calibration:
 		return fmt.Sprintf("The frame headers read in %d of %d captures are those of the calibration video (qrvt calibrate make), "+
 			"not of a transfer. Measure it with qrvt calibrate read.", e.HeadersRead, e.Captures)
