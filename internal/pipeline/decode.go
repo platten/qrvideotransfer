@@ -60,7 +60,7 @@ func decode(ctx context.Context, c DecodeConfig, seen **decoder) (*DecodeResult,
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	d := &decoder{c: &c, emit: emitter(c.Progress), tmp: tmp, frames: map[uint32]*frameAcc{}, softCap: MaxSoftBytes}
+	d := &decoder{c: &c, ctx: ctx, emit: emitter(c.Progress), tmp: tmp, frames: map[uint32]*frameAcc{}, softCap: MaxSoftBytes}
 	d.scanRun = scanRun{backend: c.Backend, workers: c.Workers, emit: d.emit, warn: d.warn}
 	defer d.close()
 	if seen != nil {
@@ -119,6 +119,7 @@ type frameAcc struct {
 // decoder is the owner of a decode's state. Only the goroutine running Decode touches it.
 type decoder struct {
 	c      *DecodeConfig
+	ctx    context.Context // the decode's, checked between LDPC attempts; nil: never cancelled
 	emit   emitter
 	tmp    string
 	key    *params // the transfer locked onto: the first located capture's
@@ -334,13 +335,19 @@ func (d *decoder) add(r captureResult) error {
 }
 
 // attemptDue attempts, after capture index, every pending frame that two captures have passed
-// without, whether or not those captures showed the code (rule 11).
+// without, whether or not those captures showed the code (rule 11). The capture that decodes the
+// descriptor makes every frame held pending at once (tryDescriptor), so one call can attempt every
+// codeword the store holds (SECURITY.md section 9.5); a cancellation is honoured between frames.
 func (d *decoder) attemptDue(index int) error {
 	if d.store == nil {
 		return nil // nothing can be attempted before the descriptor decodes
 	}
 	keep := d.pending[:0]
-	for _, f := range d.pending {
+	for i, f := range d.pending {
+		if err := d.cancelled(); err != nil {
+			d.pending = append(keep, d.pending[i:]...)
+			return err
+		}
 		fa := d.frames[f]
 		if fa == nil {
 			continue // its record was evicted; evict compacts the list
@@ -355,6 +362,14 @@ func (d *decoder) attemptDue(index int) error {
 	}
 	d.pending = keep
 	return nil
+}
+
+// cancelled returns the decode's context's error, nil while it runs or when there is none.
+func (d *decoder) cancelled() error {
+	if d.ctx == nil {
+		return nil
+	}
+	return d.ctx.Err()
 }
 
 // addSoft adds w/2 times src to dst, saturating at -127 and 127.
@@ -472,6 +487,9 @@ func (d *decoder) flush() error {
 		return nil
 	}
 	for _, f := range d.pending {
+		if err := d.cancelled(); err != nil {
+			return err
+		}
 		if fa := d.frames[f]; fa != nil { // a dropped record stays listed until the list is compacted
 			if err := d.attempt(f, fa); err != nil {
 				return err
