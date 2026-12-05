@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -244,6 +245,7 @@ func fakeDeps(t *testing.T, pkgs ...string) (platformDeps, *[]string) {
 		listFiles: func() ([]string, error) { return nil, nil },
 		tags:      "noasm,nounsafe",
 		tempRoot:  t.TempDir(),
+		logDir:    filepath.Join(t.TempDir(), "logs"),
 	}, &calls
 }
 
@@ -540,6 +542,105 @@ func TestFastPathStopsWhenInterrupted(t *testing.T) {
 	fastPathRun(ctx, r, d, "linux/arm64", nil, t.TempDir(), t.TempDir(), false, nil, map[string]string{isolated: "internal/video"}, time.Minute)
 	if builds != 0 || len(*calls) != 0 || len(r.entries) != 0 {
 		t.Errorf("interrupted fast path: %d builds, calls %v, entries %v", builds, *calls, r.entries)
+	}
+}
+
+// TestFailingOutputKept: a failing test binary's whole output is kept in a file under the task's
+// log directory, outside its temporary directory (which the task removes on exit), and the failure
+// names that file. The 30 lines printed lost the failure message twice (DESIGN.md section 19).
+// Passing binaries' output is not kept.
+func TestFailingOutputKept(t *testing.T) {
+	d, _ := fakeDeps(t, module+"/internal/frame", module+"/internal/video")
+	var out strings.Builder
+	out.WriteString("=== RUN   TestA\n    a_test.go:9: the failure message\n--- FAIL: TestA (0.00s)\n")
+	for i := range 100 {
+		out.WriteString("=== RUN   TestB" + strconv.Itoa(i) + "\n--- PASS: TestB" + strconv.Itoa(i) + " (0.00s)\n")
+	}
+	out.WriteString("FAIL\n")
+	d.runTest = func(_ context.Context, dir string, _ []string, _ string, _ ...string) ([]byte, error) {
+		if filepath.Base(dir) == "frame" {
+			return []byte("=== RUN   TestX\n--- PASS: TestX (0.00s)\nPASS\n"), nil
+		}
+		return []byte(out.String()), errors.New("exit status 1")
+	}
+	o := fullWithout("compile", "lint", "race", "windows")
+	r, err := runPlatforms(t.Context(), o, d)
+	if err == nil {
+		t.Fatal("a failing test binary did not fail the task")
+	}
+	var fails []string
+	for _, e := range r.entries {
+		if e.kind == kindFail {
+			fails = append(fails, e.text)
+		}
+	}
+	if len(fails) != 2 { // the package's run and its fast-path run
+		t.Fatalf("failures %q, want internal/video's two runs", fails)
+	}
+	var kept []string
+	for _, f := range fails {
+		_, p, ok := strings.Cut(f, "full output: ")
+		if !ok {
+			t.Errorf("failure %q does not name the file with the full output", f)
+			continue
+		}
+		kept = append(kept, p)
+		if rel, err := filepath.Rel(d.logDir, p); err != nil || strings.HasPrefix(rel, "..") {
+			t.Errorf("full output kept at %s, outside the log directory %s", p, d.logDir)
+		}
+		if rel, err := filepath.Rel(d.tempRoot, p); err == nil && !strings.HasPrefix(rel, "..") {
+			t.Errorf("full output kept at %s, inside the temporary directory %s, which the task removes", p, d.tempRoot)
+		}
+		if b, err := os.ReadFile(p); err != nil || string(b) != out.String() {
+			t.Errorf("%s holds %d bytes (%v), want the binary's whole output, %d bytes", p, len(b), err, out.Len())
+		}
+	}
+	if len(kept) == 2 && kept[0] == kept[1] {
+		t.Errorf("both runs kept their output in %s", kept[0])
+	}
+	es, err := os.ReadDir(d.logDir)
+	if err != nil || len(es) != 2 {
+		t.Errorf("the log directory holds %d files (%v), want the two failing runs' only", len(es), err)
+	}
+}
+
+// TestFailingOutputNotKept: when the log directory cannot be written, the failure still fails the
+// task and says why its output was not kept.
+func TestFailingOutputNotKept(t *testing.T) {
+	d, _ := fakeDeps(t, module+"/internal/frame")
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.logDir = filepath.Join(blocker, "logs") // under a file: cannot be created
+	d.runTest = func(context.Context, string, []string, string, ...string) ([]byte, error) {
+		return []byte("--- FAIL: TestA (0.00s)\nFAIL\n"), errors.New("exit status 1")
+	}
+	o := fullWithout("compile", "lint", "race", "arm64")
+	r, err := runPlatforms(t.Context(), o, d)
+	if err == nil || !strings.Contains(strings.Join(r.summary(true), "\n"), "full output not kept: ") {
+		t.Errorf("err %v, summary:\n%s", err, strings.Join(r.summary(true), "\n"))
+	}
+}
+
+// TestPlatformLogDir: the failing output goes under -log-dir when given, else in a folder of this
+// run under the user's cache folder, which survives the task's temporary directory.
+func TestPlatformLogDir(t *testing.T) {
+	at := time.Date(2026, 12, 5, 10, 11, 12, 0, time.UTC)
+	cache := func() (string, error) { return "/home/u/.cache", nil }
+	if got, err := platformLogDir("", cache, at); err != nil || got != filepath.Join("/home/u/.cache", "qrvt", "platforms", "20261205T101112Z") {
+		t.Errorf("default log directory %q, %v", got, err)
+	}
+	if got, err := platformLogDir("/tmp/x", cache, at); err != nil || got != "/tmp/x" {
+		t.Errorf("-log-dir /tmp/x: %q, %v", got, err)
+	}
+	if _, err := platformLogDir("", func() (string, error) { return "", errors.New("no home") }, at); err == nil ||
+		!strings.Contains(err.Error(), "-log-dir") {
+		t.Errorf("without a cache folder: %v, want an error naming -log-dir", err)
+	}
+	o, err := parsePlatformArgs([]string{"-log-dir", "/tmp/y"})
+	if err != nil || o.logDir != "/tmp/y" {
+		t.Errorf("-log-dir parsed as %q, %v", o.logDir, err)
 	}
 }
 
