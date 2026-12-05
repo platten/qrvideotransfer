@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"math/big"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -192,18 +191,6 @@ func checkFile(what, path string) error {
 func checkFolder(what, path string) error {
 	if st, err := os.Stat(path); err == nil && !st.IsDir() {
 		return usagef("%s %s: not a folder", what, path)
-	}
-	return nil
-}
-
-// checkNewFile checks that path can be created: its folder exists and it is not a folder itself.
-func checkNewFile(what, path string) error {
-	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		return usagef("%s %s: is a folder", what, path)
-	}
-	dir := filepath.Dir(path)
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return usagef("%s %s: the folder %s does not exist", what, path, dir)
 	}
 	return nil
 }
