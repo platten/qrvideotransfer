@@ -548,7 +548,7 @@ func (d *fastDecoder) emit(f *Frame, pic *hevc.Picture) (bool, error) {
 	if pic.CropW != d.p.Width || pic.CropH != d.p.Height || pic.BitDepth != d.p.BitDepth || pic.ChromaFormat != 1 || pic.Tag >= uint64(len(d.pts)) {
 		return false, fmt.Errorf("%w: picture %dx%d at %d bits, tag %d", errRefused, pic.CropW, pic.CropH, pic.BitDepth, pic.Tag)
 	}
-	d.pixels += float64(pic.CropW) * float64(pic.CropH)
+	d.pixels += frameWork(pic.CropW, pic.CropH)
 	if err := checkWork(d.pixels, d.p.Size); err != nil {
 		return false, err
 	}

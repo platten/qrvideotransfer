@@ -31,6 +31,11 @@ const (
 	// MaxDecodedPixelsPerInputByte bounds the work a file can demand: decoded luma samples over the
 	// file's size in bytes. It is checked from the probe before decoding and again while decoding.
 	MaxDecodedPixelsPerInputByte = 10_000
+	// FrameWorkPixels is what each decoded frame adds to that work besides its pixels: a frame costs
+	// a fixed part whatever its size (about 57 us through a worker, against 44-47 ns a pixel at 1080p,
+	// M7's measurement), so a file of tiny frames would otherwise demand far more time per byte than
+	// the limit states (M7 security review, M3). The value awaits the designer's ruling.
+	FrameWorkPixels = 16384
 
 	// MaxCaptureLongSide bounds the longer side of a picture accepted from a video file, whatever its
 	// orientation: with MaxCaptureShortSide, 8K UHD, landscape or portrait-coded (some cameras code
@@ -128,8 +133,11 @@ func probeLimits(size int64, maxTime time.Duration) func(*meter, time.Duration) 
 const ratioHint = "the file demands far more decoding work than its size suggests; " +
 	"for a legitimate recording, trim it to the part that shows the code"
 
-// checkWork applies MaxDecodedPixelsPerInputByte to pixels decoded (or promised) from a file of
-// size bytes.
+// frameWork is the work one decoded frame of w x h counts: its pixels plus FrameWorkPixels.
+func frameWork(w, h int) float64 { return float64(w)*float64(h) + FrameWorkPixels }
+
+// checkWork applies MaxDecodedPixelsPerInputByte to the work decoded (or promised) from a file of
+// size bytes: frameWork summed over its frames.
 func checkWork(pixels float64, size int64) error {
 	if size <= 0 {
 		return fmt.Errorf("%w: empty file", ErrInvalidVideo)

@@ -151,9 +151,9 @@ var workLimits = map[string]bool{"MaxDecodedPixelsPerInputByte": true}
 // chunk of 1,000 frames 10,000 times (about 100 KB declaring 10 million frames) passed both the
 // probe's check and the check while decoding (about 380 pixels per byte against the limit of
 // 10,000), and took about 53 us a frame through a worker, about 17 times SECURITY.md's "about 5
-// instance-minutes" per megabyte; the stall watchdog never fires, since every frame is progress. It
-// must now be refused for its work, or decode, within twice the time SECURITY.md states a file of its
-// size may demand at the limit.
+// instance-minutes" per megabyte; the stall watchdog never fires, since every frame is progress. Each
+// frame now counts FrameWorkPixels besides its pixels, so it must be refused from the probe, within
+// twice the time SECURITY.md states a file of its size may demand at the limit.
 func TestTinyFrameWork(t *testing.T) {
 	b := embedded(t)
 	mp4, frames := aliasedMP4(t, b, 2, 2, 1000, 10000)
@@ -169,6 +169,7 @@ func TestTinyFrameWork(t *testing.T) {
 	start := time.Now()
 	n := 0
 	d, err := b.NewDecoder(ctx, path, DecodeConfig{})
+	atProbe := err != nil
 	if err == nil {
 		t.Logf("probe: %+v", d.Info())
 		var f Frame
@@ -184,15 +185,14 @@ func TestTinyFrameWork(t *testing.T) {
 	el := time.Since(start)
 	var le *LimitError
 	switch {
-	case errors.As(err, &le) && workLimits[le.Limit] && el <= allow:
-		t.Logf("refused after %d frames in %v: %v", n, el, err)
+	case atProbe && errors.As(err, &le) && workLimits[le.Limit] && el <= allow:
+		t.Logf("refused from the probe in %v: %v", el, err)
 		return
 	case errors.Is(err, io.EOF) && el <= allow:
-		t.Logf("decoded %d frames in %v", n, el)
-		return
+		t.Fatalf("decoded all %d frames in %v: want the file refused from the probe", n, el)
 	}
 	per := el / time.Duration(max(n, 1))
-	t.Fatalf("after %v (%v), %d of %d frames decoded, %v a frame: the whole file would take about %v, "+
+	t.Fatalf("not refused from the probe; after %v (%v), %d of %d frames decoded, %v a frame: the whole file would take about %v, "+
 		"%.0f times SECURITY.md's 5 instance-minutes per megabyte for its %d bytes",
 		el.Round(time.Millisecond), err, n, frames, per, (per * time.Duration(frames)).Round(time.Second),
 		(per*time.Duration(frames)).Seconds()/(statedSecondsPerByte*float64(len(mp4))), len(mp4))
