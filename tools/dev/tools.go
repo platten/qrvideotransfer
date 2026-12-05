@@ -200,7 +200,7 @@ func writeStamp(t tool, dir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(stampPath(bin), []byte(pinOf(t)+"\n"+sum+"\n"), 0o644) //nolint:gosec // not secret
+	return os.WriteFile(stampPath(bin), []byte(pinOf(t)+"\n"+sum+"\n"), 0o644)
 }
 
 // verifiedTool returns the path of the copy of a pinned tool that install-tools installed into

@@ -178,7 +178,7 @@ func TestFindRefusesUnverifiedPATH(t *testing.T) {
 	}
 	fake := t.TempDir()
 	script := "#!/bin/sh\necho 'actionlint 1.7.12 (not the pinned release archive)'\n"
-	if err := os.WriteFile(filepath.Join(fake, "actionlint"), []byte(script), 0o755); err != nil { //nolint:gosec // a test executable
+	if err := os.WriteFile(filepath.Join(fake, "actionlint"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GOBIN", t.TempDir()) // the verified install location is empty
@@ -224,7 +224,7 @@ func TestVerifiedTool(t *testing.T) {
 		t.Fatalf("pinOf = %q", pinOf(tool{pkg: "example.com/x@v1.2.3"}))
 	}
 	// A binary replaced after the install.
-	if err := os.WriteFile(bin, []byte("replaced"), 0o755); err != nil { //nolint:gosec // a test executable
+	if err := os.WriteFile(bin, []byte("replaced"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := verifiedTool(tl, dir); err == nil || !strings.Contains(err.Error(), "SHA-256") {

@@ -169,7 +169,7 @@ func commands(ls []string) (cmd map[int]string, joined map[int]bool) {
 func stepInput(ls []string, i int, input string) (string, bool) {
 	k := keyColumn(ls[i])
 	start := i
-	for start >= 0 && !(dashItem.MatchString(ls[start]) && keyColumn(ls[start]) == k) {
+	for start >= 0 && (!dashItem.MatchString(ls[start]) || keyColumn(ls[start]) != k) {
 		if c := stripComment(ls[start]); strings.TrimSpace(c) != "" && indentOf(c) < k && start != i {
 			return "", false // not in a sequence item: no step to read
 		}
@@ -233,7 +233,7 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 		}
 	}
 	perms := false
-	group, groupLine := "", 0 // the concurrency group seen last, for the cancel-in-progress that follows it
+	group, groupLine := "", 0   // the concurrency group seen last, for the cancel-in-progress that follows it
 	inOn, onIndent := false, -1 // inside the block of the top-level on key, and its triggers' column
 	images := -1                // the column of a container or services key while reading its block
 	ls := lines(data)
