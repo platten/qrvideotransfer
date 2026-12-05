@@ -3711,17 +3711,24 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `frameRecordBytes` counted 96 + 25 C bytes; a record held 200 bytes of heap at C = 2 against 146
   counted. It now counts the record, its slice headers and done flags at the allocator's size
   classes, its map entry and its heap and pending-list entries: 264 at C = 2, 944 at C = 29 (885
-  held; `TestRecordHeapCounted`). By the designer's ruling on the same defect, a codeword's soft
+  held; `TestRecordHeapCounted`). The independent review of this pull request found Go's 8-byte
+  malloc header uncounted: the slice headers, which hold pointers, take one size class more when
+  24 C bytes is exactly a class above 512 bytes (1,792 bytes at C = 64, counted 1,536); they are now
+  counted with it (`allocPtrBytes`), and `TestRecordHeapCounted` checks C from 2 to 1,024, those
+  classes among them, at most 1.02 times the count (0.76 to 0.999 measured). By the designer's ruling on the same defect, a codeword's soft
   bits are counted at their allocation's size class, not their sent bits (1,542 to 1,792 with
   `normal`): a store of soft bits held 1.157 times what it counted, 0.998 since
   (`TestSoftHeapCounted`). Noisy ordinary decodes may evict slightly earlier; the long runs are the
-  evidence that results do not change. (R3 F1) `fec.Plan.StreamLen`, set by `NewPlan` and
-  the descriptor's plan, holds the shard store to 64 GiB exactly (`TestStoreSizeStreamOverLimit`).
-  (R3 F3) The capture that completes the descriptor attempts every codeword the store holds (3,780
-  attempts in 1.9 s at C = 29; about 174,000, 90 s, at the full store): stated in SECURITY.md
+  evidence that results do not change. (R3 F1) `fec.Plan.StreamLen`, set by `fec.NewPlan`, from
+  which the store's plan comes, holds the shard store to 64 GiB exactly
+  (`TestStoreSizeStreamOverLimit`); the descriptor's own plan literal, used only for `Frames`,
+  states it too. (R3 F3) The capture that completes the descriptor attempts every codeword the
+  store holds (3,780 attempts in 1.9 s at C = 29; about 150,000, 75 to 90 s, at the full store,
+  each codeword's soft bits counted at 1,792 bytes with `normal`): stated in SECURITY.md
   section 9.5 rather than bounded, since it comes once a decode, the store bounds it and spreading
   it would change when an ordinary decode completes; the decoder now checks the decode's context
-  between frames in `attemptDue` and `flush` (`TestDescriptorBurst`). (R2 F2) A worker's caches,
+  between frames in `attemptDue` and `flush` (`TestDescriptorBurst`, `TestFlushCancelled`; and
+  `TestRecordingChangedNoFrames` refuses through the Info comparison alone). (R2 F2) A worker's caches,
   two geometries and its detector's two layouts, 79.6 MiB at the grid-cell limit, are stated in
   SECURITY.md sections 5 and 9.5, not counted in `workerBytes`: counting them would cut an
   ordinary 4K decode from 6 workers to 2 (`TestWorkerGeometryCache`, its stated 96 MiB read back
@@ -3765,6 +3772,14 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
   dropped (owner's decision, 2026-12-01) and the limits stay as they are until re-derived.
+- **Re-check `TestRecordHeapCounted`'s size classes and malloc header when the Go toolchain is
+  bumped (M7's review fixes).** `allocBytes` and `allocPtrBytes` copy the runtime's size classes
+  and its 8-byte malloc header for pointer-holding objects over 512 bytes; a toolchain that changes
+  either changes what the soft-bit store's records and soft bits really hold.
+- **M8 tidy: the figures derived from the vision workers' 96 MiB cache are not pinned (M7's review
+  fixes).** `TestWorkerCacheDocumented` pins the 96 MiB of SECURITY.md section 5, but not what is
+  derived from it there (576, 480 and 560 MiB) or in section 9.5 (40 and 240 MiB, and the process
+  figure of about 2.1 GiB); a change to the cache figure must update them by hand.
 - **Main red at a61ce43 (2026-12-02): a setup-script test, not the product.** Main's push run
   46871795577 failed in the race step of the other packages on ubuntu-24.04-arm:
   `TestSetupShBoundedCleansUp/dash` (`tools/dev`) found a `tmp.*` folder where it expected the

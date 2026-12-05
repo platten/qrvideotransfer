@@ -15,15 +15,15 @@ import (
 // (up to its 256 MB cap). The capture whose codeword 0 completes the descriptor then queues every
 // frame held for an attempt (tryDescriptor), and attemptDue attempts all of them within that one
 // capture. A hostile recording that withholds codeword 0 until the store is full therefore makes
-// one capture bring every codeword the store holds: at the cap about 256 MiB / 1,542 = 174,000
-// attempts with the `normal` code, about 90 s at 0.5 ms each, against the 4 x (C - 1) of any other
-// capture. SECURITY.md section 9.5 states that burst, bounded by the store (the review's first
+// one capture bring every codeword the store holds: at the cap about 256 MiB / 1,792 = 150,000
+// attempts with the `normal` code (1,542 sent bits, counted at their size class, 1,792 bytes),
+// 75 to 90 s at 0.5 to 0.6 ms each, against the 4 x (C - 1) of any other capture. SECURITY.md section 9.5 states that burst, bounded by the store (the review's first
 // assertion, at most 4 x (C - 1), is the figure it restated), and the burst honours a
 // cancellation between frames.
 // This test builds a transfer of a few hundred frames, shows every frame but one with codeword 0
 // blank and the other codewords noise, then shows the last frame's true soft bits, and counts the
-// attempts that one capture brings: at most the codewords the store held, one per sent-bits'
-// worth of soft bits, plus the last frame's own. Then it does the same with the decode cancelled
+// attempts that one capture brings: at most the codewords the store held, one per codeword's soft
+// bits as counted, plus the last frame's own. Then it does the same with the decode cancelled
 // shortly after the burst starts, which must end it early with the cancellation.
 func TestDescriptorBurst(t *testing.T) {
 	in, _ := writeInputs(t, 1, 400000)
