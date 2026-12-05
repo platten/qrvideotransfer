@@ -3795,7 +3795,7 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   its sampler measured a worker at 3,106 MiB and then 3,103 MiB, against the test's 1 GiB bound.
   Measured worker peaks: under race, 450 to 451 MiB with the test alone (the branch, and main's
   video code), 1,398 MiB right after `TestLargestCaptureDecodes`, 940 MiB in main's whole package
-  and about 3.1 GiB in the branch's; natively 223 to 225 MiB everywhere (alone, after the 8K test,
+  and about 3.1 GiB in the branch's; natively 223 to 227 MiB everywhere (alone, after the 8K test,
   and in the whole package, on the branch and on main). The trigger is `TestLargestCaptureDecodes`,
   and the effect exists only under race. With the test process's own peak now logged beside the
   worker's, two passing race runs measured: `TestLargestCaptureDecodes` then `TestSkipPictures`,
@@ -3803,14 +3803,16 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   3,103 MiB. So the failing "worker" figures (1,398, 3,103 and 3,106 MiB) equal the test process's
   peak: in those runs the sampler reported the test process's own peak as a worker's. The workers
   themselves measure 450 to 462 MiB under race and 223 to 227 MiB natively. It is intermittent: it
-  hit in three runs, not in two. The likely cause, not shown, is a sample taken before the child's
-  exec replaced the parent's memory image. Main's 84 MiB margin under race (940 MiB against 1,024)
+  hit in three runs, not in two. The mechanism is not known; by reading the code a sample before the
+  child's exec is unlikely, because the sampler receives a worker's pid only after the exec has
+  succeeded. Main's 84 MiB margin under race (940 MiB against 1,024)
   was the same latent flake.
   **Ruling:** under the race detector the bound is logged, with the marker "logged rather than
   asserted under the race detector" (`skipRSSReport`, `skipRSSAsserted` in `race_test.go`); in
   ordinary builds it is asserted exactly as before (`TestSkipRSSReport` checks both, and
-  `TestSkipRSSAssertedByBuild` that the switch follows the build). Making the sampler read a worker
-  only once it has exec'd, then asserting the bound under race again, is on M8's tidy list.
+  `TestSkipRSSAssertedByBuild` that the switch follows the build). Establishing which process the
+  sampler read in a failing run, then fixing the sampler and asserting the bound under race again,
+  is on M8's tidy list.
 
 #### M8: documentation, packaging and release
 
@@ -3857,12 +3859,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   clear guidance message (what failed, and to use the embedded engine or an ffmpeg with the
   built-in decoders) instead of the raw engine error? Both are questions; nothing is changed now.
   The engine's enforcement of the whitelist is tested by `TestCodecWhitelistEnforced`.
-- **M8 tidy: make TestSkipPictures' sampler read a worker only once it has exec'd (from M7's
-  video review fix).** Under the race detector the sampler intermittently reported the test
-  process's own peak (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462
-  MiB under race (section 19, M7, "TestSkipPictures' worker memory under the race detector"). Make
-  the sampler read a worker only once it has exec'd (for example by checking the process's
-  executable or start state), then assert the bound under race again.
+- **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
+  fix).** Under the race detector the sampler intermittently reported the test process's own peak
+  (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
+  (section 19, M7, "TestSkipPictures' worker memory under the race detector"). First establish
+  which process the sampler read in a failing run (for example by logging the sampled pid's
+  executable and parent beside the figure), then fix the sampler and assert the bound under race
+  again.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.

@@ -31,7 +31,7 @@ func TestSkipRSSAssertedByBuild(t *testing.T) {
 	}
 }
 
-// TestSkipRSSReport:TestSkipPictures' bound on a worker's resident memory fails the test when it is
+// TestSkipRSSReport: TestSkipPictures' bound on a worker's resident memory fails the test when it is
 // asserted (ordinary builds) and exceeded; under the race detector (skipRSSAsserted false,
 // race_test.go) it is logged instead, with a marker. A figure within the bound is logged either way.
 func TestSkipRSSReport(t *testing.T) {

@@ -404,8 +404,9 @@ runs; whole decodes at GOMAXPROCS 16, the median of 3, as the growth of the Go h
   own peak beside it, instead of asserting it (M7, designer's ruling; DESIGN.md section 19). In some
   race runs, intermittently, the sampler reported the test process's own peak (up to about 3.1 GiB)
   as a worker's; the workers themselves measure 450 to 462 MiB under race and 223 to 227 MiB
-  natively. The likely cause, not shown, is a sample taken before the child's exec replaced the
-  parent's memory image. Measured: on Linux its peak
+  natively. The mechanism is not known; by reading the code a sample before the child's exec is
+  unlikely, because the sampler receives a worker's pid only after the exec has succeeded.
+  Measured: on Linux its peak
   resident memory since exec (`VmHWM`), on macOS its current resident size from `ps` (the largest
   sample approximates the peak); on Windows it is not measured. A worker's rusage cannot be used: on
   Linux it carries the parent's high-water mark, because Go starts children sharing the parent's
