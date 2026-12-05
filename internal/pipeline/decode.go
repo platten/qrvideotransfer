@@ -483,6 +483,7 @@ func (d *decoder) flush() error {
 // shortfall describes what is missing, and what the captures showed.
 func (d *decoder) shortfall() error {
 	e := ShortError{Captures: d.stats.Captures, Located: d.diag.finders, HeadersRead: d.diag.headers, Other: d.diag.others(d.key),
+		Disagreed:  d.diag.disagreed,
 		FramesSeen: d.framesSeen, FramesTotal: d.stats.FramesTotal, Descriptor: d.desc != nil, Reject: d.diag.agreed(),
 		GridLimit: d.diag.gridAgreed(), LockedRate: d.lock.locked(), Headers: d.diag.sample}
 	if d.store == nil {

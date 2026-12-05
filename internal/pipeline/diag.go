@@ -39,6 +39,7 @@ const (
 // diagnostics counts what the captures showed short of a code.
 type diagnostics struct {
 	finders, headers, other int64
+	disagreed               int64      // captures whose confirmed grid's headers named different transfers
 	early                   []keyCount // headers read before the decode locked onto a transfer
 	refusals                []refusalCount
 	sample                  []frame.Header // the first header of the first sampleHeaders captures with one
@@ -69,6 +70,9 @@ type refusalCount struct {
 func (g *diagnostics) note(r *captureResult, key *params) {
 	if r.finders {
 		g.finders++
+	}
+	if r.disagree {
+		g.disagreed++
 	}
 	switch {
 	case r.key != params{}:

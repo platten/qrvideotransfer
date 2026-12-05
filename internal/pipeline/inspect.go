@@ -70,7 +70,7 @@ func Inspect(ctx context.Context, c InspectConfig) (*InspectResult, error) {
 	in.emit.stage(StageDemodulate, KindFinished, st.Captures, st.Captures, UnitFrames)
 	if in.desc == nil {
 		return res, &ShortError{Captures: st.Captures, Located: in.diag.finders, HeadersRead: in.diag.headers,
-			Other: in.diag.others(in.key), FramesSeen: in.framesSeen, FramesTotal: st.FramesTotal, Reject: in.diag.agreed(),
+			Other: in.diag.others(in.key), Disagreed: in.diag.disagreed, FramesSeen: in.framesSeen, FramesTotal: st.FramesTotal, Reject: in.diag.agreed(),
 			GridLimit: in.diag.gridAgreed(), LockedRate: in.lock.locked(), Headers: in.diag.sample}
 	}
 	return res, nil

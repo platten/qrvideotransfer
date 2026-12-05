@@ -71,7 +71,10 @@ type captureResult struct {
 	// gridLimit is, when nothing was located because a header claimed a grid over
 	// MaxDecodeGridCells, the first header that did (vision.FinderDetector.GridLimit); nil otherwise.
 	gridLimit *frame.Header
-	first     uint32 // the first header's frame index, when one was read
+	// disagree is set when the headers read of the grid Detect confirmed name different transfers
+	// (session, modulation, inner code or frame count): the capture is not keyed or located.
+	disagree bool
+	first    uint32 // the first header's frame index, when one was read
 	// For Scan (scan.go); Decode does not read them.
 	headers       []frame.Header // the headers read
 	pixelsPerCell float64        // camera pixels per cell side, from the mesh, when located
@@ -151,7 +154,18 @@ func (w *captureWorker) see(f *video.Frame, r *captureResult, each func(g *geome
 	if i > 0 {
 		hs = slices.Concat(hs[i:i+1], hs[:i], hs[i+1:])
 	}
-	r.key, r.first, r.headers = paramsOf(hs[0]), hs[0].FrameIndex, hs
+	// Every header of that grid must name the same transfer: a forged (or falsely CRC-passing) copy
+	// naming another session, modulation, inner code or frame count on the true grid would otherwise
+	// key the capture, and a decode would lock onto it. Such a capture is not located; the
+	// diagnostics count it (ShortError.Disagreed).
+	key := paramsOf(hs[0])
+	if slices.ContainsFunc(hs, func(h frame.Header) bool {
+		return int(h.GridX) == gx && int(h.GridY) == gy && paramsOf(h) != key
+	}) {
+		r.disagree = true
+		return
+	}
+	r.key, r.first, r.headers = key, hs[0].FrameIndex, hs
 	var idxs []uint32
 	for _, h := range hs {
 		if paramsOf(h) == r.key {
