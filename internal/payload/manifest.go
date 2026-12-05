@@ -328,9 +328,11 @@ func parseHash(dst *[32]byte, s string) error {
 // ValidateManifest applies every path rule of FORMAT.md section 12 to the whole manifest and checks
 // that the files' total size is at most maxSize. It returns an [UnsafeArchiveError] or a [LimitError].
 //
-// Every folder that contains an entry must itself be an entry of type dir. This also refuses an entry
-// beneath a file at any depth, and it bounds the folders an extraction creates by the entry limit and
-// the length of their paths by the manifest size. The cost is linear in the manifest's size.
+// Every folder that contains an entry must itself be an entry of type dir with exactly the same bytes
+// (and no two entries may be equal after case folding). This also refuses an entry beneath a file at
+// any depth, and it bounds the folders an extraction creates, which it creates under their bytes, by
+// the entry limit and the length of their paths by the manifest size. The cost is linear in the
+// manifest's size.
 func ValidateManifest(entries []Entry, maxSize int64) error {
 	probs, err := manifestProblems(entries, maxSize, false)
 	if err == nil && len(probs) > 0 {
@@ -380,10 +382,22 @@ func manifestProblems(entries []Entry, maxSize int64, all bool) ([]*UnsafeArchiv
 	}
 	for i, k := range folded {
 		// '/' folds to itself and is a starter, so the key of the parent is a prefix of the key.
-		if s := strings.LastIndexByte(k, '/'); s >= 0 && !bad[i] {
-			if j, ok := keys[k[:s]]; (!ok || !entries[j].Dir) && refuse(i, "its folder is not an entry of type dir") {
-				return probs, nil
-			}
+		s := strings.LastIndexByte(k, '/')
+		if s < 0 || bad[i] {
+			continue
+		}
+		// Folded keys are unique, so the folded parent names at most one entry; it must be a dir with
+		// exactly the parent's bytes, since extraction creates each folder under its bytes (M7).
+		j, ok := keys[k[:s]]
+		reason := ""
+		switch parent := entries[i].Path[:strings.LastIndexByte(entries[i].Path, '/')]; {
+		case !ok || !entries[j].Dir:
+			reason = "its folder is not an entry of type dir"
+		case entries[j].Path != parent:
+			reason = fmt.Sprintf("its folder is the entry %q only after case folding", entries[j].Path)
+		}
+		if reason != "" && refuse(i, reason) {
+			return probs, nil
 		}
 	}
 	return probs, nil

@@ -260,15 +260,17 @@ func TestParseProbe(t *testing.T) {
 	}
 	// The capture limit is 7680 x 4320 in either orientation: longer side at most 7680, shorter side at
 	// most 4320.
-	for _, ok := range []string{`{"streams":[{"width":7680,"height":4320}]}`, `{"streams":[{"width":4320,"height":7680}]}`} {
+	for _, ok := range []string{`{"streams":[{"codec_name":"h264","width":7680,"height":4320}]}`,
+		`{"streams":[{"codec_name":"hevc","width":4320,"height":7680}]}`} {
 		if _, err := parseProbe([]byte(ok)); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
 	}
+	// The size is checked before the codec, so these are refused for their size whatever the codec.
 	for js, limit := range map[string]string{
-		`{"streams":[{"width":7681,"height":4320}]}`: "MaxCaptureLongSide", `{"streams":[{"width":4320,"height":7681}]}`: "MaxCaptureLongSide",
-		`{"streams":[{"width":7680,"height":4321}]}`: "MaxCaptureShortSide", `{"streams":[{"width":4321,"height":7680}]}`: "MaxCaptureShortSide",
-		`{"streams":[{"width":4322,"height":4322}]}`: "MaxCaptureShortSide",
+		`{"streams":[{"codec_name":"h264","width":7681,"height":4320}]}`: "MaxCaptureLongSide", `{"streams":[{"width":4320,"height":7681}]}`: "MaxCaptureLongSide",
+		`{"streams":[{"codec_name":"hevc","width":7680,"height":4321}]}`: "MaxCaptureShortSide", `{"streams":[{"codec_name":"rawvideo","width":4321,"height":7680}]}`: "MaxCaptureShortSide",
+		`{"streams":[{"codec_name":"h264","width":4322,"height":4322}]}`: "MaxCaptureShortSide",
 	} {
 		var le *LimitError
 		if _, err := parseProbe([]byte(js)); !errors.As(err, &le) || le.Limit != limit {
@@ -276,16 +278,22 @@ func TestParseProbe(t *testing.T) {
 		}
 	}
 	// 4:2:0 chroma planes of an odd-sized picture would be mis-framed.
-	for _, odd := range []string{`{"streams":[{"width":385,"height":216}]}`, `{"streams":[{"width":384,"height":215}]}`} {
-		if _, err := parseProbe([]byte(odd)); !errors.Is(err, ErrUnsupported) {
+	for _, odd := range []string{`{"streams":[{"codec_name":"h264","width":385,"height":216}]}`,
+		`{"streams":[{"codec_name":"hevc","width":384,"height":215}]}`} {
+		if _, err := parseProbe([]byte(odd)); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "odd picture size") {
 			t.Errorf("%s: %v", odd, err)
 		}
 	}
-	p, err = parseProbe([]byte(`{"streams":[{"codec_name":"x\u001b[31m","width":2,"height":2,"r_frame_rate":"1000001/1",
+	p, err = parseProbe([]byte(`{"streams":[{"codec_name":"h264","width":2,"height":2,"r_frame_rate":"1000001/1",
 		"nb_frames":"-5","duration":"NaN","bit_rate":"-1","tags":{"rotate":"-90"},"side_data_list":[{"rotation":1e300}]}],
 		"format":{"duration":"5"}}`))
-	if err != nil || p.Codec != "x [31m" || p.FPSNum != 0 || p.Frames != 0 || p.Duration != 5*time.Second || p.BitRate != 0 || p.Rotation != 0 {
+	if err != nil || p.Codec != "h264" || p.FPSNum != 0 || p.Frames != 0 || p.Duration != 5*time.Second || p.BitRate != 0 || p.Rotation != 0 {
 		t.Errorf("%+v %v", p, err)
+	}
+	// A codec name with a control sequence is refused, the name sanitised in the message.
+	_, err = parseProbe([]byte(`{"streams":[{"codec_name":"x\u001b[31m","width":2,"height":2}],"format":{}}`))
+	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), `"x [31m"`) || strings.ContainsRune(err.Error(), 0x1b) {
+		t.Errorf("a codec name with an escape sequence: %v", err)
 	}
 	for f, d := range map[string]int{"yuv420p": 8, "yuv420p10le": 10, "gray10le": 10, "yuv422p12le": 12, "p010le": 10, "nv12": 8} {
 		if pixFmtDepth(f) != d {

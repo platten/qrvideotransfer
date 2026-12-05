@@ -12,6 +12,7 @@ const (
 	MaxStreamLen       = 64 << 30  // stream length L
 	MaxManifestBytes   = 64 << 20  // manifest JSON: the format limit (FORMAT.md section 12)
 	MaxManifestEntries = 1_000_000 // manifest entries: the format limit
+	ReserveBytes       = 1 << 30   // free disk space a decode leaves untouched, in the output folder as in the temporary one
 
 	// The manifest limits when UnpackOptions.MaxEntries is 0, a tenth of the format limits, rounded
 	// down (SECURITY.md section 5). They equal the root package's constants of the same names, which

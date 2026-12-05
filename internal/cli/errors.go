@@ -132,6 +132,10 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 	case errors.As(err, &limit) && limit.Limit == "grid cells":
 		g = fmt.Sprintf("The recording shows a code whose frame header claims a grid of %d cells, more than any qrvt encode "+
 			"writes (%d): the recording is damaged or hostile. Nothing was written. No flag raises this limit.", limit.Value, limit.Max)
+	case errors.As(err, &limit) && limit.Limit == "free disk space":
+		g = fmt.Sprintf("The decode needs %s of free disk space where it writes, beyond the 1 GiB it leaves free, and %s is "+
+			"available. Nothing was written. Free some space, or choose an output folder on a disk with more room.",
+			sizeText(limit.Value), sizeText(limit.Max))
 	case errors.As(err, &limit):
 		g = limitGuidance(limit.Limit, limit.Flag)
 	case errors.As(err, &engine): // an engine limit that did not pass through the root's conversion
@@ -157,6 +161,22 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		return err
 	}
 	return &guidedError{err, g}
+}
+
+// sizeText writes a byte count for a person: the bytes, and in KiB, MiB or GiB from 1 KiB.
+func sizeText(n int64) string {
+	units := []string{"KiB", "MiB", "GiB"}
+	v, u := float64(n), ""
+	for _, next := range units {
+		if v < 1024 {
+			break
+		}
+		v, u = v/1024, next
+	}
+	if u == "" {
+		return fmt.Sprintf("%d bytes", n)
+	}
+	return fmt.Sprintf("%d bytes (%.1f %s)", n, v, u)
 }
 
 // otherMin is the fewest captures of another transfer that make a shortfall's class "another
