@@ -17,14 +17,18 @@ import (
 // they hold with what the cap counts: it fails when the heap held is more than 1.02 times the bytes
 // counted. The C values include those whose slice of soft-bit slice headers (24 C bytes, an object
 // that holds pointers) is exactly a size class above 512 bytes, where Go's 8-byte malloc header
-// takes it one class higher (24, 64, 256 and 1024), and a C on either side of some of them.
+// takes it one class higher (24, 64, 256 and 1024), and a C on either side of some of them; and
+// 2048, whose 49,152 bytes of slice headers are over 32,760, a large object of exactly six 8 KiB
+// pages with no malloc header. From C = 256 the slice headers dominate a record, so there the heap
+// must also be at least 0.95 times the count (an overcount, such as a header on a large object,
+// fails too); below, the index allowance counted at its worst makes small records read lower.
 //
 // The figures rest on the Go runtime's size classes and malloc header (runtime/sizeclasses.go,
 // internal/runtime/gc/malloc.go): re-check this test, and allocBytes, whenever the Go toolchain is
 // bumped.
 func TestRecordHeapCounted(t *testing.T) {
 	raceSkipStatistics(t)
-	for _, c := range []int{2, 23, 24, 25, 29, 63, 64, 65, 256, 1024} {
+	for _, c := range []int{2, 23, 24, 25, 29, 63, 64, 65, 256, 1024, 2048} {
 		t.Run(fmt.Sprintf("C %d", c), func(t *testing.T) {
 			key, _ := fixture(t)
 			recordHeap(t, gridOfC(t, key, c))
@@ -48,7 +52,17 @@ func gridOfC(t *testing.T, key params, c int) params {
 		}
 		return len(l.DataCells()) * bpc / g0.sent
 	}
-	for gy := 30; gy <= 2047; gy++ {
+	// The first grid height at which the widest grid holds at least c codewords: below it none does.
+	first, top := 30, 2047
+	for first < top {
+		mid := (first + top) / 2
+		if cpf(2047, mid) >= c {
+			top = mid
+		} else {
+			first = mid + 1
+		}
+	}
+	for gy := first; gy <= 2047; gy++ {
 		lo, hi := 30, 2047 // the smallest gx whose frame holds at least c codewords
 		if cpf(hi, gy) < c {
 			continue
@@ -81,7 +95,7 @@ func recordHeap(t *testing.T, key params) {
 		t.Fatal(err)
 	}
 	// Enough records to measure, and at most about 300 MB of soft bits handed in.
-	n := min(100000, max(500, 300<<20/(g.cpf*g.sent)))
+	n := min(100000, max(200, 300<<20/(g.cpf*g.sent)))
 	d := &decoder{c: &DecodeConfig{}, tmp: t.TempDir(), frames: map[uint32]*frameAcc{}, softCap: MaxSoftBytes}
 	defer d.close()
 	// Room for every record and less than one frame's soft bits beside them: the soft bits go at once.
@@ -115,8 +129,13 @@ func recordHeap(t *testing.T, key params) {
 		t.Errorf("records hold %d bytes of heap, %.3f times the %d bytes counted against the soft-bit cap", held, float64(held)/float64(used), used)
 	}
 	// The count is a bound: a record's map, heap and list entries are counted at their worst
-	// (recordIndexBytes), so a small record holds less than counted, about 0.76 times it at C = 2.
-	if float64(held) < 0.7*float64(used) {
+	// (recordIndexBytes), so a small record holds less than counted, about 0.76 times it at C = 2;
+	// from C = 256 the slice headers dominate, and the count must be close.
+	lower := 0.7
+	if g.cpf >= 256 {
+		lower = 0.95
+	}
+	if float64(held) < lower*float64(used) {
 		t.Errorf("records hold %d bytes of heap, only %.3f times the %d bytes counted: the count is far too high", held, float64(held)/float64(used), used)
 	}
 	runtime.KeepAlive(d)
