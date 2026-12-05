@@ -3701,6 +3701,31 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
   **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
   whole output will be kept.
+- **The security review's pipeline and vision findings (M7, the review's third fix pull request,
+  2026-12-05; each test first).** (M4) The decode budgets its vision workers and grid stage from
+  its own probe, and `NewDecoder` opens the recording again: a recording probed as 64 x 64 and
+  decoded as 3840 x 2160 reached 16 workers budgeted for 64 x 64. `scanRun.recording` now refuses a
+  decoder whose `Info` differs from that probe in size or bit depth, and any capture not of the
+  probed size (`video.ErrInvalidVideo`, exit 1; `TestRecordingChangedAfterProbe`). (R3 F2)
+  `frameRecordBytes` counted 96 + 25 C bytes; a record held 200 bytes of heap at C = 2 against 146
+  counted. It now counts the record, its slice headers and done flags at the allocator's size
+  classes, its map entry and its heap and pending-list entries: 264 at C = 2, 944 at C = 29 (885
+  held; `TestRecordHeapCounted`). Noisy ordinary decodes may evict slightly earlier; the long runs
+  are the evidence that results do not change. (R3 F1) `fec.Plan.StreamLen`, set by `NewPlan` and
+  the descriptor's plan, holds the shard store to 64 GiB exactly (`TestStoreSizeStreamOverLimit`).
+  (R3 F3) The capture that completes the descriptor attempts every codeword the store holds (3,780
+  attempts in 1.9 s at C = 29; about 174,000, 90 s, at the full store): stated in SECURITY.md
+  section 9.5 rather than bounded, since it comes once a decode, the store bounds it and spreading
+  it would change when an ordinary decode completes; the decoder now checks the decode's context
+  between frames in `attemptDue` and `flush` (`TestDescriptorBurst`). (R2 F2) A worker's caches,
+  two geometries and its detector's two layouts, 79.6 MiB at the grid-cell limit, are stated in
+  SECURITY.md sections 5 and 9.5, not counted in `workerBytes`: counting them would cut an
+  ordinary 4K decode from 6 workers to 2 (`TestWorkerGeometryCache`). (R2 F1) A fresh detector's
+  first Detect at 4K allocates about 42 MB; SECURITY.md section 9.1 now bounds it at 48 MB and
+  every later Detect at 32 MB (`TestFirstDetectAlloc4K`). `calibrate read`'s per-capture LDPC
+  attempts, 4 x (C1 + C2 + C3), are stated in section 9.5. The review's decoy-finder cost case (8
+  decoys of a 4K preset frame's finder) passed at 6.96 times the cost reference against its bound
+  of 10 and took 11.5 s, so it was not kept.
 
 #### M8: documentation, packaging and release
 
