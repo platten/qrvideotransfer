@@ -189,16 +189,52 @@ func TestFindRefusesUnverifiedPATH(t *testing.T) {
 	}
 }
 
-func TestToolCandidatesPreferGOBIN(t *testing.T) {
-	inGOBIN := filepath.Join("/gobin", exe("x"))
-	got := toolCandidates("x", "/gobin", func(string) (string, error) { return "/path/on/PATH/x", nil })
-	if len(got) != 2 || got[0] != inGOBIN || got[1] != "/path/on/PATH/x" {
-		t.Fatalf("toolCandidates = %v, want the GOBIN copy first", got)
+// TestVerifiedTool: the copy install-tools installed is accepted while its stamp names the current
+// pin and the binary is unchanged, and refused when the binary changes, the pin changes, or there
+// is no stamp.
+func TestVerifiedTool(t *testing.T) {
+	data := archiveOf(t, false, exe("fake-tool"))
+	h := sha256.Sum256(data)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(data) }))
+	defer srv.Close()
+	tl := tool{
+		name: "fake-tool", version: "1.0.0",
+		asset:  func(goos, goarch string) string { return srv.URL + "/fake-tool.tar.gz" },
+		sha256: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(h[:])},
 	}
-	if got := toolCandidates("x", "/gobin", func(string) (string, error) { return inGOBIN, nil }); len(got) != 1 {
-		t.Fatalf("toolCandidates = %v, want no duplicate", got)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, exe("fake-tool"))
+	if _, err := verifiedTool(tl, dir); err == nil {
+		t.Fatal("an absent tool was accepted")
 	}
-	if got := toolCandidates("x", "/gobin", func(string) (string, error) { return "", os.ErrNotExist }); len(got) != 1 {
-		t.Fatalf("toolCandidates = %v, want only GOBIN", got)
+	if err := installTool(srv.Client(), tl, dir); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := verifiedTool(tl, dir); err != nil || p != bin {
+		t.Fatalf("verifiedTool = %q, %v; want the installed %q", p, err, bin)
+	}
+	// A pin change (a new archive checksum) makes the installed copy stale.
+	other := tl
+	other.sha256 = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: strings.Repeat("0", 64)}
+	if _, err := verifiedTool(other, dir); err == nil || !strings.Contains(err.Error(), "not the current pin") {
+		t.Fatalf("a changed pin gave %v", err)
+	}
+	// A go-installed tool's pin is its path at its version.
+	if pinOf(tool{pkg: "example.com/x@v1.2.3"}) != "go install example.com/x@v1.2.3" {
+		t.Fatalf("pinOf = %q", pinOf(tool{pkg: "example.com/x@v1.2.3"}))
+	}
+	// A binary replaced after the install.
+	if err := os.WriteFile(bin, []byte("replaced"), 0o755); err != nil { //nolint:gosec // a test executable
+		t.Fatal(err)
+	}
+	if _, err := verifiedTool(tl, dir); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("a replaced binary gave %v", err)
+	}
+	// No stamp: put there by something other than install-tools.
+	if err := os.Remove(stampPath(bin)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedTool(tl, dir); err == nil || !strings.Contains(err.Error(), "not installed by install-tools") {
+		t.Fatalf("a binary without a stamp gave %v", err)
 	}
 }
