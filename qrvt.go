@@ -113,7 +113,7 @@ func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 		return nil, errors.New("qrvt: no output folder")
 	}
 	if o.Report != "" {
-		if err := checkReport(o.Report, o.OutputDir, o.Overwrite); err != nil {
+		if _, err := checkReport(o.Report, o.OutputDir, o.Overwrite); err != nil {
 			return nil, err
 		}
 	}
@@ -156,33 +156,50 @@ func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	return rep, nil
 }
 
-// checkReport refuses a report path inside the output folder out, and an existing file there
-// unless overwrite, or an existing folder (ErrReportPath).
-func checkReport(report, out string, overwrite bool) error {
-	if payload.WithinFolder(report, out) {
-		return fmt.Errorf("%w: %s is inside the output folder %s; write the report elsewhere", ErrReportPath, report, out)
+// checkReport resolves the report path as the kernel will (payload.ResolveBeside: its folder with
+// symbolic links followed, then made absolute) and refuses it inside the output folder out, an
+// existing file there unless overwrite, an existing folder, or a base name that names no file
+// (ErrReportPath). It returns the resolved path, which is the one to write. A folder that does not
+// exist is not refused here; the write then fails as it would.
+func checkReport(report, out string, overwrite bool) (string, error) {
+	resolved, _, err := payload.ResolveBeside(report, out)
+	switch {
+	case errors.Is(err, payload.ErrInsideFolder):
+		return "", fmt.Errorf("%w: %s is inside the output folder %s; write the report elsewhere", ErrReportPath, report, out)
+	case errors.Is(err, payload.ErrNotAFileName):
+		return "", fmt.Errorf("%w: %s does not name a file", ErrReportPath, report)
+	case err != nil:
+		return "", err
 	}
-	st, err := os.Lstat(report)
+	st, err := os.Lstat(resolved)
 	switch {
 	case err != nil:
-		return nil
+		return resolved, nil
 	case st.IsDir():
-		return fmt.Errorf("%w: %s is a folder", ErrReportPath, report)
+		return "", fmt.Errorf("%w: %s is a folder", ErrReportPath, report)
 	case !overwrite:
-		return fmt.Errorf("%w: %s exists; allow it to be replaced with Overwrite (--overwrite)", ErrReportPath, report)
+		return "", fmt.Errorf("%w: %s exists; allow it to be replaced with Overwrite (--overwrite)", ErrReportPath, report)
 	}
-	return nil
+	return resolved, nil
 }
 
-// writeReport checks the report path again and writes b to it, readable by its owner only: a new
-// file created exclusively, or, with overwrite, a new file beside it renamed over it, so a file
-// that appeared, or a link put there, since the check is never written through.
+// testBeforeReportCreate, when a test sets it, runs between writeReport's check and its create,
+// with the path to be created; nil in a program.
+var testBeforeReportCreate func(path string)
+
+// writeReport checks the report path again and writes b to the path it resolved, readable by its
+// owner only: a new file created exclusively, or, with overwrite, a new file beside it renamed over
+// it, so a file that appeared, or a link put there, since the check is never written through.
 func writeReport(report, out string, overwrite bool, b []byte) error {
-	if err := checkReport(report, out, overwrite); err != nil {
+	path, err := checkReport(report, out, overwrite)
+	if err != nil {
 		return err
 	}
+	if testBeforeReportCreate != nil {
+		testBeforeReportCreate(path)
+	}
 	if !overwrite {
-		f, err := os.OpenFile(report, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the caller names the report
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the caller names the report
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("%w: %s exists; allow it to be replaced with Overwrite (--overwrite)", ErrReportPath, report)
 		}
@@ -191,18 +208,18 @@ func writeReport(report, out string, overwrite bool, b []byte) error {
 		}
 		_, err = f.Write(b)
 		if err = errors.Join(err, f.Close()); err != nil {
-			return errors.Join(err, os.Remove(report))
+			return errors.Join(err, os.Remove(path))
 		}
 		return nil
 	}
-	f, err := os.CreateTemp(filepath.Dir(report), ".qrvt-report-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".qrvt-report-*")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
 	_, err = f.Write(b)
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(tmp, report)
+		err = os.Rename(tmp, path)
 	}
 	if err != nil {
 		return errors.Join(err, os.Remove(tmp))
