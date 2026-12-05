@@ -3734,10 +3734,17 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   probe goes on M8's performance list. (2) The input view opened a host descriptor per open, with no
   bound: `video.MaxInputOpens`, 16 per instance (`TestInputOpens`). (3) No codec whitelist: every
   ffmpeg job that reads a recording now passes `-codec_whitelist h264,hevc`, and the probe refuses a
-  video stream in any other codec with `video.ErrUnsupported` (`TestCodecWhitelist`). The ruled
+  video stream in any other codec with `video.UnsupportedCodecError`, which names the codec
+  (sanitised) and is `video.ErrUnsupported` (designer's ruling (b); `TestCodecWhitelist`,
+  `TestUnsupportedCodecError`, and `TestUnsupportedCodec` in the pipeline: the codec survives Scan
+  and Decode, and no decoding job runs). The probe checks the picture size before the codec, so a
+  picture over the capture limit is refused for its size whatever its codec. The ruled
   whitelist could not go on ffprobe, which opens a decoder for every stream, audio included, and
   exits when one is refused: an H.264 clip with AAC audio failed to probe (`TestCodecWhitelistAudio`).
-  So the probe's stream analysis can still reach the engine's other decoders, within its bounds.
+  So the probe's stream analysis can still reach the engine's other decoders, within the probe's
+  existing bounds (its time, its read cap and the WebAssembly sandbox); whether to narrow that is a
+  question on M8's list. The CLI's exit status and guidance for the typed error come with the CLI's
+  fix pull request.
   Decode's help now says which recordings are read. Text left for M8: this document's three statements that
   "every codec" is decoded in the sandbox, its list of the whitelisted demuxers (which should name
   the codec whitelist too), and the mention of ProRes and mirrorless cameras in a bitrate argument,
@@ -3772,6 +3779,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   4 to 7 times a clockwise one (M7's sixth pull request: up to 6.1 times the cost reference at 4K
   and 6.8 at 1080p), because the mirrored attempt comes last, after the clockwise and three-finder
   searches have failed. No change now.
+- **Narrow what the probe can reach? (a question, from M7's video review fix; not a commitment).**
+  Every decoding job passes `-codec_whitelist h264,hevc`, but the probe cannot: ffprobe opens a
+  decoder for every stream, audio included, and fails when one is refused, so its stream analysis
+  can still run any decoder the engine has, bounded only by the probe's time, its read cap and the
+  WebAssembly sandbox (SECURITY.md T1, "What remains"). Should the probe be narrowed, for example by
+  probing the video stream alone, by a whitelist that also names the audio codecs phones write, or
+  by reading the container's codec from its header before ffprobe runs, and at what cost to
+  recordings it now reads? A file whose video is in another codec is then refused, as now, with
+  `video.UnsupportedCodecError`.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.

@@ -34,7 +34,8 @@ const (
 	// FrameWorkPixels is what each decoded frame adds to that work besides its pixels: a frame costs
 	// a fixed part whatever its size (about 57 us through a worker, against 44-47 ns a pixel at 1080p,
 	// M7's measurement), so a file of tiny frames would otherwise demand far more time per byte than
-	// the limit states (M7 security review, M3). The value awaits the designer's ruling.
+	// the limit states (M7 security review, M3). The value is the designer's ruling, about 13 times
+	// the measured fixed part of about 1,250 pixels.
 	FrameWorkPixels = 16384
 
 	// MaxCaptureLongSide bounds the longer side of a picture accepted from a video file, whatever its
