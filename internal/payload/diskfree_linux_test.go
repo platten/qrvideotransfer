@@ -26,7 +26,7 @@ func TestArchiveBeyondFreeSpace(t *testing.T) {
 	out := t.TempDir()
 	var st syscall.Statfs_t
 	must(t, syscall.Statfs(out, &st))
-	free := int64(st.Bavail) * st.Bsize //nolint:gosec // test
+	free := int64(st.Bavail) * st.Bsize
 	size := free + 1<<30
 
 	m := manifestFor(fileHdr("big", ""))

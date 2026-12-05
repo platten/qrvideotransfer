@@ -23,12 +23,12 @@ func TestMTimeOutsideUnixNano(t *testing.T) {
 	for _, mt := range []time.Time{
 		time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC), // within ext4's range; beyond int64 nanoseconds
 		time.Date(1600, 1, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),            // the zero time
-		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),            // the encoder's lower clamp
-		time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),    // the encoder's upper clamp
-		time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC),      // an ordinary time, set exactly
-		time.Date(2262, 4, 11, 23, 47, 16, 0, time.UTC),     // the last second int64 nanoseconds hold
-		time.Date(1677, 9, 21, 0, 12, 44, 0, time.UTC),      // the first
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),         // the zero time
+		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),         // the encoder's lower clamp
+		time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), // the encoder's upper clamp
+		time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC),   // an ordinary time, set exactly
+		time.Date(2262, 4, 11, 23, 47, 16, 0, time.UTC),  // the last second int64 nanoseconds hold
+		time.Date(1677, 9, 21, 0, 12, 44, 0, time.UTC),   // the first
 	} {
 		t.Run(mt.Format("2006-01-02T15:04:05"), func(t *testing.T) {
 			near := mt
