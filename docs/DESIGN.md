@@ -2597,6 +2597,11 @@ linux/amd64. darwin/arm64 and Windows were not run.
     orders and another transfer between them (always: `handheld-g1` at 1020 x 1020, each alone and
     the pair in one order) and `TestMergeThree` (long only), about 2 minutes together locally (4
     CPUs).
+  - `internal/video`, long only: `TestLargestCaptureDecodes`, one H.264 frame at 4320 x 7680, the
+    largest size the probe accepts, made with the embedded encoder, probed, past the size check and
+    the codec whitelist, and decoded within the existing limits, each step's time logged (M7's video
+    review fix; always: `TestCaptureLimits`, the size limit on uncompressed clips, and
+    `TestParseProbe`).
   - `internal/vision`, long only: `TestGeometryPresetsLong`, `TestGeometryHarshLong`,
     `TestGeometryHarshRegression`, `TestDetectModuleSweep`, `TestGlareStudy`, `TestDecoyMatrix`,
     `TestDecoyMatrixReview`, `TestPipelineMixedCost`, `TestRawBERSweeps` (section 15's blur,
