@@ -490,9 +490,13 @@ decompress and unpack. It must validate the entire manifest before writing any f
 - no two entries equal after Unicode case folding: full case folding exactly as CaseFolding.txt
   statuses C and F (so `Straße` equals `STRASSE`, and the Cherokee small letters fold to the capital
   ones, U+AB70 to U+13A0), then normalisation form C;
-- every folder that contains an entry is itself an entry of type `dir`, compared after the same
-  folding. This refuses an entry beneath a file at any depth, and bounds the folders a decoder creates
-  by the number of entries.
+- every folder that contains an entry is itself an entry of type `dir` with exactly the same bytes:
+  the path up to the entry's last `/` is the path of a `dir` entry. A folder that matches a `dir`
+  entry only after the folding above is refused (a `dir` entry `A` and a file `a/x`; `SS` and
+  `ß/x`). This refuses an entry beneath a file at any depth, and, since a decoder creates each folder
+  under its bytes, bounds the folders it creates by the number of entries. An encoder's manifest
+  always meets it: every directory that contains an entry is an entry, and its contents' paths start
+  with its bytes.
 
 ## 13. Test vectors
 
