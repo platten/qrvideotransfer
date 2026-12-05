@@ -1,7 +1,11 @@
 package pipeline
 
 import (
+	"os"
+	"regexp"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/platten/qrvideotransfer/internal/frame"
@@ -38,6 +42,29 @@ func TestWorkerGeometryCache(t *testing.T) {
 			continue
 		}
 		workerCache(t, mod, key)
+	}
+}
+
+// TestWorkerCacheDocumented: the per-worker cache figure TestWorkerGeometryCache holds
+// (workerCacheMost) is the one SECURITY.md section 5 states, read back from it, so that neither can
+// change without the other.
+func TestWorkerCacheDocumented(t *testing.T) {
+	b, err := os.ReadFile("../../docs/SECURITY.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	i, j := strings.Index(doc, "\n## 5. "), strings.Index(doc, "\n## 6. ")
+	if i < 0 || j < i {
+		t.Fatal("SECURITY.md section 5 not found")
+	}
+	sec := strings.Join(strings.Fields(doc[i:j]), " ")
+	m := regexp.MustCompile("stated as at most (\\d+) MiB \\(`TestWorkerGeometryCache`\\)").FindStringSubmatch(sec)
+	if m == nil {
+		t.Fatal("SECURITY.md section 5 no longer states the vision workers' cache figure")
+	}
+	if n, _ := strconv.Atoi(m[1]); n != workerCacheMost>>20 {
+		t.Errorf("TestWorkerGeometryCache holds %d MiB, SECURITY.md section 5 states %d", workerCacheMost>>20, n)
 	}
 }
 
