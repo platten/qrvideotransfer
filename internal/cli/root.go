@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -202,7 +203,8 @@ func withDisagreedNote(err error) error {
 }
 
 // jsonRequested reports whether the command line asks for --json, for errors met before or while
-// the flags are parsed.
+// the flags are parsed: --json, or --json= and any value pflag reads as true (strconv.ParseBool:
+// 1, t, T, TRUE, true, True).
 func (a *app) jsonRequested(args []string) bool {
 	if a.json {
 		return true
@@ -211,7 +213,14 @@ func (a *app) jsonRequested(args []string) bool {
 		if s == "--" {
 			break
 		}
-		if v, ok := strings.CutPrefix(s, "--json"); ok && (v == "" || v == "=true" || v == "=1") {
+		v, ok := strings.CutPrefix(s, "--json")
+		if !ok {
+			continue
+		}
+		if v == "" {
+			return true
+		}
+		if b, err := strconv.ParseBool(strings.TrimPrefix(v, "=")); strings.HasPrefix(v, "=") && err == nil && b {
 			return true
 		}
 	}
