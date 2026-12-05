@@ -1,6 +1,7 @@
 package payload
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -45,6 +46,29 @@ func TestWithinFolderLinkThenDotDot(t *testing.T) {
 		if got := WithinFolder(c.path, out); got != c.want {
 			t.Errorf("WithinFolder(%s, out) = %v, want %v", c.path, got, c.want)
 		}
+	}
+	// A folder that does not exist after the link, then "..": the existing part, the link, is
+	// resolved first and the missing tail is applied to its target, so ".." cannot step back into
+	// the output folder unseen. Each lands in it (out/docs, out itself, and through the link that
+	// points away, out again) and is refused; the folder is reported missing, as the kernel cannot
+	// traverse it anyway.
+	for _, p := range []string{
+		root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + "x.json",
+		root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + ".." + sep + "x.json",
+		root + sep + "in" + sep + "missing" + sep + "more" + sep + ".." + sep + ".." + sep + ".." + sep + ".." + sep + "x.json",
+		root + sep + "away" + sep + "missing" + sep + ".." + sep + ".." + sep + ".." + sep + "out" + sep + "x.json",
+	} {
+		resolved, exists, err := ResolveBeside(p, out)
+		if !errors.Is(err, ErrInsideFolder) || exists {
+			t.Errorf("ResolveBeside(%s, out) = %s, folder exists %v, %v; want ErrInsideFolder and a missing folder", p, resolved, exists, err)
+		}
+	}
+	// A missing tail whose ".." lands outside the output folder resolves outside it, with the folder
+	// missing, so the write then fails.
+	p := root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + ".." + sep + ".." + sep + "x.json"
+	if resolved, exists, err := ResolveBeside(p, out); err != nil || exists || resolved != filepath.Join(root, "x.json") {
+		t.Errorf("ResolveBeside(%s, out) = %s, folder exists %v, %v; want %s, a missing folder and no error",
+			p, resolved, exists, err, filepath.Join(root, "x.json"))
 	}
 	// Relative to the working folder: ../reports/x.json from a folder beside out is outside it.
 	work := filepath.Join(root, "work")
