@@ -3,6 +3,7 @@ package video
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -81,6 +82,9 @@ func (e *LimitError) Error() string {
 }
 
 func num(v float64) string {
+	if math.IsInf(v, 1) {
+		return "unbounded" // a file stating a frame count or duration too large to use (promisedFrames)
+	}
 	if v == float64(int64(v)) {
 		return fmt.Sprintf("%d", int64(v))
 	}

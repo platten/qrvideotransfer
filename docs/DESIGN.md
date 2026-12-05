@@ -3701,6 +3701,21 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
   **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
   whole output will be kept.
+- **The security review's video findings (M7's review fix for the video surface, 2026-12-05; test
+  first).**
+  *R1 F2, LOW: a stated value too large to use skipped the work check from the probe.*
+  `parseProbe` dropped a frame count of 2^40 or more, a duration over 10^9 s and a frame rate over
+  1,000 as if unstated, so the files that promise the most work were checked only while decoding,
+  where SECURITY.md section 5 says a hostile file is refused from the probe. The probe now keeps
+  `probeInfo.Promised`, the frame count the check counts (`promisedFrames`): the probe's frame count
+  for a file that states usable values, so an ordinary file sees no change and its `ClipInfo` is
+  unchanged; unbounded for a count of 2^40 or more, or, with no usable count, a duration over 10^9
+  s, refused as "MaxDecodedPixelsPerInputByte exceeded: unbounded"; and, with no usable count or
+  rate, the duration at 1,000 frames a second for a rate over 1,000 (a rate field over 1,000, such
+  as an `r_frame_rate` guess, then counts at most 1,000 / fps times an ordinary file's work, which
+  for the recordings measured, at most 75 pixels per byte at 60 fps, is at most 1,250 against
+  10,000). Tests: `TestProbeWorkPromise` (the review's three files, through `NewDecoder`),
+  `TestPromisedFrames`.
 
 #### M8: documentation, packaging and release
 

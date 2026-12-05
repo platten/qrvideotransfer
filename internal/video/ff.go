@@ -267,7 +267,7 @@ func (b *ff) NewDecoder(ctx context.Context, path string, c DecodeConfig) (Decod
 	if err != nil {
 		return nil, err
 	}
-	if err := checkWork(float64(p.Frames)*float64(p.Width)*float64(p.Height), p.Size); err != nil {
+	if err := checkWork(p.Promised*float64(p.Width)*float64(p.Height), p.Size); err != nil {
 		return nil, err
 	}
 	if b.fast && p.Codec == "hevc" {
