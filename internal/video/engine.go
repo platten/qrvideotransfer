@@ -48,30 +48,68 @@ type engineKey struct {
 	guarded  bool
 }
 
+// engineLoad is one compilation of an engine: e and err are set before done is closed.
+type engineLoad struct {
+	done chan struct{}
+	e    *engine
+	err  error
+}
+
+// engines holds the process's engines, compiled or being compiled. The lock guards the map only;
+// no compilation runs under it.
 var engines struct {
 	sync.Mutex
-	m map[engineKey]*engine
+	m map[engineKey]*engineLoad
 }
 
 // loadEngine returns the process's engine for a compilation cache directory ("" for none), compiling
 // it on first use. guarded selects close-on-cancel; only a worker process runs unguarded.
+//
+// The first caller starts the compilation in its own goroutine, and every caller of that engine
+// waits for it or for its own context, whichever ends first: a caller whose context ends returns
+// its error at once (DESIGN.md section 19, M7, gap (a)), and the compilation runs on, so the next
+// caller need not start it again. Engines of other keys compile alongside. A compilation that fails
+// is not kept: its waiting callers get the error, and the next caller compiles again.
 func loadEngine(ctx context.Context, cacheDir string, guarded bool) (*engine, error) {
-	engines.Lock()
-	defer engines.Unlock()
 	k := engineKey{cacheDir, guarded}
-	if e := engines.m[k]; e != nil {
-		return e, nil
+	engines.Lock()
+	l := engines.m[k]
+	if l == nil {
+		l = &engineLoad{done: make(chan struct{})}
+		if engines.m == nil {
+			engines.m = map[engineKey]*engineLoad{}
+		}
+		engines.m[k] = l
+		go func() {
+			// No caller's cancellation ends the compilation; wazero does not check a context while
+			// it compiles anyway.
+			l.e, l.err = compileEngine(context.WithoutCancel(ctx), cacheDir, guarded)
+			if l.err != nil {
+				engines.Lock()
+				if engines.m[k] == l {
+					delete(engines.m, k)
+				}
+				engines.Unlock()
+			}
+			close(l.done)
+		}()
 	}
-	e, err := newEngine(ctx, cacheDir, guarded)
-	if err != nil {
-		return nil, err
+	engines.Unlock()
+	select {
+	case <-l.done: // a compiled engine is returned even to a caller whose context has ended
+		return l.e, l.err
+	default:
 	}
-	if engines.m == nil {
-		engines.m = map[engineKey]*engine{}
+	select {
+	case <-l.done:
+		return l.e, l.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	engines.m[k] = e
-	return e, nil
 }
+
+// compileEngine is newEngine; tests replace it to hold a compilation.
+var compileEngine = newEngine
 
 // engineWasm decompresses the module and checks its hash.
 func engineWasm() ([]byte, error) {
@@ -160,6 +198,11 @@ func EngineInstances() int { return cap(slots) }
 // exec implements runner. The instance sees the input file read-only through inputFS at /in, the
 // output directory at /out, and nothing else; it has no network.
 func (e *engine) exec(ctx context.Context, j *job, m *meter) (int, error) {
+	// A select picks a free slot as readily as an ended context; once started, an instance cannot be
+	// stopped until its memory is reserved, so a caller already cancelled starts none.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	m.waiting.Add(1)
 	tokens := slots // the token goes back where it came from, even if a test swaps the channel
 	select {
