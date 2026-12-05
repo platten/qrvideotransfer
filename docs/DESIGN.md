@@ -1518,7 +1518,12 @@ qrvt profiles | version | completion | man
   a symbolic link, where it could replace a decoded file, nor an existing file without
   `--overwrite`; both are usage errors before the decode, and root `Decode` checks the same again
   when it writes the report (`ErrReportPath`, which exits 2 as well; M7, review 5; a behaviour
-  change of the root API, section 14). A usage error met before `--json` is parsed is the JSON
+  change of the root API, section 14). The path is resolved as the kernel will resolve it: its
+  folder, as written, with symbolic links followed before any lexical cleaning, so `link/..` is the
+  parent of the link's target, and the report is written at that resolved path; `..` itself is
+  allowed (`--report ../reports/run.json`), and a base name of `.` or `..`, or a trailing
+  separator, is a usage error. Links are resolved at the time of the check; one changed before the
+  write, on the user's own machine, is out of scope. A usage error met before `--json` is parsed is the JSON
   error line for every spelling pflag reads as true (`--json`, `--json=1`, `t`, `T`, `true`, `TRUE`,
   `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
@@ -1859,10 +1864,11 @@ passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupporte
 down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
 message it keeps; before, it was returned as the engine's own error. The new sentinel
 `ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
-designer:** `Decode` refuses a `Report` path inside `OutputDir` (as written, or through a symbolic
-link: `payload.WithinFolder`), an existing folder, or an existing file unless `Overwrite` is set,
+designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the kernel resolves it,
+symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
+existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
 before any work and again when it writes the report, which it creates exclusively or, with
-`Overwrite`, renames over the old file. Before, it wrote the report over whatever was there after
+`Overwrite`, renames over the old file, at the resolved path. Before, it wrote the report over whatever was there after
 extraction, which could replace a decoded, hash-checked file. A refusal at write time comes after the
 files were placed; they stay. A recording whose video codec is not H.264 or HEVC is an
 `*UnsupportedCodecError` (additive; `Codec`, the name the probe reported, and the engine's
@@ -3870,7 +3876,25 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
   the camera's recording format (`TestUnsupportedCodecConverted` through a fake backend whose probe
   returns the error, `TestUnsupportedCodecRefused` in the plain and `--json` forms). Before, it
-  exited 1 with the engine's message and no guidance.
+  exited 1 with the engine's message and no guidance. **The pull request's own independent review
+  (designer's rulings).** *M1, MEDIUM:* with `link -> out/docs/sub`, `--report link/../filea.bin`
+  was cleaned as written (`filepath.Abs`) to a path outside the output folder, but the kernel
+  resolves it to `out/docs/filea.bin`, and with `--overwrite` the rename replaced the decoded file.
+  Now `payload.ResolveBeside`, one helper for the command line's early check and the root's check
+  and write, resolves the report's folder as written with symbolic links followed before any
+  lexical cleaning, makes it absolute, compares it with the output folder resolved the same way, and
+  the report is created or renamed at the resolved folder plus the base name, so the path checked is
+  the path written. `..` is not refused (`../reports/run.json` works); a base name of `.` or `..`,
+  or a trailing separator, is refused; a folder that does not exist gives the same errors as before;
+  Windows keeps its behaviour. Links are resolved at the time of each check: a link changed between
+  the check and the write, on the user's own machine, is out of scope. Tests:
+  `TestWithinFolderLinkThenDotDot`, `TestReportLinkThenDotDot` (with `--overwrite`, the decoded files
+  untouched), `TestReportRelativeParent`, `TestReportBadName`, `TestReportFlagLinksAndNames`. *L1,
+  LOW:* an unbounded engine limit converted to `math.MinInt64` (`int64(+Inf)` on amd64); the value
+  and the limit are now clamped to the int64 range (`TestEngineLimitUnbounded`). *L2 and L3,
+  killing tests:* `TestReportCreateExclusive` makes a file appear between the check and the create
+  (the hook `testBeforeReportCreate`) and kills a truncating create; `TestUnsupportedCodecRefused`
+  gains a short codec name holding an ESC and kills a guidance that quotes the raw name by hand.
 
 #### M8: documentation, packaging and release
 
@@ -3924,6 +3948,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   which process the sampler read in a failing run (for example by logging the sampled pid's
   executable and parent beside the figure), then fix the sampler and assert the bound under race
   again.
+- **M8 tidy: the rune-boundary cut is written twice (from the CLI fix pull request's review, L4).**
+  Cutting a codec name to 32 bytes on a character boundary is written in the root's `errors.go`
+  (`quoteCodec`) and again in `internal/cli/errors.go` (`codecGuidance`); one shared helper would do.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.

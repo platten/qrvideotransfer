@@ -83,7 +83,9 @@ type DecodeOptions struct {
 	Overwrite  bool
 	// Report is an optional path for a JSON report. Since M7 it may not be inside OutputDir, where
 	// it could replace a decoded file, nor an existing folder, nor an existing file unless
-	// Overwrite is set; Decode refuses such a path with ErrReportPath.
+	// Overwrite is set; Decode refuses such a path with ErrReportPath. The path is resolved as the
+	// kernel resolves it, its folder's symbolic links followed before "..", and the report is written
+	// at that resolved path; a base name of "." or "..", or a trailing separator, is refused too.
 	Report  string
 	Backend string
 	// UnsandboxedHEVC opts in to decoding HEVC recordings in-process with the pure-Go decoder, outside

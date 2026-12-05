@@ -10,7 +10,8 @@ with its whole package and whether the reviewer has confirmed the fix.
 
 Severities are the designer's (SECURITY.md section 10). Reviewer identifiers: R1 to R6 for the six
 surfaces in the order of section 10's list (R4 is stream to files), RA for the whole-tree review;
-M1 and M2 are the designer's names for the two medium findings.
+M1 and M2 are the designer's names for the two medium findings. "CLI PR M1" and "CLI PR L1" are
+findings of the CLI fix pull request's own independent review, named apart from the review's M1.
 
 ## Findings
 
@@ -22,6 +23,13 @@ M1 and M2 are the designer's names for the two medium findings.
 | RA F3 | Low | Payload | `internal/payload` `TestFailedExtractionLeavesNoOutputFolder` | `fix: a failed extraction removes the output folders it created` | The test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
 | M3 | Medium | Video | `internal/video` `TestTinyFrameWork`, `TestFrameWork`, `TestFrameWorkOrdinary`, `TestFastPathFrameWork` (tag `unsandboxedhevc`); `internal/cli` `TestPresetFrameWork` | `fix(video): each decoded frame counts FrameWorkPixels besides its pixels` | The tests pass with their packages, the tagged one in its tagged run; confirmed by the fix PR's independent review (test first; mutants killed) |
 | R1 F2 | Low | Video | `internal/video` `TestProbeWorkPromise`, `TestPromisedFrames` | `fix(video): a stated value too large to use counts as the most work in the probe's check` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R5 F3 | Medium | CLI and root | root `TestReportInsideOutput`, `TestReportRefusedBeforeDecode`; `internal/cli` `TestReportFlagRules`; `internal/payload` `TestWithinFolder` | `fix: the decode report replaces no decoded or existing file` | The tests pass in targeted runs; whole-package runs pending |
+| R5 F4 | Medium | CLI and root | root `TestReportReplacesExisting`, `TestReportOverwrite`; `internal/cli` `TestReportFlagRules` | `fix: the decode report replaces no decoded or existing file` | The tests pass in targeted runs; whole-package runs pending |
+| R5 F1 | Low | CLI and root | `internal/cli` `TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings` | `fix: the CLI applies SECURITY section 6's key-file rule` | The tests pass in targeted runs; whole-package runs pending |
+| R5 F2 | Low | CLI and root | root `TestEngineLimitIsLimitError`; `internal/cli` `TestVideoLimitExitCode`, `TestVideoLimitGuidance` | `fix: an engine limit is a qrvt.LimitError and exits 5` | The tests pass in targeted runs; whole-package runs pending |
+| R5 F5 | Low | CLI and root | `internal/cli` `TestJSONSpellings` | `fix: every --json spelling pflag reads as true selects JSON errors` | The tests pass in targeted runs; whole-package runs pending |
+| CLI PR M1 | Medium | CLI and root | `internal/payload` `TestWithinFolderLinkThenDotDot`; root `TestReportLinkThenDotDot`, `TestReportRelativeParent`, `TestReportBadName`; `internal/cli` `TestReportFlagLinksAndNames` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the tests pass in targeted runs; whole-package runs pending |
+| CLI PR L1 | Low | CLI and root | root `TestEngineLimitUnbounded` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the test passes in a targeted run; whole-package runs pending |
 
 **M1. The archive length was not checked against the output folder's free space.** SECURITY.md
 T4 says the archive length declared in the stream header must not exceed `--max-size` or the free
@@ -83,6 +91,46 @@ work it can state: a count of 2^40 or more, or, with no usable count, a duration
 refused from the probe as unbounded work; a rate over 1,000, with no usable count or rate, counts the
 duration at 1,000 frames a second. A file that states usable values is checked as before.
 
+**R5 F3 and F4. The decode report could replace a decoded file, or any existing file.** The report
+(`--report`, `DecodeOptions.Report`) was written with `os.WriteFile` after extraction, with no check
+against the output folder or `--overwrite`: a report path inside `-o` replaced a decoded,
+hash-checked file of the same name, against T5 and T8, and an existing file anywhere was replaced
+without `--overwrite`. **Fix** (designer's ruling): a report path inside the output folder, an
+existing folder, or an existing file without `--overwrite` is refused, by the command line before
+the decode (a usage error, exit 2) and by root `Decode` before any work and again when it writes the
+report, by an exclusive create or, with `--overwrite`, a rename (`ErrReportPath`). A behaviour change
+of the root API, ruled.
+
+**R5 F1. The command line did not apply section 6's key-file rules.** It read at most 4,096 bytes of a
+key file, so a larger file was cut, and trimmed all surrounding white space before the strict parser,
+so leading spaces, a second line ending and a lone CR were accepted. **Fix:** it reads one byte more
+and refuses a larger file, removes exactly one LF or CRLF, and checks the line with payload's parser.
+
+**R5 F2. An engine limit was not a LimitError.** A `video.LimitError` reached the command line
+unconverted and exited 1 with no guidance, against `ExitCode`'s promise of 5 for a limit. **Fix:** it
+is converted to a `qrvt.LimitError` that wraps it (additive), exit 5, with the limit guidance.
+
+**R5 F5. Some `--json` spellings gave text errors.** A usage error met before `--json=t`, `T`, `TRUE`
+or `True` was parsed was printed as text. **Fix:** every value pflag reads as true selects the JSON
+error line.
+
+**CLI PR M1. A symbolic link followed by `..` got past the report rule** (found by the CLI fix pull
+request's own independent review). With `link -> out/docs/sub`, the report path `link/../filea.bin`
+was cleaned as written to a path outside the output folder, but the kernel resolves it to
+`out/docs/filea.bin`, and with `--overwrite` the rename replaced the decoded file. **Fix**
+(designer's ruling): one helper, `payload.ResolveBeside`, used by the command line's early check and
+by root `Decode`'s check and write, resolves the report's folder, the path as written up to its last
+separator, with symbolic links followed before any lexical cleaning, makes it absolute, refuses the
+resolved file inside the resolved output folder, and the report is created or renamed at that
+resolved path, so the path checked is the path written. `..` is not refused: `../reports/run.json`
+works as before. A base name of `.` or `..`, or a trailing separator, is refused. Links are resolved
+at the time of the check; a link changed between the check and the write, on the user's own machine,
+is out of scope.
+
+**CLI PR L1. An unbounded engine limit converted to the smallest value.** `int64(math.Ceil(+Inf))`
+gives `math.MinInt64` on amd64, so an engine limit whose value is unbounded was a `LimitError` with
+a negative value. **Fix:** the value and the limit are clamped to the int64 range.
+
 ## Deferred to M8 (the release surface)
 
 | Item | Reason |
@@ -101,7 +149,7 @@ Each is assessed in its surface's fix pull request and recorded there.
 | --- | --- |
 | Two probes per recording | Assessed in the video fix PR; documented, not changed (designer's ruling). The decode's scan and the recording's decoder each probe the file, so its probes can hold a worker for up to 120 s and read up to twice the probe's read bound; SECURITY.md section 5's Probe row says so, and a cache of the first probe is on M8's performance list (DESIGN.md section 19) |
 | The guest reopens its input without limit | Fixed in the video fix PR: `fix(video): an engine instance may open its input at most 16 times`. Each open of the read-only input view took a new host file descriptor; `video.MaxInputOpens` now allows 16 opens per engine instance, beyond which the open is refused as a missing file, and a view without its counter refuses every open (`internal/video` `TestInputOpens`; SECURITY.md section 5, "Input opens per instance") |
-| No codec whitelist | Fixed in the video fix PR: `fix(video): only H.264 and HEVC recordings are read`, `fix(video): the probe checks the picture size before the codec`, `fix(video): a refused codec is an UnsupportedCodecError naming it`. Every ffmpeg job that decodes a recording passes `-codec_whitelist h264,hevc`, and the probe refuses a video stream in any other codec before decoding starts with `video.UnsupportedCodecError`, which names the codec (sanitised) and is `video.ErrUnsupported`. Tests: `internal/video` `TestCodecWhitelist`, `TestCodecWhitelistAudio`, `TestUnsupportedCodecError`; `internal/pipeline` `TestUnsupportedCodec`. ffprobe cannot be given the whitelist, since it would refuse AAC audio, so the probe's stream analysis can still reach the engine's other decoders, within the probe's time, its read cap and the WebAssembly sandbox; narrowing that is a question for M8. Review follow-ups: (LOW 1) `test: the engine refuses a decoder outside the codec whitelist` adds `TestCodecWhitelistEnforced`, which bypasses the probe's check with a forged probe and shows the engine refuses the decoder ("Codec (mpeg4) not on whitelist 'h264,hevc'"), and that 2 frames decode without the whitelist; (LOW 2) `docs: the codec whitelist names decoders, so a native ffmpeg needs the built-in ones`: a native ffmpeg (`--ffmpeg system`) without the built-in `h264` or `hevc` decoder cannot read those recordings and fails with that error, exit 1; SECURITY.md T1 and the `--ffmpeg` help say so, and whitelisting native decoder names and a guidance message for that failure are questions for M8. The CLI's exit status and guidance for `UnsupportedCodecError` come with the CLI fix PR |
+| No codec whitelist | Fixed in the video fix PR: `fix(video): only H.264 and HEVC recordings are read`, `fix(video): the probe checks the picture size before the codec`, `fix(video): a refused codec is an UnsupportedCodecError naming it`. Every ffmpeg job that decodes a recording passes `-codec_whitelist h264,hevc`, and the probe refuses a video stream in any other codec before decoding starts with `video.UnsupportedCodecError`, which names the codec (sanitised) and is `video.ErrUnsupported`. Tests: `internal/video` `TestCodecWhitelist`, `TestCodecWhitelistAudio`, `TestUnsupportedCodecError`; `internal/pipeline` `TestUnsupportedCodec`. ffprobe cannot be given the whitelist, since it would refuse AAC audio, so the probe's stream analysis can still reach the engine's other decoders, within the probe's time, its read cap and the WebAssembly sandbox; narrowing that is a question for M8. Review follow-ups: (LOW 1) `test: the engine refuses a decoder outside the codec whitelist` adds `TestCodecWhitelistEnforced`, which bypasses the probe's check with a forged probe and shows the engine refuses the decoder ("Codec (mpeg4) not on whitelist 'h264,hevc'"), and that 2 frames decode without the whitelist; (LOW 2) `docs: the codec whitelist names decoders, so a native ffmpeg needs the built-in ones`: a native ffmpeg (`--ffmpeg system`) without the built-in `h264` or `hevc` decoder cannot read those recordings and fails with that error, exit 1; SECURITY.md T1 and the `--ffmpeg` help say so, and whitelisting native decoder names and a guidance message for that failure are questions for M8. The CLI's exit status and guidance for `UnsupportedCodecError` come with the CLI fix PR. Done there: `fix: a recording refused for its codec is a refusal, exit 5` (the root's additive `UnsupportedCodecError` wrapping the engine's, exit 5, guidance naming the codec; root `TestUnsupportedCodecConverted`, `internal/cli` `TestUnsupportedCodecRefused`) |
 | `calibrate read`'s cost of LDPC decoding per capture is not stated | Assessed in its surface's fix PR |
 | A temporary folder left behind (R1) | Assessed in the video fix PR: not a defect. A run that reaches its deadline removes its folders; the folder R1 saw came from a larger run that was killed, whose cleanups never ran |
 | macOS: a dir entry of mode 0 and a file beneath its other spelling | Assessed in the payload fix PR, by reading the code; not run on macOS. With the dir entry `a` (mode 0) and the file `A/x`, `A/x` sorts first, `a` is then found existing and is not created, so its mode is never set and nothing fails. With the dir entry `A` (mode 0) and the file `a/x`, on a case-insensitive file system the last phase sets `A` to mode 0 and then opens `a`, the same folder, for the file beneath it: that fails with a permission error after every file is placed, and is not rolled back. The decode reports failure with the files in place. M2's fix refuses both manifests before anything is written |
