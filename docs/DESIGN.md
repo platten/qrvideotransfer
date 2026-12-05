@@ -3623,7 +3623,21 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   exactly that key give phases; work stays bounded by the confirmed grid. **Open M7 item, severity
   LOW:** headers that agree on the grid but differ in session, modulation or inner code can still
   key a capture, a denial of service and never wrong output; a proposal for it is planned in a
-  later M7 pull request. Of the portrait grids,
+  later M7 pull request. **Closed in M7's sixth pull request** (designer's ruling, option 1 of the
+  proposal, unanimity, in the pipeline only): every header read of the confirmed grid must name the
+  same transfer (session, modulation, inner code and frame count), or the capture is not located;
+  the diagnostics count it, reported as `ShortError.Disagreed` by decode and inspect. An ordinary
+  capture's headers agree, so it is keyed as before; the pipeline and root long runs are the
+  evidence that every preset's ordinary decode is unchanged. Tests: `TestSeeKeyAgreement` (copy 0
+  forging each field on the true grid: not located; all four forged: keyed on the forgery, another
+  transfer's capture), `TestDecodeKeyForgedMinority` (a forged copy in every fourth frame of a first
+  pass, the first capture among them, then a plain pass: decoded byte-identically, locked onto the
+  true transfer, the forged captures counted), `TestDecodeKeyForgedEvery`; `TestDecodeForgedCopy`
+  and `TestSeeConfirmedGrid` unchanged. **What remains:** a recording with a forged copy in every
+  frame still fails to decode (`TestDecodeKeyForgedEvery`: short, nothing written, every capture
+  counted as disagreeing). That is a denial of service by whoever made the recording, never wrong
+  output. A majority vote among the copies (it would need the vision package to report per-copy
+  readings) and a decoder that re-locks onto another transfer were rejected. Of the portrait grids,
   a 270 x 480 code rendered at 4 or 8 pixels a cell is not located even unforged (found while
   writing `TestDetectGridLimit`, which uses 360 x 480); not examined further here.
 - **Main red at deda2be: a module download on windows-11-arm (2026-12-04).** Main's push run for
