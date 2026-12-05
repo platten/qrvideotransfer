@@ -18,7 +18,7 @@ func mp4Box(typ string, parts ...[]byte) []byte {
 	for _, p := range parts {
 		n += len(p)
 	}
-	b := binary.BigEndian.AppendUint32(nil, uint32(n)) //nolint:gosec // test
+	b := binary.BigEndian.AppendUint32(nil, uint32(n))
 	b = append(b, typ...)
 	for _, p := range parts {
 		b = append(b, p...)
@@ -106,7 +106,7 @@ func aliasedMP4(t *testing.T, b *Embedded, w, h, perChunk, chunks int) ([]byte, 
 	for _, s := range sizes {
 		data = append(data, m[off:off+s]...)
 		fill := size - s - 4
-		data = binary.BigEndian.AppendUint32(data, uint32(fill)) //nolint:gosec // test
+		data = binary.BigEndian.AppendUint32(data, uint32(fill))
 		data = append(data, 0x0c)
 		data = append(data, bytes.Repeat([]byte{0xff}, fill-2)...)
 		data = append(data, 0x80)
@@ -115,20 +115,20 @@ func aliasedMP4(t *testing.T, b *Embedded, w, h, perChunk, chunks int) ([]byte, 
 	frames := perChunk * chunks
 	ftyp := mp4Box("ftyp", []byte("isom"), mp4U32(512), []byte("isomiso2avc1mp41"))
 	mdat := mp4Box("mdat", data)
-	dataAt := uint32(len(ftyp) + 8) //nolint:gosec // test
+	dataAt := uint32(len(ftyp) + 8)
 	unity := mp4U32(0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000)
-	mvhd := mp4Box("mvhd", mp4U32(0, 0, 0, 12, uint32(frames), 0x00010000), []byte{1, 0}, make([]byte, 10), unity, //nolint:gosec // test
+	mvhd := mp4Box("mvhd", mp4U32(0, 0, 0, 12, uint32(frames), 0x00010000), []byte{1, 0}, make([]byte, 10), unity,
 		make([]byte, 24), mp4U32(2))
-	tkhd := mp4Box("tkhd", mp4U32(3, 0, 0, 1, 0, uint32(frames), 0, 0), make([]byte, 8), unity, //nolint:gosec // test
-		mp4U32(uint32(w)<<16, uint32(h)<<16)) //nolint:gosec // test
-	mdhd := mp4Box("mdhd", mp4U32(0, 0, 0, 12, uint32(frames)), []byte{0x55, 0xc4, 0, 0}) //nolint:gosec // test
+	tkhd := mp4Box("tkhd", mp4U32(3, 0, 0, 1, 0, uint32(frames), 0, 0), make([]byte, 8), unity,
+		mp4U32(uint32(w)<<16, uint32(h)<<16))
+	mdhd := mp4Box("mdhd", mp4U32(0, 0, 0, 12, uint32(frames)), []byte{0x55, 0xc4, 0, 0})
 	hdlr := mp4Box("hdlr", mp4U32(0, 0), []byte("vide"), make([]byte, 12), []byte("VideoHandler\x00"))
 	vmhd := mp4Box("vmhd", mp4U32(1), make([]byte, 8))
 	dinf := mp4Box("dinf", mp4Box("dref", mp4U32(0, 1), mp4Box("url ", mp4U32(1))))
-	stts := mp4Box("stts", mp4U32(0, 1, uint32(frames), 1))        //nolint:gosec // test
-	stsc := mp4Box("stsc", mp4U32(0, 1, 1, uint32(perChunk), 1))   //nolint:gosec // test
-	stszN := mp4Box("stsz", mp4U32(0, uint32(size), uint32(frames))) //nolint:gosec // test
-	co := mp4U32(0, uint32(chunks))                                  //nolint:gosec // test
+	stts := mp4Box("stts", mp4U32(0, 1, uint32(frames), 1))
+	stsc := mp4Box("stsc", mp4U32(0, 1, 1, uint32(perChunk), 1))
+	stszN := mp4Box("stsz", mp4U32(0, uint32(size), uint32(frames)))
+	co := mp4U32(0, uint32(chunks))
 	for range chunks {
 		co = binary.BigEndian.AppendUint32(co, dataAt)
 	}
@@ -195,5 +195,5 @@ func TestTinyFrameWork(t *testing.T) {
 	t.Fatalf("after %v (%v), %d of %d frames decoded, %v a frame: the whole file would take about %v, "+
 		"%.0f times SECURITY.md's 5 instance-minutes per megabyte for its %d bytes",
 		el.Round(time.Millisecond), err, n, frames, per, (per * time.Duration(frames)).Round(time.Second),
-		(per * time.Duration(frames)).Seconds()/(statedSecondsPerByte*float64(len(mp4))), len(mp4))
+		(per*time.Duration(frames)).Seconds()/(statedSecondsPerByte*float64(len(mp4))), len(mp4))
 }
