@@ -2767,7 +2767,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
     a 90-minute limit per test binary; `internal/video` runs with the fast-path tag set too. qemu without binfmt is reported as NOT RUN, because tests
     that start their own binary again need binfmt. Under emulation `internal/video`'s
     `TestHostileFiles` logs instead of asserting its time threshold per hostile file (`nostsd.mp4` took
-    65 s), and `internal/vision`'s hostile cost-ratio tests (every caller of `geomCostRatio`:
+    65 s), `TestSkipPictures` its 60 s bound on the lying file's decode (about 14 s emulated against
+    2.2 s natively; its limit error, frame count, heap and resident memory stay asserted; M7's
+    sixth pull request), and `internal/vision`'s hostile cost-ratio tests (every caller of `geomCostRatio`:
     `TestDetectHostileGrid`, `TestDetectHostileGrid4K`, `TestDetectThreeHostile`,
     `TestDetectThreeHostile4K`, `TestDetectMirroredHostile4K`) log instead of asserting their ratio,
     which emulation distorts (the former 4K header claim, 2047 x 1012 alternating with 2046 x 1012,
@@ -3649,7 +3651,11 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   counts other tests' allocations, and a cleanup failure. By the designer's ruling there was no
   second `-full`; the test's emulation-awareness and keeping each failing test's full output in
   the platforms task go to a later M7 pull request. **M7's sixth pull request** keeps the full
-  output (section 17); the test's emulation-awareness is proposed there, not built.
+  output (section 17) and, by the designer's ruling, logs the test's 60 s decode bound under
+  emulation instead of asserting it, for consistency with the other wall-clock bounds (its limit
+  error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
+  **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
+  whole output will be kept.
 
 #### M8: documentation, packaging and release
 
