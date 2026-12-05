@@ -32,4 +32,14 @@ func TestStoreSizeStreamOverLimit(t *testing.T) {
 	if _, err := StoreSize(at); err != nil {
 		t.Errorf("a plan for a stream of exactly %d bytes was refused: %v", int64(MaxStreamSize), err)
 	}
+	// A Plan literal that states its stream length is held to it too; one that does not (0) keeps
+	// the check of its B and K alone.
+	small := fec.Plan{Blocks: 1, K: 1, M: 1, ShardSize: 64, Packets: 2}
+	if _, err := StoreSize(small); err != nil {
+		t.Errorf("a one-shard plan literal without a stream length was refused: %v", err)
+	}
+	small.StreamLen = MaxStreamSize + 1
+	if _, err := StoreSize(small); err == nil {
+		t.Errorf("a plan literal stating a %d-byte stream was accepted", small.StreamLen)
+	}
 }
