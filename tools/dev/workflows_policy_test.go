@@ -192,6 +192,58 @@ func TestWorkflowUnpinnedApt(t *testing.T) {
 	}
 }
 
+// TestOsslsigncodeStepVerifiesTheHash: release.yml's "Install osslsigncode" step pins the package's
+// SHA-256, checks the downloaded file against it with sha256sum -c before dpkg installs it, uses no
+// apt, and runs under a shell that stops at a failed command, so a mismatch stops the install.
+func TestOsslsigncodeStepVerifiesTheHash(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var step []string
+scan:
+	for _, l := range lines(b) {
+		switch {
+		case strings.HasPrefix(l, "      - name: Install osslsigncode"):
+			step = []string{l}
+		case step != nil && strings.HasPrefix(l, "      - "):
+			break scan
+		case step != nil:
+			step = append(step, stripComment(l))
+		}
+	}
+	if step == nil {
+		t.Fatal("release.yml has no Install osslsigncode step")
+	}
+	s := strings.Join(step, "\n")
+	if !regexp.MustCompile(`(?m)^\s+OSSLSIGNCODE_SHA256: [0-9a-f]{64}$`).MatchString(s) {
+		t.Error("the step pins no 64-hex OSSLSIGNCODE_SHA256")
+	}
+	check, install := -1, -1
+	for i, l := range step {
+		if strings.Contains(l, "sha256sum -c") && strings.Contains(l, "$OSSLSIGNCODE_SHA256") && strings.Contains(l, "$deb") {
+			check = i
+		}
+		if strings.Contains(l, "dpkg -i") && install < 0 {
+			install = i
+		}
+		if regexp.MustCompile(`\bapt(-get)?\b`).MatchString(l) {
+			t.Errorf("the step uses apt: %q", strings.TrimSpace(l))
+		}
+	}
+	switch {
+	case check < 0:
+		t.Error("the step has no sha256sum -c of $deb against $OSSLSIGNCODE_SHA256")
+	case install < 0:
+		t.Error("the step has no dpkg -i")
+	case check > install:
+		t.Error("the step installs with dpkg -i before checking the hash")
+	}
+	if !regexp.MustCompile(`(?m)^\s+shell: bash\s*$`).MatchString(s) && !strings.Contains(s, "set -e") {
+		t.Error("the step does not run under shell: bash (bash -eo pipefail) or set -e, so a failed check would not stop it")
+	}
+}
+
 // SECURITY.md section 8 once said the repository contains the script that rebuilds the embedded
 // ffmpeg from source; it does not (M8 writes it, and NOTICE defers it). The section says so and makes
 // the script a release prerequisite: no v* tag before it exists.
