@@ -3798,6 +3798,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
   (2026-12-08)"). Decide whether to pin shellcheck (and confirm actionlint's pin covers what it
   runs), so a runner or machine update cannot turn check-workflows red.
+- **The nightly workflow's leftover jobs (from M7).** The nightly workflow still carries three
+  "placeholder (M6)" jobs (full simulator matrix, 1 GB loopback with memory assertions, benchmarks
+  with regression alerts), although the owner removed M6. It also has an "extraction worst case"
+  job that shows as skipped, with its matrix name unexpanded ("${{ matrix.os }}"). Decide which
+  become real jobs and which are removed, and why the extraction job skips. No change in M7.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
