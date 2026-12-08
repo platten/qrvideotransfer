@@ -3533,6 +3533,21 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   "inspect"). The real-device check took 210-500 s per recording (about 2,300-4,800 captures at up
   to 4K, 16 threads; the public decode of recording 1, 255 s); a round-trip matrix row takes 3-14 s
   alone.
+- **Nightly red at 71c1a35: the fuzz-target listing (2026-12-07).** Main's nightly run failed in
+  the "fuzz (long)" job, step "Fuzz every target" (`scripts/test.sh fuzz -time "$FUZZTIME"`,
+  FUZZTIME 5m), about 85 s after it started. The step's whole output:
+
+  ```
+  dev: listing fuzz targets: exit status 1
+  exit status 1
+  ##[error]Process completed with exit code 1.
+  ```
+
+  The same commit, 71c1a35, passed the night before. The cause is unknown: `tools/dev` listed the
+  targets with `go test -list` and discarded that command's error output, reporting only its exit
+  status. Fixed on the CI review's branch (m7/review-ci): the fuzz and fuzz-corpus tasks now report
+  the listing's exit status and the last 4 KiB of its error output, control characters shown as
+  `?` (`TestFuzzListingFailureShowsStderr`), so a recurrence names its cause.
 - **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
   in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
   case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
