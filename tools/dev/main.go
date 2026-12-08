@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bytes"
 	"debug/buildinfo"
 	"debug/elf"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Pinned Go version (IMPLEMENTATION_PROMPT.md section 3). The other tools are pinned in tools.go.
@@ -409,16 +411,50 @@ func fuzz(args []string) error {
 		return err
 	}
 	tags = fuzzTags(tags)
-	out, err := exec.Command("go", goTest(tags, "-list", "^Fuzz", "./...")...).Output()
+	ts, err := listFuzzTargets(tags)
 	if err != nil {
-		return fmt.Errorf("listing fuzz targets: %w", err)
+		return err
 	}
-	ts := fuzzTargets(string(out))
 	err = fuzzAll(ts, func(t fuzzTarget) error {
 		return run([]string{"CGO_ENABLED=0"}, "go", goTest(tags, "-run", "^$", "-fuzz", "^"+t.name+"$", "-fuzztime", d.String(), t.pkg)...)
 	})
 	fmt.Printf("fuzzed %d targets for %s each\n", len(ts), d)
 	return err
+}
+
+// stderrTail is how much of a failed command's error output an error carries: its end, where go
+// puts the failure.
+const stderrTail = 4 << 10
+
+// commandFailure wraps the error of a command run with Output: its exit status, and the last
+// stderrTail bytes of its error output, which Output keeps in the *exec.ExitError, with control
+// characters other than newline and tab shown as '?'. The nightly fuzz run of 2026-12-07 reported
+// only "exit status 1" (DESIGN.md section 19).
+func commandFailure(what string, err error) error {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || len(bytes.TrimSpace(ee.Stderr)) == 0 {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	s := ee.Stderr
+	if len(s) > stderrTail {
+		s = s[len(s)-stderrTail:]
+	}
+	clean := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || (r >= ' ' && r != 0x7f && r != utf8.RuneError) {
+			return r
+		}
+		return '?'
+	}, strings.TrimSpace(string(s)))
+	return fmt.Errorf("%s: %w; its error output:\n%s", what, err, clean)
+}
+
+// listFuzzTargets lists the module's Fuzz targets, built with tags (fuzzTargets).
+func listFuzzTargets(tags string) ([]fuzzTarget, error) {
+	out, err := exec.Command("go", goTest(tags, "-list", "^Fuzz", "./...")...).Output()
+	if err != nil {
+		return nil, commandFailure("listing fuzz targets", err)
+	}
+	return fuzzTargets(string(out)), nil
 }
 
 // fuzzTarget is one Fuzz function and its package.

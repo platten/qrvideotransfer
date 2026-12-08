@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -27,5 +29,22 @@ func TestFuzzListingFailureShowsStderr(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCommandFailure: the error keeps the last stderrTail bytes of the output, shows control
+// characters as '?', and is the plain wrapped error without output or for an error that is not an
+// exit.
+func TestCommandFailure(t *testing.T) {
+	ee := &exec.ExitError{Stderr: []byte(strings.Repeat("a", 2*stderrTail) + "\x1b[31mboom\r\n")}
+	got := commandFailure("x", ee).Error()
+	if !strings.HasSuffix(got, "?[31mboom") || strings.Count(got, "a") > stderrTail || !strings.Contains(got, "x: ") {
+		t.Errorf("commandFailure = %q", got)
+	}
+	if got := commandFailure("x", &exec.ExitError{}).Error(); strings.Contains(got, "error output") {
+		t.Errorf("no output gave %q", got)
+	}
+	if got := commandFailure("x", errors.New("e")).Error(); got != "x: e" {
+		t.Errorf("a plain error gave %q", got)
 	}
 }
