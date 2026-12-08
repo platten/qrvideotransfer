@@ -224,8 +224,10 @@ func (d *fastDecoder) readTimestamps(name string) error {
 }
 
 // checkStream reads every NAL unit and refuses the stream unless every sequence parameter set
-// declares the probed size, 4:2:0, 8 or 10 bits as probed, at most fastMaxPixels and a buffer of at
-// most fastMaxDPB pictures in every sub-layer.
+// declares 4:2:0, 8 or 10 bits as probed, a size of at most fastMaxPixels and a buffer of at most
+// fastMaxDPB pictures in every sub-layer. It does not compare the declared size with the probed
+// size: emit enforces the probed size on each picture, and a picture of another size hands the rest
+// of the slice to the engine.
 func checkStream(r *nalReader, p probeInfo) error {
 	n := 0
 	for {
