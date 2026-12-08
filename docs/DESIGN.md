@@ -3466,7 +3466,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   81.1 MiB of open frames, under the 256 MiB cap.
 - **M7's security review of CI and release (2026-12-05).** An independent review of the workflows,
   the release job and `tools/dev`'s tool handling. Fixed, each with a regression test that failed
-  first (`tools/dev` `workflows_policy_test.go`, `TestFindRefusesUnverifiedPATH`): release.yml
+  first (`tools/dev` `workflows_policy_test.go`, `TestFindRefusesUnverifiedPATH`); not every test
+  came first: `TestVerifiedTool` came in with the F10 fix and `TestCommandFailure` with the
+  fuzz-listing fix (below), and the fix PR's independent review found two gaps, closed by
+  `TestFindChecksTheStamp` (find stopping to call `verifiedTool` passed every test) and
+  `TestOsslsigncodeStepVerifiesTheHash` (deleting the `sha256sum -c` line passed every test), each
+  shown failing with its mutant. release.yml
   installed osslsigncode, which receives the Authenticode certificate, from the runner's apt,
   unpinned (now Ubuntu 24.04's 2.8-2 package from Launchpad, SHA-256 checked, installed with
   dpkg); SECURITY.md section 8 claimed the ffmpeg rebuild script is in the repository, which it is
@@ -3606,6 +3611,11 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `<<<`; a failing ffmpeg or wasmtime still fails the step (the assignment fails under `-e`), and
   so does a missing match. **For M8:** decide whether to pin shellcheck (and confirm actionlint's
   pin covers what it runs), so a runner or machine update cannot turn check-workflows red.
+  **Guarded by review only:** the captured form at ci.yml lines 288 to 291 (an assignment from the command,
+  then `grep -q ... <<<`, never the inline `<<< "$(cmd)"`, which would let a failing ffmpeg or
+  wasmtime pass) is kept by review alone. No unit test can see it, default shellcheck does not
+  flag the inline form (SC2312 is optional), and the setup-scripts jobs only run the passing path
+  on a healthy runner.
 - **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
   in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
   case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
@@ -4073,6 +4083,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
   (2026-12-08)"). Decide whether to pin shellcheck (and confirm actionlint's pin covers what it
   runs), so a runner or machine update cannot turn check-workflows red.
+- **Enable shellcheck's optional SC2312 in the workflow check? (from M7's CI review.)** It would
+  flag a command substitution whose failure is masked, such as an inline `<<< "$(cmd)"`, which
+  today only review keeps out of ci.yml (M7, "check-workflows red from a shellcheck upgrade").
 - **The nightly workflow's leftover jobs (from M7).** The nightly workflow still carries three
   "placeholder (M6)" jobs (full simulator matrix, 1 GB loopback with memory assertions, benchmarks
   with regression alerts), although the owner removed M6. It also has an "extraction worst case"

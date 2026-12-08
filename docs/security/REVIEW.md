@@ -43,13 +43,13 @@ surface's fix pull request was open, and are fixed there.
 | CLI PR M1 | Medium | CLI and root | `internal/payload` `TestWithinFolderLinkThenDotDot`; root `TestReportLinkThenDotDot`, `TestReportRelativeParent`, `TestReportBadName`; `internal/cli` `TestReportFlagLinksAndNames` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
 | CLI PR L1 | Low | CLI and root | root `TestEngineLimitUnbounded` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
 | CLI PR N1 | Low | CLI and root | root `TestReportMissingFolder`, `TestReportWrittenWhereChecked` | `fix: root refuses a report whose folder does not exist, before decoding` | Found by the CLI fix PR's re-review; the tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
-| R6 osslsigncode | Medium | CI and release | `tools/dev` `TestWorkflowUnpinnedApt` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmation by the fix PR's independent review pending |
-| R6 ffmpeg script | Medium | CI and release | `tools/dev` `TestSecurityFfmpegScriptNotClaimed` | `docs: SECURITY section 8 states the ffmpeg script is not yet in the repository, and the CI controls` | The tests pass with their package; confirmation by the fix PR's independent review pending |
-| R6 policy | Low | CI and release | `tools/dev` `TestWorkflowPRTargetFlowMapping`, `TestWorkflowPrivilegedTriggers`, `TestWorkflowJobLevelBlanketPermissions`, `TestWorkflowGoInstallContinuation`, `TestWorkflowQuotedUsesKey`, `TestWorkflowActionInputLatest` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmation by the fix PR's independent review pending |
-| R6 F9 | Low | CI and release | `tools/dev` `TestWorkflowContainerImagePinned` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmation by the fix PR's independent review pending |
-| R6 F10 | Low | CI and release | `tools/dev` `TestFindRefusesUnverifiedPATH`, `TestVerifiedTool` | `fix(tools): use only the pinned tools install-tools verified` | The tests pass with their package; confirmation by the fix PR's independent review pending |
-| CI nightly | Low | CI and release | `tools/dev` `TestFuzzListingFailureShowsStderr`, `TestCommandFailure` | `fix: report the fuzz-target listing's stderr and exit status` | Found on main's nightly run of 2026-12-07; the tests pass with their package; confirmation by the fix PR's independent review pending |
-| CI SC2337 | Low | CI and release | `go run ./tools/dev check-workflows` (actionlint with shellcheck 0.12.0) | `fix(ci): no grep -q on a pipe under pipefail in the setup check (SC2337)` | Found by a shellcheck upgrade on the development machine (2026-12-08); check-workflows passes; confirmation by the fix PR's independent review pending |
+| R6 osslsigncode | Medium | CI and release | `tools/dev` `TestWorkflowUnpinnedApt`, `TestOsslsigncodeStepVerifiesTheHash` (added after the fix PR's independent review) | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 ffmpeg script | Medium | CI and release | `tools/dev` `TestSecurityFfmpegScriptNotClaimed` | `docs: SECURITY section 8 states the ffmpeg script is not yet in the repository, and the CI controls` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 policy | Low | CI and release | `tools/dev` `TestWorkflowPRTargetFlowMapping`, `TestWorkflowPrivilegedTriggers`, `TestWorkflowJobLevelBlanketPermissions`, `TestWorkflowGoInstallContinuation`, `TestWorkflowQuotedUsesKey`, `TestWorkflowActionInputLatest` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 F9 | Low | CI and release | `tools/dev` `TestWorkflowContainerImagePinned` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 F10 | Low | CI and release | `tools/dev` `TestFindRefusesUnverifiedPATH`, `TestVerifiedTool` (with the fix), `TestFindChecksTheStamp` (added after the fix PR's independent review) | `fix(tools): use only the pinned tools install-tools verified` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CI nightly | Low | CI and release | `tools/dev` `TestFuzzListingFailureShowsStderr`, `TestCommandFailure` (with the fix) | `fix: report the fuzz-target listing's stderr and exit status` | Found on main's nightly run of 2026-12-07; the tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CI SC2337 | Low | CI and release | `go run ./tools/dev check-workflows` (actionlint with shellcheck 0.12.0); the captured form is kept by review only (DESIGN.md section 19) | `fix(ci): no grep -q on a pipe under pipefail in the setup check (SC2337)` | Found by a shellcheck upgrade on the development machine (2026-12-08); check-workflows passes; confirmed by the fix PR's independent review |
 
 **M1. The archive length was not checked against the output folder's free space.** SECURITY.md
 T4 says the archive length declared in the stream header must not exceed `--max-size` or the free
@@ -223,7 +223,9 @@ binaries, with `apt-get install -y osslsigncode`: whatever version the runner's 
 day, with no version and no checksum. **Fix:** the step downloads Ubuntu 24.04's osslsigncode 2.8-2
 package from Launchpad, checks it against its pinned SHA-256 and installs it with `dpkg -i`, which
 fetches nothing else; its libraries are on the runner image. The workflow policy refuses an apt
-install without an exact version in any workflow.
+install without an exact version in any workflow. The fix PR's independent review found that
+deleting the step's `sha256sum -c` line passed every test; `TestOsslsigncodeStepVerifiesTheHash`
+now requires the pin, the check of the downloaded file before `dpkg -i`, no apt, and `shell: bash`.
 
 **R6 ffmpeg script. SECURITY.md claimed a script the repository does not hold.** Section 8 said the
 repository contains the script that rebuilds the embedded ffmpeg from source. It does not, and NOTICE
@@ -251,7 +253,9 @@ downloaded or hashed ran as golangci-lint, GoReleaser, syft, actionlint, go-lice
 the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and `find` uses only that copy in
 GOBIN, hashed at each use; PATH is not searched. Every machine runs `install-tools` once after this
 change. Anyone who can write GOBIN can forge the stamp: this keeps a stray binary on PATH out, not
-an attacker out of GOBIN.
+an attacker out of GOBIN. The fix PR's independent review found that `find` could stop calling the
+check with every test passing; `TestFindChecksTheStamp` now has `find` refuse a GOBIN copy with no
+stamp, a wrong SHA-256 or a rewritten binary, and accept a correctly stamped one.
 
 **CI nightly. A failed fuzz-target listing gave no cause.** Main's nightly run of 2026-12-07 failed in
 its long fuzz job with only "dev: listing fuzz targets: exit status 1", at a commit that had passed
