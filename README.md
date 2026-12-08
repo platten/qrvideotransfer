@@ -24,6 +24,10 @@ scripts/build.sh -all       # static builds for the five targets into dist/
 
 On Windows use the `.ps1` scripts. All scripts are thin wrappers around `go run ./tools/dev <task>`.
 
+Every machine needs `go run ./tools/dev install-tools` once (setup.sh runs it): lint and the other
+tasks use only the project's pinned tools as install-tools installed them, stamped and hashed, never
+a copy found on PATH. With GOBIN set, it installs there, and lint must be given the same GOBIN.
+
 ## Platforms
 
 Linux and Windows on amd64 and arm64, and macOS on Apple silicon (arm64). macOS Intel is not

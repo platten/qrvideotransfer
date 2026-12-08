@@ -2715,9 +2715,12 @@ linux/amd64. darwin/arm64 and Windows were not run.
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
   tool in GOBIN the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and every task
-  that runs a tool hashes it against that record first; PATH is no longer searched. The cost: a
-  developer whose tools came from elsewhere (a package manager, an earlier install-tools) runs
-  `go run ./tools/dev install-tools` once, a few seconds of downloads, and each use hashes the
+  that runs a tool hashes it against that record first; PATH is no longer searched. Every machine
+  needs `go run ./tools/dev install-tools` once after this change; it installs only the project's
+  pinned tools, stamped; with GOBIN set, it installs there and lint must be given the same GOBIN
+  (agents set GOBIN to a scratchpad folder and pass it to install-tools, lint, check-tools and
+  vulncheck; no agent writes to the shared `~/go/bin`; designer's ruling). The cost: a few
+  seconds of downloads for that one run, and each use hashes the
   binary (about 0.1 s for GoReleaser's 126 MB, the largest, on the development machine). The
   licence check (go-licenses) allows only licences whose
   code may be distributed under GPL-3.0-or-later; GPL-2.0 is not on the list, because the tool cannot
