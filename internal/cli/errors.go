@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"unicode/utf8"
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/frame"
+	"github.com/platten/qrvideotransfer/internal/video"
 )
 
 // Exit codes, returned by [ExitCode].
@@ -39,8 +42,9 @@ func (e *guidedError) Unwrap() error { return e.err }
 
 // ExitCode maps an error returned by [Execute] to the process exit code: 0 for none, 2 for a bad
 // command line, 3 when a decode lacks data (record more and try again), 4 for a wrong passphrase
-// or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, an
-// unsupported version), 130 when stopped by the user and 1 otherwise.
+// or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, including
+// a limit of the video engine, an unsupported version, a video codec qrvt does not read), 130 when
+// stopped by the user and 1 otherwise.
 func ExitCode(err error) int {
 	var (
 		usage  *usageError
@@ -49,11 +53,14 @@ func ExitCode(err error) int {
 		limit  *qrvt.LimitError
 		ver    *qrvt.UnsupportedVersionError
 		cal    *qrvt.CalibrationError
+		engine *video.LimitError
+		codec  *video.UnsupportedCodecError
+		qcodec *qrvt.UnsupportedCodecError
 	)
 	switch {
 	case err == nil:
 		return 0
-	case errors.As(err, &usage):
+	case errors.As(err, &usage), errors.Is(err, qrvt.ErrReportPath): // the report path, checked again when written
 		return exitUsage
 	case errors.Is(err, context.Canceled):
 		return exitInterrupted
@@ -66,10 +73,26 @@ func ExitCode(err error) int {
 		return exitShort
 	case errors.Is(err, qrvt.ErrWrongPassphrase), errors.Is(err, qrvt.ErrBadSignature), errors.Is(err, qrvt.ErrMissingSignature):
 		return exitAuth
-	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver):
+	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver), errors.As(err, &engine), errors.As(err, &codec),
+		errors.As(err, &qcodec):
 		return exitRefused
 	}
 	return exitFailure
+}
+
+// engineTimeLimits are the limits of the video engine on time, which a busy computer can reach as
+// well as a hostile input.
+var engineTimeLimits = map[string]bool{"EngineStallTimeout": true, "EngineProbeTime": true, "EngineLoadLimit": true}
+
+// limitGuidance is the guidance of a limit named name that flag raises ("" when none does).
+func limitGuidance(name, flag string) string {
+	switch {
+	case flag != "":
+		return "If you expect a transfer this large, raise the limit with " + flag + "."
+	case engineTimeLimits[name]:
+		return "No flag raises it: the input is unusual, damaged or hostile, or the computer was too busy to run the video engine."
+	}
+	return "No flag raises it: the input is unusual, damaged or hostile."
 }
 
 // guide adds failure guidance (DESIGN.md section 13) to the typed errors of the root package, as
@@ -91,6 +114,9 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		limit  *qrvt.LimitError
 		ver    *qrvt.UnsupportedVersionError
 		cal    *qrvt.CalibrationError
+		engine *video.LimitError
+		qcodec *qrvt.UnsupportedCodecError
+		codec  *video.UnsupportedCodecError // one that did not pass through the root's conversion
 		g      string
 	)
 	switch {
@@ -118,11 +144,9 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 			"available. Nothing was written. Free some space, or choose an output folder on a disk with more room.",
 			sizeText(limit.Value), sizeText(limit.Max))
 	case errors.As(err, &limit):
-		if limit.Flag != "" {
-			g = "If you expect a transfer this large, raise the limit with " + limit.Flag + "."
-		} else {
-			g = "No flag raises it: the input is unusual, damaged or hostile."
-		}
+		g = limitGuidance(limit.Limit, limit.Flag)
+	case errors.As(err, &engine): // an engine limit that did not pass through the root's conversion
+		g = limitGuidance(engine.Limit, "")
 	case errors.Is(err, frame.ErrDescriptor):
 		// Codeword 0 decoded, but the stream descriptor it holds was refused (FORMAT.md section 10):
 		// its CRC, or a field against the frame header. The error and exit 1 stay (designer's ruling,
@@ -130,6 +154,10 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		g = "The stream descriptor was read but is not one qrvt can read: the video was made by another program or a newer " +
 			"qrvt, or was altered. Nothing was written. Check that the video playing is one qrvt encode wrote, and update " +
 			"qrvt if a newer one made it."
+	case errors.As(err, &qcodec):
+		g = codecGuidance(qcodec.Codec)
+	case errors.As(err, &codec):
+		g = codecGuidance(codec.Codec)
 	case errors.As(err, &ver):
 		g = fmt.Sprintf("The video uses %s %d, which this qrvt cannot read: it was made by a newer qrvt or another program. "+
 			"Update qrvt, or use the program that made the video.", ver.What, ver.Value)
@@ -144,6 +172,21 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		return err
 	}
 	return &guidedError{err, g}
+}
+
+// codecGuidance is the guidance for a recording refused for its video codec (designer's ruling
+// (b), M7): the codec found, quoted and cut to 32 bytes, as it comes from the file; that qrvt reads
+// H.264 and HEVC only; and to record with a camera setting that gives one of them.
+func codecGuidance(codec string) string {
+	if len(codec) > 32 {
+		i := 32
+		for i > 0 && !utf8.RuneStart(codec[i]) {
+			i--
+		}
+		codec = codec[:i]
+	}
+	return fmt.Sprintf("The recording's video is in the codec %s; qrvt reads H.264 and HEVC recordings only. Nothing was written. "+
+		"Change the camera's recording format to one that gives H.264 or HEVC video, and record again.", strconv.Quote(codec))
 }
 
 // sizeText writes a byte count for a person: the bytes, and in KiB, MiB or GiB from 1 KiB.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/platten/qrvideotransfer/internal/calib"
@@ -65,6 +66,8 @@ func convertError(err error) error {
 		unsafe  *payload.UnsafeArchiveError
 		version *payload.UnsupportedVersionError
 		limit   *payload.LimitError
+		engine  *video.LimitError
+		codec   *video.UnsupportedCodecError
 	)
 	switch {
 	case err == nil:
@@ -77,6 +80,10 @@ func convertError(err error) error {
 		return &UnsupportedVersionError{What: version.What, Value: int(version.Value)}
 	case errors.As(err, &limit):
 		return &LimitError{Limit: limit.Limit, Value: limit.Value, Max: limit.Max, Flag: limit.Flag}
+	case errors.As(err, &engine):
+		return engineLimitError(engine)
+	case errors.As(err, &codec):
+		return &UnsupportedCodecError{Codec: codec.Codec, cause: codec}
 	case errors.Is(err, payload.ErrWrongPassphrase), errors.Is(err, payload.ErrPassphraseRequired):
 		return fmt.Errorf("%w: %w", ErrWrongPassphrase, err)
 	case errors.Is(err, payload.ErrBadSignature):
@@ -85,6 +92,28 @@ func convertError(err error) error {
 		return fmt.Errorf("%w: %w", ErrMissingSignature, err)
 	}
 	return err
+}
+
+// engineLimitError is the LimitError of a limit of the video engine (SECURITY.md section 5): its
+// name, the value rounded up and the limit rounded down, so that the value still exceeds it, no
+// flag, and the engine's error wrapped, whose message it keeps.
+func engineLimitError(e *video.LimitError) *LimitError {
+	return &LimitError{Limit: e.Limit, Value: clampInt64(math.Ceil(e.Value)), Max: clampInt64(math.Floor(e.Max)), cause: e}
+}
+
+// clampInt64 converts a whole float64 to int64, clamped to its range: +Inf, an unbounded value,
+// and anything at or over 2^63 give math.MaxInt64 (a plain conversion gives math.MinInt64 on
+// amd64), -Inf and anything below give math.MinInt64, and NaN gives 0.
+func clampInt64(v float64) int64 {
+	switch {
+	case math.IsNaN(v):
+		return 0
+	case v >= math.MaxInt64: // float64(math.MaxInt64) is 2^63
+		return math.MaxInt64
+	case v <= math.MinInt64:
+		return math.MinInt64
+	}
+	return int64(v)
 }
 
 // convertShort turns the pipeline's ShortError into a NotEnoughDataError with its diagnostics, or,

@@ -1512,10 +1512,26 @@ qrvt profiles | version | completion | man
   `CapturesRecorded`, and the events schema is unchanged.
 - **Output folder and inputs.** `-o` is required by every command that writes. Inputs, recordings, key
   files and `--ffmpeg` paths are checked before any work starts; every bad flag is a usage error naming
-  the flag, the value and the accepted range.
+  the flag, the value and the accepted range. A key file follows SECURITY.md section 6 exactly: at
+  most 4 KiB, the key line and at most one line ending, LF or CRLF, checked by the parser the root
+  package uses (M7, review 5). `--report` may not be inside the output folder, as written or through
+  a symbolic link, where it could replace a decoded file, nor an existing file without
+  `--overwrite`; both are usage errors before the decode, and root `Decode` checks the same again
+  when it writes the report (`ErrReportPath`, which exits 2 as well; M7, review 5; a behaviour
+  change of the root API, section 14). The path is resolved as the kernel will resolve it: its
+  folder, as written, with symbolic links followed before any lexical cleaning, so `link/..` is the
+  parent of the link's target, and the report is written at that resolved path; `..` itself is
+  allowed (`--report ../reports/run.json`), and a base name of `.` or `..`, or a trailing
+  separator, is a usage error. Links are resolved at the time of the check; one changed before the
+  write, on the user's own machine, is out of scope. A usage error met before `--json` is parsed is the JSON
+  error line for every spelling pflag reads as true (`--json`, `--json=1`, `t`, `T`, `true`, `TRUE`,
+  `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
   and try again); 4 wrong passphrase, or a bad or missing signature; 5 input refused (unsafe archive, a
-  limit, an unsupported version); 130 stopped by the user.
+  limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version,
+  a recording whose video codec is not H.264 or HEVC since M7); 130 stopped by the user. A refused
+  codec's guidance names the codec found, says qrvt reads H.264 and HEVC recordings only and says to
+  change the camera's recording format.
 - **Help.** Each flag has a long description, default, range and example. `--help`, the man page and the
   website are generated from one definition (cobra with fang), so they cannot drift.
 - **Failure guidance.** A decode that falls short says what is missing, with its numbers, in one
@@ -1822,7 +1838,7 @@ type DecodeOptions struct {
     MaxSize          int64
     MaxEntries       int      // manifest entries that may be unpacked (flag --max-entries); 0: DefaultMaxEntries (100,000) and DefaultMaxManifestBytes (6,710,886); N: N x 64 MiB / 1,000,000 bytes of manifest, rounded down; at most 1,000,000 and 64 MiB
     Overwrite        bool
-    Report           string   // optional path for a JSON report
+    Report           string   // optional path for a JSON report; not inside OutputDir, not an existing file unless Overwrite (M7: ErrReportPath)
     Backend          string
     UnsandboxedHEVC  bool     // opt-in pure-Go HEVC decoding outside the sandbox
     Workers          int
@@ -1842,6 +1858,25 @@ type Event struct {
 
 Errors are typed so a caller can act on them: not enough data (with the shortfall per block), wrong
 passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupported version.
+
+**M7, security review 5 (additive, and one ruled behaviour change).** A limit of the video engine
+(SECURITY.md section 5) is a `*LimitError` too: its name, the value rounded up and the limit rounded
+down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
+message it keeps; before, it was returned as the engine's own error. The new sentinel
+`ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
+designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the kernel resolves it,
+symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
+existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
+before any work and again when it writes the report, which it creates exclusively or, with
+`Overwrite`, renames over the old file, at the resolved path. A `Report` path whose folder does not
+exist is refused the same way, before any decoding (the re-review's N1, a small behaviour change:
+before, `Decode` decoded and the write failed afterwards, and `missing/../r.json` was written as
+`r.json`). Before, it wrote the report over whatever was there after
+extraction, which could replace a decoded, hash-checked file. A refusal at write time comes after the
+files were placed; they stay. A recording whose video codec is not H.264 or HEVC is an
+`*UnsupportedCodecError` (additive; `Codec`, the name the probe reported, and the engine's
+`video.UnsupportedCodecError` wrapped, so it is still `video.ErrUnsupported`; build it with keyed
+fields), from `Decode`, `Inspect` and `AnalyzeCalibration`.
 
 Key internal interfaces. The signatures below fix the shape. The field lists of the types they name are
 written in milestone M0 and may still grow, by the orchestrator's decision only, until the end of M2;
@@ -3851,6 +3886,66 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   attempts, 4 x (C1 + C2 + C3), are stated in section 9.5. The review's decoy-finder cost case (8
   decoys of a 4K preset frame's finder) passed at 6.96 times the cost reference against its bound
   of 10 and took 11.5 s, so it was not kept.
+- **Security review 5, the command line and the root package (M7, 2026-12-05).** Five findings of
+  the independent review, each with a regression test committed failing first. **F3 and F4
+  (MEDIUM, designer's ruling on the proposal):** the decode report was written with `os.WriteFile`
+  after extraction, so a `--report` inside `-o` replaced a decoded, hash-checked file of the same
+  name, and any existing file was replaced without `--overwrite`. Now a report path inside the
+  output folder (as written or through a symbolic link, `payload.WithinFolder`), an existing
+  folder, or an existing file without `--overwrite` is refused: by the command line before the
+  decode, a usage error (exit 2), and by root `Decode` before any work and again when it writes
+  the report, by an exclusive create or, with `--overwrite`, a rename of a new file over the old
+  (`ErrReportPath`, which the command line also maps to exit 2); a root API behaviour change
+  (section 14). Tests: `TestReportInsideOutput`, `TestReportReplacesExisting`,
+  `TestReportRefusedBeforeDecode`, `TestReportOverwrite`, `TestReportFlagRules`,
+  `TestWithinFolder`. **F1 (LOW):** the command line read 4,096 bytes of a key file and trimmed
+  all white space, so it accepted what SECURITY.md section 6 refuses; it now reads one byte more,
+  refuses a larger file, removes one LF or CRLF and checks the line with payload's parser
+  (`TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings`). **F2 (LOW):** an
+  engine limit reached the command line as `video.LimitError` and exited 1 with no guidance; it is
+  now a `qrvt.LimitError` wrapping it (additive), exit 5, with the limit guidance, which for the
+  limits on time also names a busy computer (`TestEngineLimitIsLimitError`,
+  `TestVideoLimitExitCode`, `TestVideoLimitGuidance`). **F5 (LOW):** a usage error met before
+  `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
+  true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
+  warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
+  output, so it stays (designer's ruling). No FORMAT change; no golden changed. **The refused
+  codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix merged):**
+  the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
+  naming the codec, which wraps it, and the command line refuses it as input it does not read, exit
+  5, as an unsupported version is, with guidance that names the codec found (quoted, cut to 32
+  bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
+  the camera's recording format (`TestUnsupportedCodecConverted` through a fake backend whose probe
+  returns the error, `TestUnsupportedCodecRefused` in the plain and `--json` forms). Before, it
+  exited 1 with the engine's message and no guidance. **The pull request's own independent review
+  (designer's rulings).** *M1, MEDIUM:* with `link -> out/docs/sub`, `--report link/../filea.bin`
+  was cleaned as written (`filepath.Abs`) to a path outside the output folder, but the kernel
+  resolves it to `out/docs/filea.bin`, and with `--overwrite` the rename replaced the decoded file.
+  Now `payload.ResolveBeside`, one helper for the command line's early check and the root's check
+  and write, resolves the report's folder as written with symbolic links followed before any
+  lexical cleaning, makes it absolute, compares it with the output folder resolved the same way, and
+  the report is created or renamed at the resolved folder plus the base name, so the path checked is
+  the path written. `..` is not refused (`../reports/run.json` works); a base name of `.` or `..`,
+  or a trailing separator, is refused; a folder that does not exist is refused, by the command line
+  as before and, since the re-review's N1, by root `Decode` before any decoding (it used to decode
+  and fail at the write, and wrote `missing/../r.json` as `r.json`; `TestReportMissingFolder`). On
+  Windows a link followed by `..` is now also resolved through the link, the safe direction; that
+  is not verified on a Windows machine, as the symbolic-link tests skip on Windows, where the Windows
+  legs of `-full` and CI run the tests without links. Links are resolved at the time of each check: a link changed between
+  the check and the write, on the user's own machine, is out of scope. Tests:
+  `TestWithinFolderLinkThenDotDot`, `TestReportLinkThenDotDot` (with `--overwrite`, the decoded files
+  untouched), `TestReportRelativeParent`, `TestReportBadName`, `TestReportFlagLinksAndNames`. *L1,
+  LOW:* an unbounded engine limit converted to `math.MinInt64` (`int64(+Inf)` on amd64); the value
+  and the limit are now clamped to the int64 range (`TestEngineLimitUnbounded`). *L2 and L3,
+  killing tests:* `TestReportCreateExclusive` makes a file appear between the check and the create
+  (the hook `testBeforeReportCreate`) and kills a truncating create; `TestUnsupportedCodecRefused`
+  gains a short codec name holding an ESC and kills a guidance that quotes the raw name by hand.
+  *Re-review, N1, LOW:* root `checkReport` ignored whether the report's folder exists, so a report
+  in a missing folder failed only after the decode, and `missing/../r.json` was written as `r.json`,
+  the path cleaned as written; root now refuses it before any decoding with `ErrReportPath`, as the
+  command line does (`TestReportMissingFolder`). `TestReportWrittenWhereChecked` repoints a link in
+  `testBeforeReportCreate` and checks that the `Overwrite` rename goes to the path checked; it kills
+  a rename to the raw path.
 
 #### M8: documentation, packaging and release
 
@@ -3904,6 +3999,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   which process the sampler read in a failing run (for example by logging the sampled pid's
   executable and parent beside the figure), then fix the sampler and assert the bound under race
   again.
+- **M8 tidy: the rune-boundary cut is written twice (from the CLI fix pull request's review, L4).**
+  Cutting a codec name to 32 bytes on a character boundary is written in the root's `errors.go`
+  (`quoteCodec`) and again in `internal/cli/errors.go` (`codecGuidance`); one shared helper would do.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
