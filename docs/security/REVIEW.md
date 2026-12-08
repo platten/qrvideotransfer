@@ -14,6 +14,11 @@ M1 and M2 are the designer's names for the two medium findings. "CLI PR M1", "CL
 "CLI PR N1" are findings of the CLI fix pull request's own independent review and re-review, named
 apart from the review's M1.
 
+The CI and release surface's rows (R6) name their findings by subject: "R6 osslsigncode", "R6
+ffmpeg script", "R6 policy" (the workflow-policy checker's gaps), R6 F9 and R6 F10 as the reviewer
+numbered them. "CI nightly" and "CI SC2337" were not review findings: they were found while that
+surface's fix pull request was open, and are fixed there.
+
 ## Findings
 
 | ID | Severity | Surface | Test | Fix | Confirmation |
@@ -38,6 +43,13 @@ apart from the review's M1.
 | CLI PR M1 | Medium | CLI and root | `internal/payload` `TestWithinFolderLinkThenDotDot`; root `TestReportLinkThenDotDot`, `TestReportRelativeParent`, `TestReportBadName`; `internal/cli` `TestReportFlagLinksAndNames` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
 | CLI PR L1 | Low | CLI and root | root `TestEngineLimitUnbounded` | `fix: resolve the report path as the kernel does, then write to it` | Found by the CLI fix PR's own independent review; the test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
 | CLI PR N1 | Low | CLI and root | root `TestReportMissingFolder`, `TestReportWrittenWhereChecked` | `fix: root refuses a report whose folder does not exist, before decoding` | Found by the CLI fix PR's re-review; the tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 osslsigncode | Medium | CI and release | `tools/dev` `TestWorkflowUnpinnedApt`, `TestOsslsigncodeStepVerifiesTheHash` (added after the fix PR's independent review) | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 ffmpeg script | Medium | CI and release | `tools/dev` `TestSecurityFfmpegScriptNotClaimed` | `docs: SECURITY section 8 states the ffmpeg script is not yet in the repository, and the CI controls` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 policy | Low | CI and release | `tools/dev` `TestWorkflowPRTargetFlowMapping`, `TestWorkflowPrivilegedTriggers`, `TestWorkflowJobLevelBlanketPermissions`, `TestWorkflowGoInstallContinuation`, `TestWorkflowQuotedUsesKey`, `TestWorkflowActionInputLatest` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 F9 | Low | CI and release | `tools/dev` `TestWorkflowContainerImagePinned` | `fix(ci): pin osslsigncode and close the workflow policy's gaps` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R6 F10 | Low | CI and release | `tools/dev` `TestFindRefusesUnverifiedPATH`, `TestVerifiedTool` (with the fix), `TestFindChecksTheStamp` (added after the fix PR's independent review) | `fix(tools): use only the pinned tools install-tools verified` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CI nightly | Low | CI and release | `tools/dev` `TestFuzzListingFailureShowsStderr`, `TestCommandFailure` (with the fix) | `fix: report the fuzz-target listing's stderr and exit status` | Found on main's nightly run of 2026-12-07; the tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| CI SC2337 | Low | CI and release | `go run ./tools/dev check-workflows` (actionlint with shellcheck 0.12.0); the captured form is kept by review only (DESIGN.md section 19) | `fix(ci): no grep -q on a pipe under pipefail in the setup check (SC2337)` | Found by a shellcheck upgrade on the development machine (2026-12-08); check-workflows passes; confirmed by the fix PR's independent review |
 
 **M1. The archive length was not checked against the output folder's free space.** SECURITY.md
 T4 says the archive length declared in the stream header must not exceed `--max-size` or the free
@@ -205,11 +217,64 @@ report path whose folder does not exist with `ErrReportPath`, before any decodin
 line does; a small behaviour change of the root API, an early refusal where there was a late write
 error.
 
+**R6 osslsigncode. The release job installed its signing tool unpinned.** release.yml installed
+osslsigncode, which receives the Authenticode certificate and its password and signs the Windows
+binaries, with `apt-get install -y osslsigncode`: whatever version the runner's mirror served that
+day, with no version and no checksum. **Fix:** the step downloads Ubuntu 24.04's osslsigncode 2.8-2
+package from Launchpad, checks it against its pinned SHA-256 and installs it with `dpkg -i`, which
+fetches nothing else; its libraries are on the runner image. The workflow policy refuses an apt
+install without an exact version in any workflow. The fix PR's independent review found that
+deleting the step's `sha256sum -c` line passed every test; `TestOsslsigncodeStepVerifiesTheHash`
+now requires the pin, the check of the downloaded file before `dpkg -i`, no apt, and `shell: bash`.
+
+**R6 ffmpeg script. SECURITY.md claimed a script the repository does not hold.** Section 8 said the
+repository contains the script that rebuilds the embedded ffmpeg from source. It does not, and NOTICE
+defers it. **Fix:** section 8 says the script is not yet in the repository and is a release
+prerequisite: no `v*` tag is made before it exists. Writing the script is deferred to M8 (below).
+
+**R6 policy. The workflow-policy checker had gaps.** Nothing in the reviewed workflows was exposed,
+but the checker missed: `pull_request_target` written as a flow mapping; the triggers that run with
+the repository's secrets on an event any user or a fork's run can cause (`workflow_run`,
+`issue_comment` and the like); job-level `read-all` and `write-all`; a `go install`, `go run` or
+`go get` at an inexact version split by a `\` continuation or a folded `run: >-`; a quoted `uses` key;
+and goreleaser-action with `version: latest`, a range or no version. **Fix:** the checker refuses
+each of these; it refuses `workflow_run`, `issue_comment`, `issues`, `discussion`,
+`discussion_comment`, `fork` and `watch` outright. No existing workflow used any of them. It remains
+a line-based check, not a YAML parser (SECURITY.md section 8).
+
+**R6 F9. Job containers and service images were not checked for a digest.** A `container:` or a
+`services:` image is pulled like a `docker://` step, which was checked, but these were not, so a tag
+that moves passed. **Fix:** each must end in `@sha256:` and a 64-digit digest; an expression fails.
+
+**R6 F10. The pinned tools were found on PATH by their version output.** `tools/dev`'s `find`
+accepted any executable on PATH whose version output named the pinned version, so a binary never
+downloaded or hashed ran as golangci-lint, GoReleaser, syft, actionlint, go-licenses or govulncheck.
+**Fix** (designer's ruling on the tool folder): `install-tools` records beside each tool it installs
+the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and `find` uses only that copy in
+GOBIN, hashed at each use; PATH is not searched. Every machine runs `install-tools` once after this
+change. Anyone who can write GOBIN can forge the stamp: this keeps a stray binary on PATH out, not
+an attacker out of GOBIN. The fix PR's independent review found that `find` could stop calling the
+check with every test passing; `TestFindChecksTheStamp` now has `find` refuse a GOBIN copy with no
+stamp, a wrong SHA-256 or a rewritten binary, and accept a correctly stamped one.
+
+**CI nightly. A failed fuzz-target listing gave no cause.** Main's nightly run of 2026-12-07 failed in
+its long fuzz job with only "dev: listing fuzz targets: exit status 1", at a commit that had passed
+the night before; `tools/dev` discarded the listing command's error output. **Fix:** the fuzz and
+fuzz-corpus tasks report the listing's exit status and the last 4 KiB of its error output, control
+characters shown as `?`. The 2026-12-07 cause remains unknown (DESIGN.md section 19).
+
+**CI SC2337. A grep -q read a pipe under pipefail.** shellcheck 0.12.0 reported SC2337 twice in
+ci.yml's setup-scripts version check (line 279), where `ffmpeg ... | grep -q` and
+`wasmtime --version | grep -q` ran under bash's pipefail: grep can exit at its first match and the
+writer's SIGPIPE fail the step. **Fix:** each output is captured into a variable and read with
+`<<<`, with the same pass and fail conditions. Pinning shellcheck is an M8 question (DESIGN.md
+section 19).
+
 ## Deferred to M8 (the release surface)
 
 | Item | Reason |
 | --- | --- |
-| The script that rebuilds the embedded ffmpeg from source | SECURITY.md section 8 says the repository contains it, and it does not yet. It is a release prerequisite: no `v*` tag is pushed before it exists |
+| The script that rebuilds the embedded ffmpeg from source | SECURITY.md section 8 said the repository contains it, and it does not yet; section 8 now says so (R6 ffmpeg script). It is a release prerequisite: no `v*` tag is pushed before it exists |
 | release-please falls back to `github.token` | A release-workflow change, made with the rest of the release surface in M8 |
 | The goreleaser action's binary is not checked against a hash | A release-workflow change, made with the rest of the release surface in M8 |
 | SECURITY.md does not name the identity that signs releases | Stated when the release signing is set up in M8, so that it names the real identity |

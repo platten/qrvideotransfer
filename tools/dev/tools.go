@@ -24,7 +24,9 @@ import (
 // tool is a pinned developer tool. A tool with an asset is downloaded from its GitHub release and
 // checked against the pinned SHA-256 of that archive (from the release's checksum file, recorded
 // on 2026-11-13); this takes seconds, where building golangci-lint and GoReleaser from source took
-// minutes on CI runners. A tool without an asset is built with go install.
+// minutes on CI runners. A tool without an asset is built with go install. install-tools records
+// beside each tool it installs the pin and the installed binary's SHA-256 (writeStamp), and find
+// uses only that copy, still unchanged: never a binary found on PATH.
 type tool struct {
 	name, version string
 	// pkg is the go install path, used when no asset is pinned.
@@ -176,31 +178,70 @@ func hasVersionToken(out, version string) bool {
 	return false
 }
 
-// toolCandidates lists where to look for a tool: first the GOBIN copy that install-tools
-// installed and verified, then whatever is on PATH.
-func toolCandidates(name, dir string, lookPath func(string) (string, error)) []string {
-	first := filepath.Join(dir, exe(name))
-	out := []string{first}
-	if p, err := lookPath(name); err == nil && filepath.Clean(p) != first {
-		out = append(out, p)
+// pinOf returns what install-tools verified a tool against on this platform: the pinned SHA-256 of
+// its release archive, or the go install path at its pinned version, which go checks against the
+// checksum database.
+func pinOf(t tool) string {
+	if t.asset == nil {
+		return "go install " + t.pkg
 	}
-	return out
+	return "sha256 " + t.sha256[runtime.GOOS+"/"+runtime.GOARCH] // empty, so never matched, off the five platforms
 }
 
-// find returns the path of a pinned tool at its pinned version, looking in GOBIN and then on PATH.
-func find(t tool) (string, error) {
-	var seen []string
-	for _, p := range toolCandidates(t.name, gobin(), exec.LookPath) {
-		if _, err := os.Stat(p); err != nil {
-			continue
-		}
-		ok, got := hasVersion(t, p)
-		if ok {
-			return p, nil
-		}
-		seen = append(seen, p+": "+got)
+// stampPath is the file beside an installed tool that records its pin and the SHA-256 of the
+// binary that install-tools installed under that pin.
+func stampPath(bin string) string { return bin + ".qrvt-pin" }
+
+// writeStamp records, after install-tools has verified and installed a tool into dir, its pin and
+// the installed binary's SHA-256.
+func writeStamp(t tool, dir string) error {
+	bin := filepath.Join(dir, exe(t.name))
+	sum, err := fileSHA256(bin)
+	if err != nil {
+		return err
 	}
-	return "", fmt.Errorf("%s %s not found (found: %s); run: go run ./tools/dev install-tools", t.name, t.version, strings.Join(seen, "; "))
+	return os.WriteFile(stampPath(bin), []byte(pinOf(t)+"\n"+sum+"\n"), 0o644)
+}
+
+// verifiedTool returns the path of the copy of a pinned tool that install-tools installed into
+// dir, if its stamp names the current pin and the binary still has the SHA-256 recorded then.
+// Nothing on PATH is used: a binary that merely prints the pinned version was never hashed.
+func verifiedTool(t tool, dir string) (string, error) {
+	bin := filepath.Join(dir, exe(t.name))
+	if _, err := os.Stat(bin); err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(stampPath(bin))
+	if err != nil {
+		return "", fmt.Errorf("%s was not installed by install-tools (no %s)", bin, filepath.Base(stampPath(bin)))
+	}
+	pin, sum, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	if pin != pinOf(t) || pinOf(t) == "sha256 " {
+		return "", fmt.Errorf("%s was installed for %q, not the current pin %q", bin, pin, pinOf(t))
+	}
+	got, err := fileSHA256(bin)
+	if err != nil {
+		return "", err
+	}
+	if got != strings.TrimSpace(sum) {
+		return "", fmt.Errorf("%s has SHA-256 %s, not the %s recorded when it was installed", bin, got, strings.TrimSpace(sum))
+	}
+	return bin, nil
+}
+
+// find returns the path of a pinned tool at its pinned version: the copy that install-tools
+// verified and installed into GOBIN, still unchanged, and reporting the pinned version.
+func find(t tool) (string, error) {
+	p, err := verifiedTool(t, gobin())
+	if err == nil {
+		if ok, got := hasVersion(t, p); !ok {
+			err = fmt.Errorf("%s reports %q", p, got)
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s %s not found: %w; run: go run ./tools/dev install-tools", t.name, t.version, err)
+	}
+	return p, nil
 }
 
 // fetchVerified downloads url, retrying transient failures, and checks its SHA-256.
@@ -299,7 +340,10 @@ func installTool(c *http.Client, t tool, dir string) error {
 		return err
 	}
 	if t.asset == nil {
-		return run([]string{"CGO_ENABLED=0", "GOBIN=" + dir}, "go", "install", t.pkg)
+		if err := run([]string{"CGO_ENABLED=0", "GOBIN=" + dir}, "go", "install", t.pkg); err != nil {
+			return err
+		}
+		return writeStamp(t, dir)
 	}
 	key := runtime.GOOS + "/" + runtime.GOARCH
 	sum, ok := t.sha256[key]
@@ -312,7 +356,10 @@ func installTool(c *http.Client, t tool, dir string) error {
 	if err != nil {
 		return err
 	}
-	return extractBinary(data, exe(t.name), strings.HasSuffix(url, ".zip"), filepath.Join(dir, exe(t.name)))
+	if err := extractBinary(data, exe(t.name), strings.HasSuffix(url, ".zip"), filepath.Join(dir, exe(t.name))); err != nil {
+		return err
+	}
+	return writeStamp(t, dir)
 }
 
 func checkTools(args []string) error {

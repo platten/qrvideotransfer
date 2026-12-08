@@ -60,12 +60,25 @@ jobs:
         timeout-minutes: 5
         run: go run ./tools/dev install-tools -only syft
 
+      # osslsigncode receives the Authenticode certificate, so it is pinned like the other tools:
+      # Ubuntu 24.04's package (universe, the Release pocket's only build), downloaded from
+      # Launchpad and checked against its SHA-256 (recorded on 2026-12-05). dpkg installs it
+      # without fetching anything else; its libraries (libc6, libcurl4t64, libssl3t64, zlib1g)
+      # are on the runner image, and dpkg fails rather than resolve them if they are not.
       - name: Install osslsigncode for Windows signing
         if: env.WINDOWS_SIGN_PFX_BASE64 != ''
         timeout-minutes: 5
-        run: sudo apt-get update && sudo apt-get install -y osslsigncode
+        shell: bash
+        run: |
+          deb="$RUNNER_TEMP/osslsigncode_2.8-2_amd64.deb"
+          curl -fsSL --retry 3 -o "$deb" "$OSSLSIGNCODE_URL"
+          echo "$OSSLSIGNCODE_SHA256  $deb" | sha256sum -c -
+          sudo dpkg -i "$deb"
+          dpkg-query -W osslsigncode
         env:
           WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          OSSLSIGNCODE_URL: https://launchpad.net/ubuntu/+archive/primary/+files/osslsigncode_2.8-2_amd64.deb
+          OSSLSIGNCODE_SHA256: 1aee7be603102633e80b4c67cd939bba2e16a62813e4a3035696727783f632b0
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         timeout-minutes: 45

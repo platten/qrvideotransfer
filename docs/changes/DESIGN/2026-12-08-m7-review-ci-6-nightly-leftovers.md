@@ -1,0 +1,1 @@
+Section 19, M8 list (designer's request on M7's CI review branch): a bullet on the nightly workflow's leftover jobs: three "placeholder (M6)" jobs remain although the owner removed M6, and the "extraction worst case" job shows as skipped with its matrix name unexpanded; M8 decides which become real jobs and which are removed, and why the extraction job skips. No change in M7.

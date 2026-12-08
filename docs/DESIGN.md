@@ -2744,7 +2744,27 @@ linux/amd64. darwin/arm64 and Windows were not run.
   windows). Every action is pinned by a full commit SHA with a
   version comment, every workflow declares top-level permissions (jobs widen them only where needed),
   and nothing runs on `pull_request_target`; a `tools/dev` test enforces this and CI also checks each
-  comment's tag against the pinned commit. The licence check (go-licenses) allows only licences whose
+  comment's tag against the pinned commit. Since M7's security review of CI and release the same
+  policy (`tools/dev` `workflows.go`, SECURITY.md section 8) also requires a sha256 digest on every
+  job container and service image and an exact `version` for goreleaser-action, and refuses an apt
+  install without an exact version, a job-level `read-all` or `write-all`, and the triggers that
+  run with the repository's secrets on an event any user or fork can cause (`workflow_run`,
+  `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
+  command split by a line continuation or a folded run scalar before checking it, reads a quoted
+  `uses` key, and sees `pull_request_target` in a flow mapping. It stays a line-based check of
+  workflows in this repository's style, not a YAML parser. release.yml installs osslsigncode, which
+  receives the Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
+  Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
+  pinned developer tools are used only as `install-tools` installed them: it records beside each
+  tool in GOBIN the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and every task
+  that runs a tool hashes it against that record first; PATH is no longer searched. Every machine
+  needs `go run ./tools/dev install-tools` once after this change; it installs only the project's
+  pinned tools, stamped; with GOBIN set, it installs there and lint must be given the same GOBIN
+  (agents set GOBIN to a scratchpad folder and pass it to install-tools, lint, check-tools and
+  vulncheck; no agent writes to the shared `~/go/bin`; designer's ruling). The cost: a few
+  seconds of downloads for that one run, and each use hashes the
+  binary (about 0.1 s for GoReleaser's 126 MB, the largest, on the development machine). The
+  licence check (go-licenses) allows only licences whose
   code may be distributed under GPL-3.0-or-later; GPL-2.0 is not on the list, because the tool cannot
   tell GPL-2.0-only from GPL-2.0-or-later. Vulnerabilities are reported privately (SECURITY.md section
   11).
@@ -3444,6 +3464,27 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   a new recording starting three indices on. So at most 8 frames stay open between captures and
   12 while one is added; the worst listed plan, 8016 x 2592, holds 106.6 MiB of mappings and
   81.1 MiB of open frames, under the 256 MiB cap.
+- **M7's security review of CI and release (2026-12-05).** An independent review of the workflows,
+  the release job and `tools/dev`'s tool handling. Fixed, each with a regression test that failed
+  first (`tools/dev` `workflows_policy_test.go`, `TestFindRefusesUnverifiedPATH`); not every test
+  came first: `TestVerifiedTool` came in with the F10 fix and `TestCommandFailure` with the
+  fuzz-listing fix (below), and the fix PR's independent review found two gaps, closed by
+  `TestFindChecksTheStamp` (find stopping to call `verifiedTool` passed every test) and
+  `TestOsslsigncodeStepVerifiesTheHash` (deleting the `sha256sum -c` line passed every test), each
+  shown failing with its mutant. release.yml
+  installed osslsigncode, which receives the Authenticode certificate, from the runner's apt,
+  unpinned (now Ubuntu 24.04's 2.8-2 package from Launchpad, SHA-256 checked, installed with
+  dpkg); SECURITY.md section 8 claimed the ffmpeg rebuild script is in the repository, which it is
+  not (now a release prerequisite: no `v*` tag before it exists); `tools/dev`'s `find` took any
+  executable on PATH that printed the pinned version (now only the copy `install-tools` installed,
+  its SHA-256 checked at each use); and the workflow policy missed `pull_request_target` as a flow
+  mapping, the triggers that run with secrets on events any user or fork can cause, job-level
+  `read-all` and `write-all`, a `go install` split over lines, a quoted `uses` key, goreleaser-action
+  at latest or a range, and unpinned job container and service images (section 17). No existing
+  workflow's behaviour changed but the osslsigncode step's. **Deferred to M8:** release-please's
+  fallback to `github.token` (a tag it creates does not start release.yml); the hash of the
+  GoReleaser binary that goreleaser-action downloads; naming the release signer's identity in
+  SECURITY.md; tests in release.yml, which runs none; and the ffmpeg rebuild script itself.
 - **Performance, noted and not tuned (M3).** Decoding reads each recording with one video
   decoder, always with the colour planes, and the owning goroutine runs every LDPC attempt itself;
   the encoder joins runs with one engine instance. Eviction rescanned every frame's soft bits each
@@ -3543,6 +3584,38 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   "inspect"). The real-device check took 210-500 s per recording (about 2,300-4,800 captures at up
   to 4K, 16 threads; the public decode of recording 1, 255 s); a round-trip matrix row takes 3-14 s
   alone.
+- **Nightly red at 71c1a35: the fuzz-target listing (2026-12-07).** Main's nightly run failed in
+  the "fuzz (long)" job, step "Fuzz every target" (`scripts/test.sh fuzz -time "$FUZZTIME"`,
+  FUZZTIME 5m), about 85 s after it started. The step's whole output:
+
+  ```
+  dev: listing fuzz targets: exit status 1
+  exit status 1
+  ##[error]Process completed with exit code 1.
+  ```
+
+  The same commit, 71c1a35, passed the night before. The cause is unknown: `tools/dev` listed the
+  targets with `go test -list` and discarded that command's error output, reporting only its exit
+  status. Fixed on the CI review's branch (m7/review-ci): the fuzz and fuzz-corpus tasks now report
+  the listing's exit status and the last 4 KiB of its error output, control characters shown as
+  `?` (`TestFuzzListingFailureShowsStderr`), so a recurrence names its cause.
+- **check-workflows red from a shellcheck upgrade (2026-12-08).** `install-tools` pins actionlint
+  (1.7.12) but not shellcheck, which actionlint runs on each `run:` script from whatever is on
+  PATH, the development machine's or the runner image's. The development machine's shellcheck
+  was upgraded to 0.12.0 on 2026-12-08, and `go run ./tools/dev check-workflows` turned red on
+  main's unchanged ci.yml, with no change of ours: SC2337 twice in the setup-scripts job's "Check
+  the installed versions (Unix)" step (ci.yml line 279), `ffmpeg -hide_banner -encoders | grep -q
+  libx265` and `wasmtime --version | grep -q ' 50\.0\.1'`. Under bash's pipefail grep -q can exit
+  at its first match and the writer's SIGPIPE fail the step, so the race was real. Fixed on the CI
+  review's branch (m7/review-ci): each output is captured into a variable and grep reads it with
+  `<<<`; a failing ffmpeg or wasmtime still fails the step (the assignment fails under `-e`), and
+  so does a missing match. **For M8:** decide whether to pin shellcheck (and confirm actionlint's
+  pin covers what it runs), so a runner or machine update cannot turn check-workflows red.
+  **Guarded by review only:** the captured form at ci.yml lines 288 to 291 (an assignment from the command,
+  then `grep -q ... <<<`, never the inline `<<< "$(cmd)"`, which would let a failing ffmpeg or
+  wasmtime pass) is kept by review alone. No unit test can see it, default shellcheck does not
+  flag the inline form (SC2312 is optional), and the setup-scripts jobs only run the passing path
+  on a healthy runner.
 - **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
   in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
   case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
@@ -4005,6 +4078,22 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
+- **Pin shellcheck? (from M7's CI review fix).** `install-tools` pins actionlint but not the
+  shellcheck it runs from PATH, so a machine's or runner image's shellcheck upgrade turned
+  check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
+  (2026-12-08)"). Decide whether to pin shellcheck (and confirm actionlint's pin covers what it
+  runs), so a runner or machine update cannot turn check-workflows red.
+- **Enable shellcheck's optional SC2312 in the workflow check? (from M7's CI review.)** It would
+  flag a command substitution whose failure is masked, such as an inline `<<< "$(cmd)"`, which
+  today only review keeps out of ci.yml (M7, "check-workflows red from a shellcheck upgrade").
+- **The nightly workflow's leftover jobs (from M7).** The nightly workflow still carries three
+  "placeholder (M6)" jobs (full simulator matrix, 1 GB loopback with memory assertions, benchmarks
+  with regression alerts), although the owner removed M6. It also has an "extraction worst case"
+  job that shows as skipped, with its matrix name unexpanded ("${{ matrix.os }}"). Decide which
+  become real jobs and which are removed, and why the extraction job skips. No change in M7.
+- **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
+  review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
+  fix PR left it uncovered and explained.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was

@@ -203,15 +203,31 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   by version and its WebAssembly binary by SHA-256, checked in a test.
 - Every pull request runs `govulncheck` (the pinned version, from `tools/dev`), CodeQL and a
   licence-compatibility check.
-- CI actions are pinned by commit hash. No workflow installs a tool at @latest, by a run line or
-  by an action known to do so, and no run line uses `go install`, `go run` or `go get` at anything
-  other than an exact vX.Y.Z or a pseudo-version (checked by the workflow policy). Workflows
-  declare the least token permissions they need, never run on `pull_request_target`, and never
-  expose secrets to pull requests from forks.
+- CI actions are pinned by commit hash, and job container and service images by sha256 digest.
+  No workflow installs a tool at @latest, by a run line or by an action known to do so
+  (goreleaser-action only with an exact `version`); no run line uses `go install`, `go run` or
+  `go get` at anything other than an exact vX.Y.Z or a pseudo-version, nor installs a package by
+  apt without an exact version, also when a line continuation or a folded scalar splits the
+  command. Workflows declare the least token permissions they need, with no blanket `read-all` or
+  `write-all` at the top or in a job; never run on `pull_request_target`; and never expose
+  secrets to pull requests from forks: no workflow runs on `workflow_run`, `issue_comment`,
+  `issues`, `discussion`, `discussion_comment`, `fork` or `watch`, which run with the
+  repository's secrets on an event any user, or a fork's pull request run, can cause. All of this
+  is checked by the workflow policy (`go run ./tools/dev check-workflows`, and in every
+  `go test ./...`). It is a line-based check of workflows written by hand in this repository's
+  style, not a YAML parser.
+- The release job installs osslsigncode, which receives the Authenticode certificate, from a
+  pinned Ubuntu package downloaded and checked against its SHA-256, not from the runner's apt.
+- The developer tools pinned in `tools/dev` (golangci-lint, GoReleaser, syft, actionlint,
+  go-licenses, govulncheck) are used only as installed by `install-tools`: a release archive
+  checked against its pinned SHA-256, or a `go install` at the pinned version, with the installed
+  binary's SHA-256 recorded beside it and checked at each use. A binary on PATH that merely
+  reports the pinned version is not used.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured.
-- The repository contains the script that rebuilds the embedded ffmpeg from source, and the licence
-  notices its GPL terms require.
+- The script that rebuilds the embedded ffmpeg from source is not yet in the repository; NOTICE
+  defers it, with the corresponding source and the licence notices its GPL terms require. It is a
+  release prerequisite: no `v*` tag is made before it exists (milestone M8).
 
 ## 9. Security test plan
 

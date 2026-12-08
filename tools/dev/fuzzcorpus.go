@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -213,12 +212,12 @@ func fuzzCorpus(args []string) error {
 		return err
 	}
 	tags = fuzzTags(tags)
-	out, err := exec.Command("go", goTest(tags, "-list", "^Fuzz", "./...")...).Output()
+	all, err := listFuzzTargets(tags)
 	if err != nil {
-		return fmt.Errorf("listing fuzz targets: %w", err)
+		return err
 	}
 	var ts []fuzzTarget
-	for _, t := range fuzzTargets(string(out)) {
+	for _, t := range all {
 		if re.MatchString(t.pkg + "/" + t.name) {
 			ts = append(ts, t)
 		}

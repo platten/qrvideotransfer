@@ -169,16 +169,114 @@ func TestVersionToken(t *testing.T) {
 	}
 }
 
-func TestToolCandidatesPreferGOBIN(t *testing.T) {
-	inGOBIN := filepath.Join("/gobin", exe("x"))
-	got := toolCandidates("x", "/gobin", func(string) (string, error) { return "/path/on/PATH/x", nil })
-	if len(got) != 2 || got[0] != inGOBIN || got[1] != "/path/on/PATH/x" {
-		t.Fatalf("toolCandidates = %v, want the GOBIN copy first", got)
+// TestFindRefusesUnverifiedPATH: a pinned tool is one install-tools downloaded and checked against
+// the pinned SHA-256 (or built with go install at its pinned version); an executable on PATH whose
+// version output merely names the pinned version is not it.
+func TestFindRefusesUnverifiedPATH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake tool")
 	}
-	if got := toolCandidates("x", "/gobin", func(string) (string, error) { return inGOBIN, nil }); len(got) != 1 {
-		t.Fatalf("toolCandidates = %v, want no duplicate", got)
+	fake := t.TempDir()
+	script := "#!/bin/sh\necho 'actionlint 1.7.12 (not the pinned release archive)'\n"
+	if err := os.WriteFile(filepath.Join(fake, "actionlint"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if got := toolCandidates("x", "/gobin", func(string) (string, error) { return "", os.ErrNotExist }); len(got) != 1 {
-		t.Fatalf("toolCandidates = %v, want only GOBIN", got)
+	t.Setenv("GOBIN", t.TempDir()) // the verified install location is empty
+	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p, err := find(toolNamed("actionlint"))
+	if err == nil {
+		t.Errorf("find accepted the fake %q, an unhashed binary on PATH, as the pinned actionlint 1.7.12", filepath.Base(p))
+	}
+}
+
+// TestFindChecksTheStamp: find itself, not only verifiedTool, refuses a GOBIN copy that prints the
+// pinned version but was not installed by install-tools (no stamp), whose stamp records another
+// SHA-256, or that was rewritten after its stamp was written; it accepts a correctly stamped copy.
+func TestFindChecksTheStamp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake tool")
+	}
+	dir := t.TempDir()
+	t.Setenv("GOBIN", dir)
+	tl := toolNamed("actionlint")
+	bin := filepath.Join(dir, exe("actionlint"))
+	script := "#!/bin/sh\necho 'actionlint 1.7.12'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// No stamp.
+	if p, err := find(tl); err == nil {
+		t.Errorf("find accepted %q with no stamp", p)
+	}
+	// A stamp with the current pin and a wrong SHA-256.
+	if err := os.WriteFile(stampPath(bin), []byte(pinOf(tl)+"\n"+strings.Repeat("0", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := find(tl); err == nil {
+		t.Errorf("find accepted %q under a stamp with a wrong SHA-256", p)
+	}
+	// A correct stamp.
+	if err := writeStamp(tl, dir); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := find(tl); err != nil || p != bin {
+		t.Fatalf("find = %q, %v; want the stamped %q", p, err, bin)
+	}
+	// The binary rewritten under the valid stamp, still printing the pinned version.
+	if err := os.WriteFile(bin, []byte(script+"# rewritten\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := find(tl); err == nil {
+		t.Errorf("find accepted %q, rewritten after its stamp", p)
+	}
+}
+
+// TestVerifiedTool: the copy install-tools installed is accepted while its stamp names the current
+// pin and the binary is unchanged, and refused when the binary changes, the pin changes, or there
+// is no stamp.
+func TestVerifiedTool(t *testing.T) {
+	data := archiveOf(t, false, exe("fake-tool"))
+	h := sha256.Sum256(data)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(data) }))
+	defer srv.Close()
+	tl := tool{
+		name: "fake-tool", version: "1.0.0",
+		asset:  func(goos, goarch string) string { return srv.URL + "/fake-tool.tar.gz" },
+		sha256: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(h[:])},
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, exe("fake-tool"))
+	if _, err := verifiedTool(tl, dir); err == nil {
+		t.Fatal("an absent tool was accepted")
+	}
+	if err := installTool(srv.Client(), tl, dir); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := verifiedTool(tl, dir); err != nil || p != bin {
+		t.Fatalf("verifiedTool = %q, %v; want the installed %q", p, err, bin)
+	}
+	// A pin change (a new archive checksum) makes the installed copy stale.
+	other := tl
+	other.sha256 = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: strings.Repeat("0", 64)}
+	if _, err := verifiedTool(other, dir); err == nil || !strings.Contains(err.Error(), "not the current pin") {
+		t.Fatalf("a changed pin gave %v", err)
+	}
+	// A go-installed tool's pin is its path at its version.
+	if pinOf(tool{pkg: "example.com/x@v1.2.3"}) != "go install example.com/x@v1.2.3" {
+		t.Fatalf("pinOf = %q", pinOf(tool{pkg: "example.com/x@v1.2.3"}))
+	}
+	// A binary replaced after the install.
+	if err := os.WriteFile(bin, []byte("replaced"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedTool(tl, dir); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("a replaced binary gave %v", err)
+	}
+	// No stamp: put there by something other than install-tools.
+	if err := os.Remove(stampPath(bin)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedTool(tl, dir); err == nil || !strings.Contains(err.Error(), "not installed by install-tools") {
+		t.Fatalf("a binary without a stamp gave %v", err)
 	}
 }

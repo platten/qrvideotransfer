@@ -1,0 +1,1 @@
+Section 19, M8 list (designer's tidy item from M7's CLI fix review): remove the unreachable third error case in the root `checkReport` (qrvt.go), or make it reachable; the CLI fix pull request left it uncovered and explained.
