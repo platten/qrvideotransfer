@@ -1,0 +1,1 @@
+T5 (security review 5, F3 and F4, designer's ruling): the decode report may not be inside the output folder, as written or through a symbolic link, nor an existing folder, nor an existing file without --overwrite; checked before the decode and again when written, by an exclusive create or a rename, so it can replace neither a decoded file nor an existing one.

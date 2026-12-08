@@ -366,7 +366,15 @@ func TestConversions(t *testing.T) {
 		}},
 		{&payload.LimitError{Limit: "l", Value: 2, Max: 1, Flag: "--f"}, func(err error) bool {
 			var l *LimitError
-			return errors.As(err, &l) && *l == LimitError{"l", 2, 1, "--f"}
+			return errors.As(err, &l) && *l == LimitError{Limit: "l", Value: 2, Max: 1, Flag: "--f"}
+		}},
+		{&video.LimitError{Limit: "MaxCaptureLongSide", Value: 7680.5, Max: 7680}, func(err error) bool {
+			var (
+				l *LimitError
+				v *video.LimitError
+			)
+			return errors.As(err, &l) && l.Limit == "MaxCaptureLongSide" && l.Value == 7681 && l.Max == 7680 && l.Flag == "" &&
+				errors.As(err, &v) && err.Error() == "qrvt: MaxCaptureLongSide exceeded: 7680.5, limit 7680"
 		}},
 		{payload.ErrBadSignature, func(err error) bool { return errors.Is(err, ErrBadSignature) }},
 		{payload.ErrMissingSignature, func(err error) bool { return errors.Is(err, ErrMissingSignature) }},

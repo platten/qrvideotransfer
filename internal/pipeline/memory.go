@@ -20,7 +20,10 @@ const WarnWorkersReduced = "WorkersReduced"
 // workerBytes is the memory one vision worker holds for a w x h capture: its capture's planes, 16
 // bits a sample (3 w h bytes), as much again for the reader's spare captures and the worker's
 // detection scratch, and 4 MiB besides. Measured at 3840 x 2160 on noise: about 50 MiB a worker,
-// against 51.8 here.
+// against 51.8 here. What a worker keeps between captures, the geometries of its last two grids and
+// its detector's two layouts, is not counted: up to about 80 MiB at the grid-cell limit, counting it
+// would cut an ordinary 4K decode from 6 workers to 2, so SECURITY.md section 5 states it apart
+// (TestWorkerGeometryCache).
 func workerBytes(w, h int) int64 { return 6*int64(w)*int64(h) + 4<<20 }
 
 // The grid stage's memory model (DESIGN.md section 19): sampling the data cells, the tile

@@ -3,6 +3,9 @@ package qrvt
 import (
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 // Sentinel errors. Test with errors.Is.
@@ -15,6 +18,10 @@ var (
 	ErrWrongPassphrase   = errors.New("qrvt: wrong passphrase")
 	ErrBadSignature      = errors.New("qrvt: signature does not verify")
 	ErrMissingSignature  = errors.New("qrvt: transfer is not signed by a trusted key")
+	// ErrReportPath: DecodeOptions.Report names a path inside the output folder, or an existing
+	// file or folder that Overwrite does not allow to be replaced (DESIGN.md section 14). Added in
+	// M7.
+	ErrReportPath = errors.New("qrvt: report path refused")
 )
 
 // Shortfall says how many shards a block lacks.
@@ -73,16 +80,34 @@ func (e *UnsafeArchiveError) Error() string {
 }
 
 // LimitError reports that a value exceeds a configured or built-in limit.
+//
+// A limit of the video engine (SECURITY.md section 5: MaxDecodedPixelsPerInputByte,
+// MaxCaptureLongSide, MaxCaptureShortSide, MaxProbeReads, EngineProbeTime, EngineStallTimeout,
+// EngineLoadLimit, FastPathCopySize, FastPathPictureTime) is a LimitError too, since M7: Limit is
+// the limit's name, Value and Max are rounded up and down to whole numbers (seconds for a time),
+// Flag is empty, as no flag raises them, and the error wraps the engine's own, whose message, with
+// its advice, it keeps.
+//
+// LimitError gained an unexported field in M7, so it must be built with keyed fields
+// (LimitError{Limit: ..., Value: ..., Max: ...}); a positional literal no longer compiles.
 type LimitError struct {
 	Limit      string
 	Value, Max int64
 	Flag       string // the command-line flag that raises the limit, such as "--max-size"; "" when none can, including a limit already at its ceiling
+
+	cause error // the engine's error, for a limit of the video engine; nil otherwise
 }
 
 // Error implements the error interface.
 func (e *LimitError) Error() string {
+	if e.cause != nil {
+		return "qrvt: " + strings.TrimPrefix(e.cause.Error(), "video: ")
+	}
 	return fmt.Sprintf("qrvt: %s %d exceeds the limit %d", e.Limit, e.Value, e.Max)
 }
+
+// Unwrap returns the engine's error for a limit of the video engine, and nil otherwise.
+func (e *LimitError) Unwrap() error { return e.cause }
 
 // UnsupportedVersionError reports an unknown version or registry id met in a video or stream.
 type UnsupportedVersionError struct {
@@ -93,6 +118,38 @@ type UnsupportedVersionError struct {
 // Error implements the error interface.
 func (e *UnsupportedVersionError) Error() string {
 	return fmt.Sprintf("qrvt: unsupported %s %d", e.What, e.Value)
+}
+
+// UnsupportedCodecError reports a recording whose video stream is in a codec qrvt does not read:
+// anything but H.264 and HEVC. It is refused from the probe, before any decoding starts, as an
+// unsupported version is (the command line's exit 5). Codec is the name the probe reported, as it
+// came from the file; Error quotes it, cut to 32 bytes. The error wraps the video engine's own,
+// which is video.ErrUnsupported. Added in M7 (security review, R1 S3); build it with keyed fields.
+type UnsupportedCodecError struct {
+	Codec string
+
+	cause error // the engine's error
+}
+
+// Error implements the error interface.
+func (e *UnsupportedCodecError) Error() string {
+	return fmt.Sprintf("qrvt: unsupported video codec %s: qrvt reads H.264 and HEVC recordings only", quoteCodec(e.Codec))
+}
+
+// Unwrap returns the video engine's error.
+func (e *UnsupportedCodecError) Unwrap() error { return e.cause }
+
+// quoteCodec quotes a codec name taken from a recording for a message: Go-quoted, so control
+// characters are escaped, and cut to 32 bytes on a character boundary.
+func quoteCodec(codec string) string {
+	if len(codec) > 32 {
+		i := 32
+		for i > 0 && !utf8.RuneStart(codec[i]) {
+			i--
+		}
+		codec = codec[:i]
+	}
+	return strconv.Quote(codec)
 }
 
 // CalibrationReason says why [AnalyzeCalibration] found no calibration video it could measure.

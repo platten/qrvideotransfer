@@ -656,6 +656,9 @@ func TestFlagHelp(t *testing.T) {
 				musts = []string{"recordings you made yourself", "outside the sandbox", "memory is not bounded against a crafted stream"}
 			case "ffmpeg":
 				musts = []string{"recordings you made yourself", "outside the sandbox"}
+				if c.LocalFlags().Lookup("unsandboxed-hevc") != nil { // a command that reads recordings
+					musts = append(musts, "built-in h264 and hevc decoders", "not on whitelist")
+				}
 			}
 			for _, m := range musts {
 				if !strings.Contains(fl.Usage, m) {

@@ -16,6 +16,7 @@ import (
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/cli/ui"
 	"github.com/platten/qrvideotransfer/internal/frame"
+	"github.com/platten/qrvideotransfer/internal/payload"
 	"github.com/spf13/cobra"
 )
 
@@ -249,7 +250,7 @@ func (a *app) keygen(name string) (*ui.Summary, error) {
 		return nil, err
 	}
 	fp := "unknown: the public key is not in the expected format"
-	if k, ok := keyBytes(string(public), publicPrefix); ok {
+	if k, err := payload.ParsePublicKey(public); err == nil {
 		fp = fingerprint(k)
 	}
 	return &ui.Summary{Title: "Wrote a key pair", Fields: []ui.Field{

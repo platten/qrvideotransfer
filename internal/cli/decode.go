@@ -2,10 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/cli/ui"
+	"github.com/platten/qrvideotransfer/internal/payload"
 	"github.com/spf13/cobra"
 )
 
@@ -24,7 +28,9 @@ func (a *app) decodeCmd() *cobra.Command {
 		Use:   "decode <recording>... -o dir",
 		Short: "Recover the files from recordings of a code video",
 		Long: "Read one or more recordings of a code video and write the files it carries into a folder. " +
-			"Recordings of the same video can be combined: each fills in what the others missed.\n\n" +
+			"Recordings of the same video can be combined: each fills in what the others missed. " +
+			"A recording is an MP4, MOV, Matroska, WebM or MPEG-TS file, or an H.264 or HEVC elementary stream, " +
+			"and its video must be H.264 or HEVC: other video codecs are refused.\n\n" +
 			"Nothing is written unless every file is complete and its hash matches. Existing files are not replaced without --overwrite. " +
 			"With --verify-key, the transfer must be signed by one of the keys given, or it is refused before anything is decrypted or unpacked.",
 		Example: "qrvt decode IMG_0412.MOV -o received/\n" +
@@ -109,7 +115,7 @@ func (a *app) decodeOptions(args []string, f *decodeFlags) (o qrvt.DecodeOptions
 		o.VerifyKeys = append(o.VerifyKeys, k)
 	}
 	if f.report != "" {
-		if err := checkNewFile("--report", f.report); err != nil {
+		if err := checkReport(f.report, f.output, f.overwrite); err != nil {
 			return o, err
 		}
 	}
@@ -117,6 +123,35 @@ func (a *app) decodeOptions(args []string, f *decodeFlags) (o qrvt.DecodeOptions
 		return o, err
 	}
 	return o, f.check()
+}
+
+// checkReport checks --report, resolved as the kernel will resolve it when the report is written
+// (payload.ResolveBeside, the helper the root package uses): it names a file, its folder exists,
+// it is not a folder, it is not inside the output folder, where it could replace a decoded file,
+// and it is not an existing file unless --overwrite is given. The root package checks the same
+// again when it writes the report.
+func checkReport(report, output string, overwrite bool) error {
+	resolved, folderExists, err := payload.ResolveBeside(report, output)
+	inside := errors.Is(err, payload.ErrInsideFolder)
+	switch {
+	case errors.Is(err, payload.ErrNotAFileName):
+		return usagef("--report %s: does not name a file", report)
+	case err != nil && !inside:
+		return usagef("--report %s: %v", report, err)
+	case !folderExists:
+		return usagef("--report %s: the folder %s does not exist", report, filepath.Dir(report))
+	}
+	st, statErr := os.Lstat(resolved)
+	switch {
+	case statErr == nil && st.IsDir():
+		return usagef("--report %s: is a folder", report)
+	case inside:
+		return usagef("--report %s: inside the output folder %s, where it could replace a decoded file; write the report elsewhere",
+			report, output)
+	case statErr == nil && !overwrite:
+		return usagef("--report %s: the file exists; use --overwrite to replace it", report)
+	}
+	return nil
 }
 
 // checkRecordings checks that every recording is an existing file.

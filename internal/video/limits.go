@@ -3,6 +3,7 @@ package video
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,6 +31,12 @@ const (
 	// MaxDecodedPixelsPerInputByte bounds the work a file can demand: decoded luma samples over the
 	// file's size in bytes. It is checked from the probe before decoding and again while decoding.
 	MaxDecodedPixelsPerInputByte = 10_000
+	// FrameWorkPixels is what each decoded frame adds to that work besides its pixels: a frame costs
+	// a fixed part whatever its size (about 57 us through a worker, against 44-47 ns a pixel at 1080p,
+	// M7's measurement), so a file of tiny frames would otherwise demand far more time per byte than
+	// the limit states (M7 security review, M3). The value is the designer's ruling, about 13 times
+	// the measured fixed part of about 1,250 pixels.
+	FrameWorkPixels = 16384
 
 	// MaxCaptureLongSide bounds the longer side of a picture accepted from a video file, whatever its
 	// orientation: with MaxCaptureShortSide, 8K UHD, landscape or portrait-coded (some cameras code
@@ -80,7 +87,25 @@ func (e *LimitError) Error() string {
 	return s
 }
 
+// UnsupportedCodecError reports a recording whose video stream is in a codec qrvt does not read:
+// anything but H.264 and HEVC (M7 security review, R1 S3). The probe returns it before any decoding
+// starts. It is [ErrUnsupported] (errors.Is); Codec is the name ffprobe reported.
+type UnsupportedCodecError struct {
+	Codec string
+}
+
+// Error implements the error interface; the codec name is sanitised.
+func (e *UnsupportedCodecError) Error() string {
+	return fmt.Sprintf("%v: video codec %q (qrvt reads H.264 and HEVC only)", ErrUnsupported, sanitise(e.Codec, 32))
+}
+
+// Unwrap returns ErrUnsupported.
+func (e *UnsupportedCodecError) Unwrap() error { return ErrUnsupported }
+
 func num(v float64) string {
+	if math.IsInf(v, 1) {
+		return "unbounded" // a file stating a frame count or duration too large to use (promisedFrames)
+	}
 	if v == float64(int64(v)) {
 		return fmt.Sprintf("%d", int64(v))
 	}
@@ -124,8 +149,11 @@ func probeLimits(size int64, maxTime time.Duration) func(*meter, time.Duration) 
 const ratioHint = "the file demands far more decoding work than its size suggests; " +
 	"for a legitimate recording, trim it to the part that shows the code"
 
-// checkWork applies MaxDecodedPixelsPerInputByte to pixels decoded (or promised) from a file of
-// size bytes.
+// frameWork is the work one decoded frame of w x h counts: its pixels plus FrameWorkPixels.
+func frameWork(w, h int) float64 { return float64(w)*float64(h) + FrameWorkPixels }
+
+// checkWork applies MaxDecodedPixelsPerInputByte to the work decoded (or promised) from a file of
+// size bytes: frameWork summed over its frames.
 func checkWork(pixels float64, size int64) error {
 	if size <= 0 {
 		return fmt.Errorf("%w: empty file", ErrInvalidVideo)

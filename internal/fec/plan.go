@@ -50,6 +50,9 @@ type Plan struct {
 	Blocks, K, M, ShardSize int
 	Packets                 int64  // T = Blocks * (K + M)
 	Seed                    uint32 // outer order seed of the descriptor
+	// StreamLen is the stream's length L in bytes, set by NewPlan; 0 in a Plan literal that does
+	// not state it.
+	StreamLen int64
 
 	sigma []uint32 // Shuffle(K+M, Seed("qrvt/outer-order/v1", Seed)); nil in a Plan literal
 }
@@ -64,7 +67,8 @@ func NewPlan(streamLen int64, shardSize, m int, seed uint32) (Plan, error) {
 	if m < 1 || m > MaxShards {
 		return Plan{}, fmt.Errorf("fec: parity shards per block %d out of range", m)
 	}
-	p := Plan{Blocks: blocks, K: k, M: m, ShardSize: shardSize, Packets: int64(blocks) * int64(k+m), Seed: seed}
+	p := Plan{Blocks: blocks, K: k, M: m, ShardSize: shardSize, Packets: int64(blocks) * int64(k+m), Seed: seed,
+		StreamLen: streamLen}
 	p.sigma = p.order()
 	return p, nil
 }

@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/platten/qrvideotransfer/internal/payload"
@@ -98,12 +100,23 @@ func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 // rule, they agree that the header claims a grid of more cells than any encode writes (1920 x 1080,
 // 2,073,600; such captures are refused before any layout is built), it returns a *LimitError
 // "grid cells" naming the cells claimed, which no flag raises.
+//
+// Since M7, a Report path inside OutputDir, or naming an existing file without Overwrite, or an
+// existing folder, or in a folder that does not exist, is refused with an error wrapping
+// ErrReportPath: before any work, and again
+// when the report is written, which creates the file exclusively, or, with Overwrite, renames a
+// new file over the old. A refusal at that point comes after the files were placed; they stay.
 func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	if o.StateDir != "" {
 		return nil, fmt.Errorf("%w: resuming with a state folder (--state-dir)", ErrNotImplemented)
 	}
 	if o.OutputDir == "" {
 		return nil, errors.New("qrvt: no output folder")
+	}
+	if o.Report != "" {
+		if _, err := checkReport(o.Report, o.OutputDir, o.Overwrite); err != nil {
+			return nil, err
+		}
 	}
 	var keys []ed25519.PublicKey
 	for _, b := range o.VerifyKeys {
@@ -137,11 +150,84 @@ func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(o.Report, append(b, '\n'), 0o600); err != nil {
+		if err := writeReport(o.Report, o.OutputDir, o.Overwrite, append(b, '\n')); err != nil {
 			return nil, err
 		}
 	}
 	return rep, nil
+}
+
+// checkReport resolves the report path as the kernel will (payload.ResolveBeside: its folder with
+// symbolic links followed, then made absolute) and refuses it inside the output folder out, an
+// existing file there unless overwrite, an existing folder, or a base name that names no file
+// (ErrReportPath), or one whose folder does not exist, as the command line does. It returns the
+// resolved path, which is the one to write.
+func checkReport(report, out string, overwrite bool) (string, error) {
+	resolved, folderExists, err := payload.ResolveBeside(report, out)
+	switch {
+	case errors.Is(err, payload.ErrInsideFolder):
+		return "", fmt.Errorf("%w: %s is inside the output folder %s; write the report elsewhere", ErrReportPath, report, out)
+	case errors.Is(err, payload.ErrNotAFileName):
+		return "", fmt.Errorf("%w: %s does not name a file", ErrReportPath, report)
+	case err != nil:
+		return "", err
+	case !folderExists:
+		return "", fmt.Errorf("%w: %s: the folder %s does not exist", ErrReportPath, report, filepath.Dir(report))
+	}
+	st, err := os.Lstat(resolved)
+	switch {
+	case err != nil:
+		return resolved, nil
+	case st.IsDir():
+		return "", fmt.Errorf("%w: %s is a folder", ErrReportPath, report)
+	case !overwrite:
+		return "", fmt.Errorf("%w: %s exists; allow it to be replaced with Overwrite (--overwrite)", ErrReportPath, report)
+	}
+	return resolved, nil
+}
+
+// testBeforeReportCreate, when a test sets it, runs between writeReport's check and its create,
+// with the path to be created; nil in a program.
+var testBeforeReportCreate func(path string)
+
+// writeReport checks the report path again and writes b to the path it resolved, readable by its
+// owner only: a new file created exclusively, or, with overwrite, a new file beside it renamed over
+// it, so a file that appeared, or a link put there, since the check is never written through.
+func writeReport(report, out string, overwrite bool, b []byte) error {
+	path, err := checkReport(report, out, overwrite)
+	if err != nil {
+		return err
+	}
+	if testBeforeReportCreate != nil {
+		testBeforeReportCreate(path)
+	}
+	if !overwrite {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the caller names the report
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%w: %s exists; allow it to be replaced with Overwrite (--overwrite)", ErrReportPath, report)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(b)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return errors.Join(err, os.Remove(path))
+		}
+		return nil
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".qrvt-report-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(tmp))
+	}
+	return nil
 }
 
 // Inspect reports what a code video or a recording of one carries, without unpacking it. It reads

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 
 	"github.com/platten/qrvideotransfer/internal/fec"
 	"github.com/platten/qrvideotransfer/internal/fec/ldpc"
@@ -58,7 +60,7 @@ func decode(ctx context.Context, c DecodeConfig, seen **decoder) (*DecodeResult,
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	d := &decoder{c: &c, emit: emitter(c.Progress), tmp: tmp, frames: map[uint32]*frameAcc{}, softCap: MaxSoftBytes}
+	d := &decoder{c: &c, ctx: ctx, emit: emitter(c.Progress), tmp: tmp, frames: map[uint32]*frameAcc{}, softCap: MaxSoftBytes}
 	d.scanRun = scanRun{backend: c.Backend, workers: c.Workers, emit: d.emit, warn: d.warn}
 	defer d.close()
 	if seen != nil {
@@ -90,6 +92,9 @@ func decode(ctx context.Context, c DecodeConfig, seen **decoder) (*DecodeResult,
 	defer func() { _ = stream.Close() }()
 	up := c.Unpack
 	up.Progress = func(p payload.Progress) { d.emit.stage(StageUnpack, KindProgress, p.Done, p.Total, UnitBytes) }
+	if up.FreeSpace == nil {
+		up.FreeSpace = diskFree // the output folder's check (SECURITY.md T4), through the same seam as the temporary folder's
+	}
 	d.emit.stage(StageUnpack, KindStarted, 0, 0, UnitBytes)
 	res, err := payload.Unpack(ctx, stream, d.desc.StreamLen, up)
 	if err != nil {
@@ -117,6 +122,7 @@ type frameAcc struct {
 // decoder is the owner of a decode's state. Only the goroutine running Decode touches it.
 type decoder struct {
 	c      *DecodeConfig
+	ctx    context.Context // the decode's, checked between LDPC attempts; nil: never cancelled
 	emit   emitter
 	tmp    string
 	key    *params // the transfer locked onto: the first located capture's
@@ -133,7 +139,7 @@ type decoder struct {
 
 	frames     map[uint32]*frameAcc
 	pending    []uint32 // frames with soft bits added since their last attempt
-	softBytes  int64    // summed soft bits held
+	softBytes  int64    // summed soft bits held, each codeword's at its allocation's size class
 	bookBytes  int64    // frame records held, beside their soft bits
 	softCap    int64    // MaxSoftBytes, for both; lower in tests
 	seen       []uint64 // frames seen, one bit each (F bits, at most 512 KiB)
@@ -310,7 +316,7 @@ func (d *decoder) add(r captureResult) error {
 			}
 			if fa.soft[c] == nil {
 				fa.soft[c] = make([]int8, g.sent)
-				d.softBytes += int64(g.sent)
+				d.softBytes += allocBytes(int64(g.sent)) // the heap it takes: its size class
 				fa.held += int64(g.sent)
 			}
 			fa.absSum += addSoftAbs(fa.soft[c], ph.soft[c*g.sent:(c+1)*g.sent], w)
@@ -332,13 +338,19 @@ func (d *decoder) add(r captureResult) error {
 }
 
 // attemptDue attempts, after capture index, every pending frame that two captures have passed
-// without, whether or not those captures showed the code (rule 11).
+// without, whether or not those captures showed the code (rule 11). The capture that decodes the
+// descriptor makes every frame held pending at once (tryDescriptor), so one call can attempt every
+// codeword the store holds (SECURITY.md section 9.5); a cancellation is honoured between frames.
 func (d *decoder) attemptDue(index int) error {
 	if d.store == nil {
 		return nil // nothing can be attempted before the descriptor decodes
 	}
 	keep := d.pending[:0]
-	for _, f := range d.pending {
+	for i, f := range d.pending {
+		if err := d.cancelled(); err != nil {
+			d.pending = append(keep, d.pending[i:]...)
+			return err
+		}
 		fa := d.frames[f]
 		if fa == nil {
 			continue // its record was evicted; evict compacts the list
@@ -353,6 +365,14 @@ func (d *decoder) attemptDue(index int) error {
 	}
 	d.pending = keep
 	return nil
+}
+
+// cancelled returns the decode's context's error, nil while it runs or when there is none.
+func (d *decoder) cancelled() error {
+	if d.ctx == nil {
+		return nil
+	}
+	return d.ctx.Err()
 }
 
 // addSoft adds w/2 times src to dst, saturating at -127 and 127.
@@ -470,6 +490,9 @@ func (d *decoder) flush() error {
 		return nil
 	}
 	for _, f := range d.pending {
+		if err := d.cancelled(); err != nil {
+			return err
+		}
 		if fa := d.frames[f]; fa != nil { // a dropped record stays listed until the list is compacted
 			if err := d.attempt(f, fa); err != nil {
 				return err
@@ -587,9 +610,70 @@ func checkHash(ctx context.Context, r io.ReaderAt, n int64, want [16]byte) error
 	return nil
 }
 
-// frameRecordBytes is the bookkeeping a frame record holds beside its soft bits: a done flag and a
-// slice header per codeword, the record itself and its map entry.
-func frameRecordBytes(cpf int) int64 { return 96 + 25*int64(cpf) }
+// frameRecordBytes bounds the heap a frame record of cpf codewords holds beside its soft bits
+// (SECURITY.md section 5, soft-bit store): the record itself, its slice headers (soft) and done
+// flags, each allocation rounded up to the Go allocator's size class (with the malloc header for
+// the slice headers, which hold pointers), its map entry and its entries in the eviction heaps and
+// the pending list. At C = 2 a record holds about 200 bytes of heap (TestRecordHeapCounted), and is
+// counted 264; at C = 64 about 1,990, counted 2,064.
+func frameRecordBytes(cpf int) int64 {
+	c := int64(cpf)
+	return allocPtrBytes(frameAccBytes) + allocPtrBytes(24*c) + allocBytes(c) + recordIndexBytes
+}
+
+// frameAccBytes is the size of a frameAcc.
+var frameAccBytes = int64(reflect.TypeFor[frameAcc]().Size())
+
+// recordIndexBytes bounds what indexes a frame record, per record:
+//   - its entry in the frames map: a 16-byte slot and its control byte, in groups of eight, at the
+//     lowest load a table has after growing (7/16), its groups' allocation rounded up to its size
+//     class (at most 1.06 times for a full table of 1,024 slots): about 41 bytes, counted 48;
+//   - its entries in bySeen and byConf, a pointer each, and in pending, at most two frame numbers
+//     (evict compacts the list beyond twice the records), each slice at up to twice its length
+//     after append grows it: 16 bytes each, 48 in all.
+const recordIndexBytes = 48 + 48
+
+// sizeClasses are the Go allocator's size classes for small objects (runtime/sizeclasses.go),
+// in bytes. An object above the largest is rounded up to whole 8 KiB pages.
+var sizeClasses = []int64{8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288,
+	320, 352, 384, 416, 448, 480, 512, 576, 640, 704, 768, 896, 1024, 1152, 1280, 1408, 1536, 1792, 2048, 2304,
+	2688, 3072, 3200, 3456, 4096, 4864, 5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728, 10240, 10880, 12288,
+	13568, 14336, 16384, 18432, 19072, 20480, 21760, 24576, 27264, 28672, 32768}
+
+// allocBytes is the heap an allocation of n bytes takes: n rounded up to its size class.
+func allocBytes(n int64) int64 {
+	if n <= 0 {
+		return 0
+	}
+	if i, _ := slices.BinarySearch(sizeClasses, n); i < len(sizeClasses) {
+		return sizeClasses[i]
+	}
+	const page = 8 << 10
+	return (n + page - 1) / page * page
+}
+
+// Go's malloc header (internal/runtime/gc/malloc.go): an object that holds pointers and is over
+// mallocHeaderMin bytes carries an 8-byte header in front of it, within the small-object classes,
+// so up to maxSmallSize - 8 bytes; a larger one is a large object of whole pages, without it.
+const (
+	mallocHeaderMin  = 512
+	mallocHeaderSize = 8
+	maxSmallSize     = 32 << 10
+)
+
+// allocPtrBytes is the heap an allocation of n bytes that holds pointers takes: allocBytes, with
+// the malloc header counted where Go adds it (24 C bytes of slice headers at C = 64 take 1,792
+// bytes, not 1,536). Re-check it, and TestRecordHeapCounted, whenever the Go toolchain is bumped.
+func allocPtrBytes(n int64) int64 {
+	switch {
+	case n > maxSmallSize-mallocHeaderSize:
+		const page = 8 << 10
+		return (n + page - 1) / page * page
+	case n > mallocHeaderMin:
+		return allocBytes(n + mallocHeaderSize)
+	}
+	return allocBytes(n)
+}
 
 // usedBytes returns the soft bits and frame records held.
 func (d *decoder) usedBytes() int64 { return d.softBytes + d.bookBytes }

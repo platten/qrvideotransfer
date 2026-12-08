@@ -1,0 +1,1 @@
+T1 (designer's ruling (b) on R1 S3): the probe's refusal of a video codec other than H.264 or HEVC reaches the root API's callers as an UnsupportedCodecError naming the codec, and the command line refuses it with exit 5 and guidance naming the codec, saying qrvt reads H.264 and HEVC recordings only and to change the camera's recording format.

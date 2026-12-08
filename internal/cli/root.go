@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -114,9 +115,14 @@ type engine struct {
 
 // addEngineFlags adds --ffmpeg and --jobs, and --unsandboxed-hevc when the command reads recordings.
 func addEngineFlags(fs *pflag.FlagSet, e *engine, reads bool) {
-	fs.StringVar(&e.backend, "ffmpeg", "embedded", "Video engine: embedded (the sandboxed engine built into qrvt), system (the ffmpeg on the PATH) "+
-		"or the path of an ffmpeg program.\nsystem or a path runs ffmpeg outside the sandbox: use it only with recordings you made yourself.\n"+
-		"Example: --ffmpeg system")
+	usage := "Video engine: embedded (the sandboxed engine built into qrvt), system (the ffmpeg on the PATH) " +
+		"or the path of an ffmpeg program.\nsystem or a path runs ffmpeg outside the sandbox: use it only with recordings you made yourself.\n"
+	if reads {
+		// SECURITY.md T1: -codec_whitelist names decoders, not codecs.
+		usage += "To read recordings, that ffmpeg needs its built-in h264 and hevc decoders: qrvt allows only decoders of those names, " +
+			"so an ffmpeg that decodes H.264 only through an external library fails with ffmpeg's \"not on whitelist\" error.\n"
+	}
+	fs.StringVar(&e.backend, "ffmpeg", "embedded", usage+"Example: --ffmpeg system")
 	fs.IntVar(&e.jobs, "jobs", 0, "Number of workers, 0 to 1024; 0 uses the CPU count, reduced to fit memory.\nExample: --jobs 4")
 	if reads {
 		fs.BoolVar(&e.hevc, "unsandboxed-hevc", false, "Decode HEVC recordings with the faster pure-Go decoder inside the qrvt process.\n"+
@@ -202,7 +208,8 @@ func withDisagreedNote(err error) error {
 }
 
 // jsonRequested reports whether the command line asks for --json, for errors met before or while
-// the flags are parsed.
+// the flags are parsed: --json, or --json= and any value pflag reads as true (strconv.ParseBool:
+// 1, t, T, TRUE, true, True).
 func (a *app) jsonRequested(args []string) bool {
 	if a.json {
 		return true
@@ -211,7 +218,14 @@ func (a *app) jsonRequested(args []string) bool {
 		if s == "--" {
 			break
 		}
-		if v, ok := strings.CutPrefix(s, "--json"); ok && (v == "" || v == "=true" || v == "=1") {
+		v, ok := strings.CutPrefix(s, "--json")
+		if !ok {
+			continue
+		}
+		if v == "" {
+			return true
+		}
+		if b, err := strconv.ParseBool(strings.TrimPrefix(v, "=")); strings.HasPrefix(v, "=") && err == nil && b {
 			return true
 		}
 	}

@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // extractor writes verified files into a staging folder inside the output folder, through os.Root,
@@ -26,6 +29,7 @@ import (
 type extractor struct {
 	ctx       context.Context // checked before each entry; a cancelled commit is rolled back
 	root      *os.Root
+	made      []string // the output folder and those above it that newExtractor created, deepest first
 	stage     string
 	entries   []Entry
 	order     []int // entry indices in tree order
@@ -53,14 +57,17 @@ var (
 // newExtractor opens the output folder, checks that no entry would replace something it may not, and
 // creates the staging folder.
 func newExtractor(ctx context.Context, dir string, entries []Entry, overwrite bool, progress func(Progress)) (*extractor, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	made, err := makeOutput(dir)
+	if err != nil {
+		removeMade(made)
 		return nil, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
+		removeMade(made)
 		return nil, err
 	}
-	x := &extractor{ctx: ctx, root: root, entries: entries, overwrite: overwrite, placed: map[fileID]bool{}, progress: progress}
+	x := &extractor{ctx: ctx, root: root, made: made, entries: entries, overwrite: overwrite, placed: map[fileID]bool{}, progress: progress}
 	x.order = make([]int, len(entries))
 	for i := range x.order {
 		x.order[i] = i
@@ -75,9 +82,48 @@ func newExtractor(ctx context.Context, dir string, entries []Entry, overwrite bo
 	}
 	if err != nil {
 		_ = root.Close()
+		removeMade(made)
 		return nil, err
 	}
 	return x, nil
+}
+
+// makeOutput creates the output folder dir and any missing folders above it, and returns those it
+// created, deepest first, so that a failed extraction can remove them: a decode that fails leaves no
+// output folder it made (SECURITY.md section 9.1). A folder that already exists is left as it is.
+func makeOutput(dir string) ([]string, error) {
+	var missing []string // deepest first
+	for p := filepath.Clean(dir); ; {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		missing = append(missing, p)
+		up := filepath.Dir(p)
+		if up == p {
+			break
+		}
+		p = up
+	}
+	var made []string
+	for _, p := range slices.Backward(missing) {
+		err := os.Mkdir(p, 0o750)
+		switch {
+		case err == nil:
+			made = append([]string{p}, made...)
+		case errors.Is(err, fs.ErrExist): // created meanwhile by someone else: not ours to remove
+		default:
+			return made, err
+		}
+	}
+	// What exists at dir must be a folder (or a link to one); OpenRoot says so if not.
+	return made, nil
+}
+
+// removeMade removes the folders makeOutput created, deepest first, each only if it is empty.
+func removeMade(made []string) {
+	for _, p := range made {
+		_ = os.Remove(p)
+	}
 }
 
 // cmpTree compares paths byte by byte with '/' below every other byte, so that a folder's
@@ -289,8 +335,30 @@ func (x *extractor) commit() error {
 			return nil
 		}
 		e := x.entries[i]
-		return errors.Join(parent.Chmod(at(name), os.FileMode(e.perm())), parent.Chtimes(at(name), e.MTime, e.MTime))
+		mt := settableMTime(e.MTime)
+		return errors.Join(parent.Chmod(at(name), os.FileMode(e.perm())), parent.Chtimes(at(name), mt, mt))
 	}))
+}
+
+// The modification times the extractor can set: Chtimes passes nanoseconds since 1970 in an int64, so
+// a time outside about the years 1678 to 2262 would be set to an unrelated time, and it leaves Go's
+// zero time (year 1) unset. A manifest may hold any time in the years 0000 to 9999 (FORMAT.md section
+// 12), the encoder's own clamp 9999-12-31T23:59:59Z among them; such a time is set as the nearest
+// whole second within these, and the file system may clamp it further to what it stores.
+var (
+	minSetMTime = time.Unix(math.MinInt64/int64(time.Second), 0)
+	maxSetMTime = time.Unix(math.MaxInt64/int64(time.Second), 0)
+)
+
+// settableMTime returns t clamped to the times the extractor can set.
+func settableMTime(t time.Time) time.Time {
+	switch {
+	case t.Before(minSetMTime):
+		return minSetMTime
+	case t.After(maxSetMTime):
+		return maxSetMTime
+	}
+	return t
 }
 
 // commitOne creates a folder or places a file.
@@ -337,7 +405,8 @@ func (x *extractor) place(i int, e Entry) error {
 	// shares them, and a rename keeps them. A read-only mode is set after placing on Windows, because a
 	// read-only staged name could not be removed there.
 	s := x.staged(i)
-	err := x.root.Chtimes(at(s), e.MTime, e.MTime)
+	mt := settableMTime(e.MTime)
+	err := x.root.Chtimes(at(s), mt, mt)
 	if err == nil && !x.modeLater(e) {
 		err = x.root.Chmod(at(s), os.FileMode(e.perm()))
 	}
@@ -404,12 +473,16 @@ func (x *extractor) modeLater(e Entry) bool {
 	return runtime.GOOS == "windows" && e.perm()&0o200 == 0
 }
 
-// close removes the staging folder unless commit got past placing the files.
+// close removes the staging folder, and the output folders newExtractor created, unless commit got
+// past placing the files.
 func (x *extractor) close() {
 	if !x.committed {
 		_ = x.root.RemoveAll(at(x.stage))
 	}
 	_ = x.root.Close()
+	if !x.committed {
+		removeMade(x.made)
+	}
 }
 
 // at returns a path the extractor is about to pass to the operating system, after reporting it to

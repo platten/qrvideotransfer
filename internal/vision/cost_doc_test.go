@@ -44,6 +44,8 @@ func TestCostBoundsDocumented(t *testing.T) {
 		`\((\d+), (\d+), (\d+) and (\d+) times\)`)
 	mirrored := find("`TestDetectMirroredHostile4K` asserts a bound of (\\d+)")
 	alloc := find(`which allocate the most \(\d+\.\d+ MB, against the bound of (\d+) MB\)`)
+	first := find(`a detector's first Detect, which allocates its buffers, stays under (\d+) MB at 4K`)
+	later := find(`and every later Detect under (\d+) MB`)
 	for _, k := range []struct {
 		name      string
 		code, doc float64
@@ -54,6 +56,8 @@ func TestCostBoundsDocumented(t *testing.T) {
 		{"TestDetectHostileGrid4K", hostileGrid4KMost, float64(ratios[3])},
 		{"TestDetectMirroredHostile4K", geomMirrored4KMost, float64(mirrored[0])},
 		{"the 4K tests' allocation, MB", geomCost4KAlloc >> 20, float64(alloc[0])},
+		{"a later Detect's allocation, MB", geomCost4KAlloc >> 20, float64(later[0])},
+		{"TestFirstDetectAlloc4K, MB", geomFirst4KAlloc >> 20, float64(first[0])},
 	} {
 		if k.code != k.doc {
 			t.Errorf("%s: the test's bound is %v, SECURITY.md section 9.1 states %v", k.name, k.code, k.doc)

@@ -1512,10 +1512,26 @@ qrvt profiles | version | completion | man
   `CapturesRecorded`, and the events schema is unchanged.
 - **Output folder and inputs.** `-o` is required by every command that writes. Inputs, recordings, key
   files and `--ffmpeg` paths are checked before any work starts; every bad flag is a usage error naming
-  the flag, the value and the accepted range.
+  the flag, the value and the accepted range. A key file follows SECURITY.md section 6 exactly: at
+  most 4 KiB, the key line and at most one line ending, LF or CRLF, checked by the parser the root
+  package uses (M7, review 5). `--report` may not be inside the output folder, as written or through
+  a symbolic link, where it could replace a decoded file, nor an existing file without
+  `--overwrite`; both are usage errors before the decode, and root `Decode` checks the same again
+  when it writes the report (`ErrReportPath`, which exits 2 as well; M7, review 5; a behaviour
+  change of the root API, section 14). The path is resolved as the kernel will resolve it: its
+  folder, as written, with symbolic links followed before any lexical cleaning, so `link/..` is the
+  parent of the link's target, and the report is written at that resolved path; `..` itself is
+  allowed (`--report ../reports/run.json`), and a base name of `.` or `..`, or a trailing
+  separator, is a usage error. Links are resolved at the time of the check; one changed before the
+  write, on the user's own machine, is out of scope. A usage error met before `--json` is parsed is the JSON
+  error line for every spelling pflag reads as true (`--json`, `--json=1`, `t`, `T`, `true`, `TRUE`,
+  `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
   and try again); 4 wrong passphrase, or a bad or missing signature; 5 input refused (unsafe archive, a
-  limit, an unsupported version); 130 stopped by the user.
+  limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version,
+  a recording whose video codec is not H.264 or HEVC since M7); 130 stopped by the user. A refused
+  codec's guidance names the codec found, says qrvt reads H.264 and HEVC recordings only and says to
+  change the camera's recording format.
 - **Help.** Each flag has a long description, default, range and example. `--help`, the man page and the
   website are generated from one definition (cobra with fang), so they cannot drift.
 - **Failure guidance.** A decode that falls short says what is missing, with its numbers, in one
@@ -1822,7 +1838,7 @@ type DecodeOptions struct {
     MaxSize          int64
     MaxEntries       int      // manifest entries that may be unpacked (flag --max-entries); 0: DefaultMaxEntries (100,000) and DefaultMaxManifestBytes (6,710,886); N: N x 64 MiB / 1,000,000 bytes of manifest, rounded down; at most 1,000,000 and 64 MiB
     Overwrite        bool
-    Report           string   // optional path for a JSON report
+    Report           string   // optional path for a JSON report; not inside OutputDir, not an existing file unless Overwrite (M7: ErrReportPath)
     Backend          string
     UnsandboxedHEVC  bool     // opt-in pure-Go HEVC decoding outside the sandbox
     Workers          int
@@ -1842,6 +1858,25 @@ type Event struct {
 
 Errors are typed so a caller can act on them: not enough data (with the shortfall per block), wrong
 passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupported version.
+
+**M7, security review 5 (additive, and one ruled behaviour change).** A limit of the video engine
+(SECURITY.md section 5) is a `*LimitError` too: its name, the value rounded up and the limit rounded
+down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
+message it keeps; before, it was returned as the engine's own error. The new sentinel
+`ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
+designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the kernel resolves it,
+symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
+existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
+before any work and again when it writes the report, which it creates exclusively or, with
+`Overwrite`, renames over the old file, at the resolved path. A `Report` path whose folder does not
+exist is refused the same way, before any decoding (the re-review's N1, a small behaviour change:
+before, `Decode` decoded and the write failed afterwards, and `missing/../r.json` was written as
+`r.json`). Before, it wrote the report over whatever was there after
+extraction, which could replace a decoded, hash-checked file. A refusal at write time comes after the
+files were placed; they stay. A recording whose video codec is not H.264 or HEVC is an
+`*UnsupportedCodecError` (additive; `Codec`, the name the probe reported, and the engine's
+`video.UnsupportedCodecError` wrapped, so it is still `video.ErrUnsupported`; build it with keyed
+fields), from `Decode`, `Inspect` and `AnalyzeCalibration`.
 
 Key internal interfaces. The signatures below fix the shape. The field lists of the types they name are
 written in milestone M0 and may still grow, by the orchestrator's decision only, until the end of M2;
@@ -2543,6 +2578,13 @@ linux/amd64. darwin/arm64 and Windows were not run.
   instrumented, and run the vision code on them one at a time (`geomVisionLock`); what they assert
   is unchanged. The concurrency tests keep their goroutines, as the race step needs them. The
   always-on sizes are in section 19.
+  **Always on, at the largest accepted size (M7's video review fix, designer's ruling).**
+  `internal/video`'s `TestLargestCaptureDecodes` runs in every `go test`, not in the long run: one
+  H.264 frame at 4320 x 7680, the largest size the probe accepts, made with the embedded encoder,
+  probed, past the size check and the codec whitelist, and decoded within the existing limits, each
+  step's time logged and none asserted (about 4 s on the development machine: encode 1.9 s, probe
+  0.7 s, decode 1.5 s). It is the only check that a frame at that size decodes; `TestCaptureLimits`
+  checks the size limit on uncompressed clips, which the probe refuses for their codec.
   **The long run (`QRVT_LONG_TESTS=1`, `go run ./tools/dev test -long`) runs in no CI job**; the
   nightly simulator-matrix job is still a placeholder, and a nightly long-test job is deferred to M8
   (section 19; it was M6's until the owner removed M6 on 2026-11-30). That deferral covers the
@@ -3497,8 +3539,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   0.3 s, 126 MiB; 3840 x 2160: 1.7 s, 360 MiB). M3 added no refusal and no time limit (designer's
   ruling). **Settled in M7's third pull request:** a grid-cell limit refuses a header claiming more
   than any encode writes (2,073,600 cells), which a 2,047 x 1,393 grid does, and the time and memory
-  are stated limits, not bounds: per capture and linear in captures, and about 2 GiB of heap, the
-  soft-bit store counting in that figure and not in the 640 MiB model (SECURITY.md sections 5 and
+  are stated limits, not bounds: per capture and linear in captures, and about 2.1 GiB of heap with
+  a full store (the vision workers' caches added by M7's review fixes),
+  the soft-bit store counting in that figure and not in the 640 MiB model (SECURITY.md sections 5 and
   9.5; "Resource limits stated", below). Outside the gate besides: each capture's soft bits per phase wait to be applied, at most
   workers + 2 results of up to four phases of the frame's bits, about 2 MB a phase at the 4K grid in
   modulation 1 and up to 7.7 MB at the largest grid in modulation 3; detection and fitting before
@@ -3670,8 +3713,8 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
     (SECURITY.md section 9.1: cost follows the claim's pitch against the real cells, not its cell
     count, and the costlier claims were always admitted, not measured). Alternative B (the 640 MiB
     stage budget, or condition 4's ceiling, as the limit) stays rejected: it would refuse what
-    custom encode and calibrate settings write. (b) Memory is a stated limit, about 2 GiB of heap,
-    the soft-bit store counting in it and not in the 640 MiB model; nothing new is refused. (c) The
+    custom encode and calibrate settings write. (b) Memory is a stated limit, about 2.1 GiB of
+    heap with a full store (as restated by M7's review fixes), the soft-bit store counting in it and not in the 640 MiB model; nothing new is refused. (c) The
     in-process engine's reservations and when the fallback happens are stated (SECURITY.md section
     5). The time bound is stated per capture and linear in captures (SECURITY.md section 9.5).
     `TestLocatedRecordingResources` asserts each case's applied captures.
@@ -3764,6 +3807,208 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   error, frame count, heap and resident memory stay asserted, and the 60 s natively). That is
   **not a known fix** for the failure at dfb091a: its cause is still unknown, and the next failure's
   whole output will be kept.
+- **The independent security review (M7, at 44f0120).** Six surface reviewers and one whole-tree
+  reviewer, each given only SECURITY.md, FORMAT.md and the code; the findings, their tests and
+  fixes, the items deferred to M8 and the suspicions are in `docs/security/REVIEW.md`. Five fix pull
+  requests follow, one per surface. **The payload surface's**, the first: two LOW findings fixed
+  test first. (1) A manifest time outside about the years 1678 to 2262 was set as an unrelated
+  time, because `Chtimes` passes nanoseconds in 64 bits, and year 1 was left unset; the encoder's
+  own clamp, 9999-12-31T23:59:59Z, was set as 1901 on ext4. Extraction now sets such a time as the
+  nearest second within 1677-09-21T00:12:44Z to 2262-04-11T23:47:16Z, files and folders alike,
+  which the file system may clamp further to what it stores; nothing is refused, and times within
+  the range are set exactly as before (`TestMTimeOutsideUnixNano`). (2) A failed extraction left
+  the output folder it had created; it now removes the output folder, and any folders above it
+  that it created, when it fails before the files are placed, each only if empty; a folder that
+  existed before stays (`TestFailedExtractionLeavesNoOutputFolder`), as SECURITY.md section 9.1's
+  whole-decode row states. Two MEDIUM findings, fixed by the designer's rulings on their
+  proposals. (3) M1: the archive length was not checked against the output folder's free space
+  (T4). `payload.Unpack` now checks it from the stream header after `--max-size`, before the
+  passphrase or anything created, against the free space of the output folder or its nearest
+  existing parent less `payload.ReserveBytes` (1 GiB; the free-space query and the reserve moved
+  there from the pipeline, which passes its test seam as `UnpackOptions.FreeSpace`): `LimitError`
+  "free disk space", exit 5, with guidance naming the space needed and available. Accepted as
+  visible: a refusal up front, a sparse file counted at its full length, and the space of files
+  `--overwrite` replaces not counted; checking while writing was rejected. (4) M2: the parent rule
+  compared folded paths while extraction creates folders by their bytes, so a dir entry `A`
+  admitted `a/x` and created a folder no entry names; at the default limits 23,836 entries named
+  1,197,643 folders. Every folder that holds an entry must now be a dir entry with exactly the
+  same bytes (FORMAT.md section 12: it tightens what the decoder accepts and changes no bits and no
+  version), so the folders created are at most the dir entries. The encoder's manifests always
+  meet it (`TestEncodeShapesPassParentRule`: a single file, nested folders, several roots, empty
+  folders, non-ASCII and mixed-case names); the hostile corpus gains three manifests. (5) The
+  macOS mode-0 suspicion, assessed by reading (REVIEW.md): the spelling with the dir entry `A` of
+  mode 0 and the file `a/x` failed after placing every file, without rollback; M2's rule refuses
+  it.
+- **The security review's video findings (M7's review fix for the video surface, 2026-12-05; test
+  first).**
+  *R1 F2, LOW: a stated value too large to use skipped the work check from the probe.*
+  `parseProbe` dropped a frame count of 2^40 or more, a duration over 10^9 s and a frame rate over
+  1,000 as if unstated, so the files that promise the most work were checked only while decoding,
+  where SECURITY.md section 5 says a hostile file is refused from the probe. The probe now keeps
+  `probeInfo.Promised`, the frame count the check counts (`promisedFrames`): the probe's frame count
+  for a file that states usable values, so an ordinary file sees no change and its `ClipInfo` is
+  unchanged; unbounded for a count of 2^40 or more, or, with no usable count, a duration over 10^9
+  s, refused as "MaxDecodedPixelsPerInputByte exceeded: unbounded"; and, with no usable count or
+  rate, the duration at 1,000 frames a second for a rate over 1,000 (a rate field over 1,000, such
+  as an `r_frame_rate` guess, then counts at most 1,000 / fps times an ordinary file's work, which
+  for the recordings measured, at most 75 pixels per byte at 60 fps, is at most 1,250 against
+  10,000). Tests: `TestProbeWorkPromise` (the review's three files, through `NewDecoder`),
+  `TestPromisedFrames`.
+  *M3, MEDIUM: the work limit counted pixels, but a frame's cost does not shrink with the frame.*
+  A 101,690-byte MP4 whose sample table repeats one chunk of 1,000 2 x 2 frames 10,000 times passed
+  both checks at 393 pixels a byte and decoded at about 56 µs a frame, about 9 minutes, 18 times
+  SECURITY.md's 5 instance-minutes a megabyte; every frame is progress, so the stall watchdog never
+  fired. Measured (H.264 through the engine in a worker, best of three): about 57 µs a frame whatever
+  its size, plus 44 to 47 ns a pixel, a fixed part of about 1,250 pixels. **Designer's ruling:** each
+  frame counts its pixels plus `video.FrameWorkPixels` = 16,384, about 13 times the measured part, as
+  margin for HEVC (not measured), other containers and slower machines; the same LimitError, in all
+  four checks (from the probe, while decoding on the engine and on the HEVC fast path, and the
+  worker's output bound). The term adds 4.0% to a 480p-preset frame and 7.1% at 640 x 360. Tests:
+  `TestTinyFrameWork` (refused from the probe), `TestFrameWork`, `TestFastPathFrameWork` (fast-path
+  tag), `TestFrameWorkOrdinary`, `TestPresetFrameWork`. Not counted: packets that cost work but
+  yield no frame; aliasing exists only in MP4 and MOV, whose stated sample count the probe checks.
+  *Suspicions.* (1) A recording is probed twice, by the scan and by its decoder, so its probes may
+  hold a worker 120 s; ruled docs only (SECURITY.md section 5, Probe row), and a cache of the first
+  probe goes on M8's performance list. (2) The input view opened a host descriptor per open, with no
+  bound: `video.MaxInputOpens`, 16 per instance (`TestInputOpens`). (3) No codec whitelist: every
+  ffmpeg job that reads a recording now passes `-codec_whitelist h264,hevc`, and the probe refuses a
+  video stream in any other codec with `video.UnsupportedCodecError`, which names the codec
+  (sanitised) and is `video.ErrUnsupported` (designer's ruling (b); `TestCodecWhitelist`,
+  `TestUnsupportedCodecError`, and `TestUnsupportedCodec` in the pipeline: the codec survives Scan
+  and Decode, and no decoding job runs). The probe checks the picture size before the codec, so a
+  picture over the capture limit is refused for its size whatever its codec. The ruled
+  whitelist could not go on ffprobe, which opens a decoder for every stream, audio included, and
+  exits when one is refused: an H.264 clip with AAC audio failed to probe (`TestCodecWhitelistAudio`).
+  So the probe's stream analysis can still reach the engine's other decoders, within the probe's
+  existing bounds (its time, its read cap and the WebAssembly sandbox); whether to narrow that is a
+  question on M8's list. The CLI's exit status and guidance for the typed error come with the CLI's
+  fix pull request.
+  Decode's help now says which recordings are read. Text left for M8: this document's three statements that
+  "every codec" is decoded in the sandbox, its list of the whitelisted demuxers (which should name
+  the codec whitelist too), and the mention of ProRes and mirrorless cameras in a bitrate argument,
+  which a reader could take as a claim that qrvt reads ProRes. *The temporary folder R1 saw left behind* is not a
+  defect: a run that reaches its deadline removes its folders, and the one left came from a larger,
+  killed run, whose cleanups never ran.
+- **TestSkipPictures' worker memory under the race detector (M7's video review fix, designer's
+  ruling).** Under the race detector the whole `internal/video` package failed `TestSkipPictures`:
+  its sampler measured a worker at 3,106 MiB and then 3,103 MiB, against the test's 1 GiB bound.
+  Measured worker peaks: under race, 450 to 451 MiB with the test alone (the branch, and main's
+  video code), 1,398 MiB right after `TestLargestCaptureDecodes`, 940 MiB in main's whole package
+  and about 3.1 GiB in the branch's; natively 223 to 227 MiB everywhere (alone, after the 8K test,
+  and in the whole package, on the branch and on main). The trigger is `TestLargestCaptureDecodes`,
+  and the effect exists only under race. With the test process's own peak now logged beside the
+  worker's, two passing race runs measured: `TestLargestCaptureDecodes` then `TestSkipPictures`,
+  worker 450 MiB and test process 1,366 MiB; the whole package, worker 462 MiB and test process
+  3,103 MiB. So the failing "worker" figures (1,398, 3,103 and 3,106 MiB) equal the test process's
+  peak: in those runs the sampler reported the test process's own peak as a worker's. The workers
+  themselves measure 450 to 462 MiB under race and 223 to 227 MiB natively. It is intermittent: it
+  hit in three runs, not in two. The mechanism is not known; by reading the code a sample before the
+  child's exec is unlikely, because the sampler receives a worker's pid only after the exec has
+  succeeded. Main's 84 MiB margin under race (940 MiB against 1,024)
+  was the same latent flake.
+  **Ruling:** under the race detector the bound is logged, with the marker "logged rather than
+  asserted under the race detector" (`skipRSSReport`, `skipRSSAsserted` in `race_test.go`); in
+  ordinary builds it is asserted exactly as before (`TestSkipRSSReport` checks both, and
+  `TestSkipRSSAssertedByBuild` that the switch follows the build). Establishing which process the
+  sampler read in a failing run, then fixing the sampler and asserting the bound under race again,
+  is on M8's tidy list.
+- **The security review's pipeline and vision findings (M7, the review's third fix pull request,
+  2026-12-05; each test first).** (M4) The decode budgets its vision workers and grid stage from
+  its own probe, and `NewDecoder` opens the recording again: a recording probed as 64 x 64 and
+  decoded as 3840 x 2160 reached 16 workers budgeted for 64 x 64. `scanRun.recording` now refuses a
+  decoder whose `Info` differs from that probe in size or bit depth, and any capture not of the
+  probed size (`video.ErrInvalidVideo`, exit 1; `TestRecordingChangedAfterProbe`). (R3 F2)
+  `frameRecordBytes` counted 96 + 25 C bytes; a record held 200 bytes of heap at C = 2 against 146
+  counted. It now counts the record, its slice headers and done flags at the allocator's size
+  classes, its map entry and its heap and pending-list entries: 264 at C = 2, 944 at C = 29 (885
+  held; `TestRecordHeapCounted`). The independent review of this pull request found Go's 8-byte
+  malloc header uncounted: the slice headers, which hold pointers, take one size class more when
+  24 C bytes is exactly a class above 512 bytes (1,792 bytes at C = 64, counted 1,536); they are now
+  counted with it (`allocPtrBytes`), and `TestRecordHeapCounted` checks C from 2 to 1,024, those
+  classes among them, at most 1.02 times the count (0.76 to 0.999 measured). By the designer's ruling on the same defect, a codeword's soft
+  bits are counted at their allocation's size class, not their sent bits (1,542 to 1,792 with
+  `normal`): a store of soft bits held 1.157 times what it counted, 0.998 since
+  (`TestSoftHeapCounted`). Noisy ordinary decodes may evict slightly earlier; the long runs are the
+  evidence that results do not change. (R3 F1) `fec.Plan.StreamLen`, set by `fec.NewPlan`, from
+  which the store's plan comes, holds the shard store to 64 GiB exactly
+  (`TestStoreSizeStreamOverLimit`); the descriptor's own plan literal, used only for `Frames`,
+  states it too. (R3 F3) The capture that completes the descriptor attempts every codeword the
+  store holds (3,780 attempts in 1.9 s at C = 29; about 150,000, 75 to 90 s, at the full store,
+  each codeword's soft bits counted at 1,792 bytes with `normal`): stated in SECURITY.md
+  section 9.5 rather than bounded, since it comes once a decode, the store bounds it and spreading
+  it would change when an ordinary decode completes; the decoder now checks the decode's context
+  between frames in `attemptDue` and `flush` (`TestDescriptorBurst`, `TestFlushCancelled`; and
+  `TestRecordingChangedNoFrames` refuses through the Info comparison alone). (R2 F2) A worker's caches,
+  two geometries and its detector's two layouts, 79.6 MiB at the grid-cell limit, are stated in
+  SECURITY.md sections 5 and 9.5, not counted in `workerBytes`: counting them would cut an
+  ordinary 4K decode from 6 workers to 2 (`TestWorkerGeometryCache`, its stated 96 MiB read back
+  from SECURITY.md by `TestWorkerCacheDocumented`); the process figure is about 2.1 GiB with a full
+  store. (R2 F1) A fresh detector's
+  first Detect at 4K allocates about 42 MB; SECURITY.md section 9.1 now bounds it at 48 MB and
+  every later Detect at 32 MB (`TestFirstDetectAlloc4K`). `calibrate read`'s per-capture LDPC
+  attempts, 4 x (C1 + C2 + C3), are stated in section 9.5. The review's decoy-finder cost case (8
+  decoys of a 4K preset frame's finder) passed at 6.96 times the cost reference against its bound
+  of 10 and took 11.5 s, so it was not kept.
+- **Security review 5, the command line and the root package (M7, 2026-12-05).** Five findings of
+  the independent review, each with a regression test committed failing first. **F3 and F4
+  (MEDIUM, designer's ruling on the proposal):** the decode report was written with `os.WriteFile`
+  after extraction, so a `--report` inside `-o` replaced a decoded, hash-checked file of the same
+  name, and any existing file was replaced without `--overwrite`. Now a report path inside the
+  output folder (as written or through a symbolic link, `payload.WithinFolder`), an existing
+  folder, or an existing file without `--overwrite` is refused: by the command line before the
+  decode, a usage error (exit 2), and by root `Decode` before any work and again when it writes
+  the report, by an exclusive create or, with `--overwrite`, a rename of a new file over the old
+  (`ErrReportPath`, which the command line also maps to exit 2); a root API behaviour change
+  (section 14). Tests: `TestReportInsideOutput`, `TestReportReplacesExisting`,
+  `TestReportRefusedBeforeDecode`, `TestReportOverwrite`, `TestReportFlagRules`,
+  `TestWithinFolder`. **F1 (LOW):** the command line read 4,096 bytes of a key file and trimmed
+  all white space, so it accepted what SECURITY.md section 6 refuses; it now reads one byte more,
+  refuses a larger file, removes one LF or CRLF and checks the line with payload's parser
+  (`TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings`). **F2 (LOW):** an
+  engine limit reached the command line as `video.LimitError` and exited 1 with no guidance; it is
+  now a `qrvt.LimitError` wrapping it (additive), exit 5, with the limit guidance, which for the
+  limits on time also names a busy computer (`TestEngineLimitIsLimitError`,
+  `TestVideoLimitExitCode`, `TestVideoLimitGuidance`). **F5 (LOW):** a usage error met before
+  `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
+  true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
+  warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
+  output, so it stays (designer's ruling). No FORMAT change; no golden changed. **The refused
+  codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix merged):**
+  the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
+  naming the codec, which wraps it, and the command line refuses it as input it does not read, exit
+  5, as an unsupported version is, with guidance that names the codec found (quoted, cut to 32
+  bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
+  the camera's recording format (`TestUnsupportedCodecConverted` through a fake backend whose probe
+  returns the error, `TestUnsupportedCodecRefused` in the plain and `--json` forms). Before, it
+  exited 1 with the engine's message and no guidance. **The pull request's own independent review
+  (designer's rulings).** *M1, MEDIUM:* with `link -> out/docs/sub`, `--report link/../filea.bin`
+  was cleaned as written (`filepath.Abs`) to a path outside the output folder, but the kernel
+  resolves it to `out/docs/filea.bin`, and with `--overwrite` the rename replaced the decoded file.
+  Now `payload.ResolveBeside`, one helper for the command line's early check and the root's check
+  and write, resolves the report's folder as written with symbolic links followed before any
+  lexical cleaning, makes it absolute, compares it with the output folder resolved the same way, and
+  the report is created or renamed at the resolved folder plus the base name, so the path checked is
+  the path written. `..` is not refused (`../reports/run.json` works); a base name of `.` or `..`,
+  or a trailing separator, is refused; a folder that does not exist is refused, by the command line
+  as before and, since the re-review's N1, by root `Decode` before any decoding (it used to decode
+  and fail at the write, and wrote `missing/../r.json` as `r.json`; `TestReportMissingFolder`). On
+  Windows a link followed by `..` is now also resolved through the link, the safe direction; that
+  is not verified on a Windows machine, as the symbolic-link tests skip on Windows, where the Windows
+  legs of `-full` and CI run the tests without links. Links are resolved at the time of each check: a link changed between
+  the check and the write, on the user's own machine, is out of scope. Tests:
+  `TestWithinFolderLinkThenDotDot`, `TestReportLinkThenDotDot` (with `--overwrite`, the decoded files
+  untouched), `TestReportRelativeParent`, `TestReportBadName`, `TestReportFlagLinksAndNames`. *L1,
+  LOW:* an unbounded engine limit converted to `math.MinInt64` (`int64(+Inf)` on amd64); the value
+  and the limit are now clamped to the int64 range (`TestEngineLimitUnbounded`). *L2 and L3,
+  killing tests:* `TestReportCreateExclusive` makes a file appear between the check and the create
+  (the hook `testBeforeReportCreate`) and kills a truncating create; `TestUnsupportedCodecRefused`
+  gains a short codec name holding an ESC and kills a guidance that quotes the raw name by hand.
+  *Re-review, N1, LOW:* root `checkReport` ignored whether the report's folder exists, so a report
+  in a missing folder failed only after the decode, and `missing/../r.json` was written as `r.json`,
+  the path cleaned as written; root now refuses it before any decoding with `ErrReportPath`, as the
+  command line does (`TestReportMissingFolder`). `TestReportWrittenWhereChecked` repoints a link in
+  `testBeforeReportCreate` and checks that the `Overwrite` rename goes to the path checked; it kills
+  a rename to the raw path.
 
 #### M8: documentation, packaging and release
 
@@ -3778,7 +4023,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
   1) a capture); the vision chain runs single-threaded per capture (about 4 s a 4K-preset capture
-  in modulation 1). No optimisation in M7 (M7, "Resource limits stated"). Two design questions
+  in modulation 1). No optimisation in M7 (M7, "Resource limits stated"). A recording is probed
+  twice, by the scan and again when its decoder starts; keeping the first probe's result, keyed on
+  the file's identity, would save the second (M7, "The security review's video findings"). Two design questions
   from M7's third pull request, neither changed there: (1) bounding the anchor search once 8
   anchors are located. `rectifyLocate` gives up after 64 tries only while fewer than 8 are found,
   so a hostile claim whose pitch yields 8 or more false saddles early has every anchor of its
@@ -3790,6 +4037,34 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   4 to 7 times a clockwise one (M7's sixth pull request: up to 6.1 times the cost reference at 4K
   and 6.8 at 1080p), because the mirrored attempt comes last, after the clockwise and three-finder
   searches have failed. No change now.
+- **Narrow what the probe can reach? (a question, from M7's video review fix; not a commitment).**
+  Every decoding job passes `-codec_whitelist h264,hevc`, but the probe cannot: ffprobe opens a
+  decoder for every stream, audio included, and fails when one is refused, so its stream analysis
+  can still run any decoder the engine has, bounded only by the probe's time, its read cap and the
+  WebAssembly sandbox (SECURITY.md T1, "What remains"). Should the probe be narrowed, for example by
+  probing the video stream alone, by a whitelist that also names the audio codecs phones write, or
+  by reading the container's codec from its header before ffprobe runs, and at what cost to
+  recordings it now reads? A file whose video is in another codec is then refused, as now, with
+  `video.UnsupportedCodecError`.
+- **Whitelist native decoder names for `--ffmpeg system`? (a question, from M7's video review
+  follow-up; not a commitment).** `-codec_whitelist` matches decoder names, so a native ffmpeg
+  without the built-in `h264` or `hevc` decoder (one that decodes H.264 only through an external
+  library, for example) fails every decode with "Codec (...) not on whitelist 'h264,hevc'",
+  reported as `video.ErrEngine` with the end of ffmpeg's log, exit 1 (SECURITY.md T1). Should the
+  whitelist for a native ffmpeg also name such decoders, and which? And should that failure get a
+  clear guidance message (what failed, and to use the embedded engine or an ffmpeg with the
+  built-in decoders) instead of the raw engine error? Both are questions; nothing is changed now.
+  The engine's enforcement of the whitelist is tested by `TestCodecWhitelistEnforced`.
+- **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
+  fix).** Under the race detector the sampler intermittently reported the test process's own peak
+  (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
+  (section 19, M7, "TestSkipPictures' worker memory under the race detector"). First establish
+  which process the sampler read in a failing run (for example by logging the sampled pid's
+  executable and parent beside the figure), then fix the sampler and assert the bound under race
+  again.
+- **M8 tidy: the rune-boundary cut is written twice (from the CLI fix pull request's review, L4).**
+  Cutting a codec name to 32 bytes on a character boundary is written in the root's `errors.go`
+  (`quoteCodec`) and again in `internal/cli/errors.go` (`codecGuidance`); one shared helper would do.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
@@ -3807,6 +4082,14 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
   dropped (owner's decision, 2026-12-01) and the limits stay as they are until re-derived.
+- **Re-check `TestRecordHeapCounted`'s size classes and malloc header when the Go toolchain is
+  bumped (M7's review fixes).** `allocBytes` and `allocPtrBytes` copy the runtime's size classes
+  and its 8-byte malloc header for pointer-holding objects over 512 bytes; a toolchain that changes
+  either changes what the soft-bit store's records and soft bits really hold.
+- **M8 tidy: the figures derived from the vision workers' 96 MiB cache are not pinned (M7's review
+  fixes).** `TestWorkerCacheDocumented` pins the 96 MiB of SECURITY.md section 5, but not what is
+  derived from it there (576, 480 and 560 MiB) or in section 9.5 (40 and 240 MiB, and the process
+  figure of about 2.1 GiB); a change to the cache figure must update them by hand.
 - **Main red at a61ce43 (2026-12-02): a setup-script test, not the product.** Main's push run
   46871795577 failed in the race step of the other packages on ubuntu-24.04-arm:
   `TestSetupShBoundedCleansUp/dash` (`tools/dev`) found a `tmp.*` folder where it expected the

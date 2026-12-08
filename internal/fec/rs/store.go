@@ -53,11 +53,14 @@ type Store struct {
 const MaxStreamSize = 64 << 30
 
 // StoreSize returns the size in bytes of the store file for plan p, (K + M) x Blocks x
-// (ShardSize + 8), or an error when the plan is not valid or holds more than a MaxStreamSize stream.
-// A caller checks the free space with it before Create. With the default parity of 20% it is about
-// 1.2 x (1 + 8/ShardSize) x the stream.
+// (ShardSize + 8), or an error when the plan is not valid or holds more than a MaxStreamSize stream:
+// its StreamLen when set (fec.NewPlan sets it), and in any case the fewest data shards that give its
+// B and K. A caller checks the free space with it before Create. With the default parity of 20% it
+// is about 1.2 x (1 + 8/ShardSize) x the stream.
 func StoreSize(p fec.Plan) (int64, error) {
 	switch {
+	case p.StreamLen < 0 || p.StreamLen > MaxStreamSize:
+		return 0, fmt.Errorf("rs: stream length %d out of range: at most the %d GiB limit", p.StreamLen, MaxStreamSize>>30)
 	case p.Blocks < 1 || p.Blocks > fec.MaxBlocks:
 		return 0, fmt.Errorf("rs: %d blocks out of range", p.Blocks)
 	case p.K < 1 || p.K > fec.MaxShards || p.M < 1 || p.M > fec.MaxShards:
