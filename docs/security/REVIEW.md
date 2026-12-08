@@ -243,7 +243,8 @@ package from Launchpad, checks it against its pinned SHA-256 and installs it wit
 fetches nothing else; its libraries are on the runner image. The workflow policy refuses an apt
 install without an exact version in any workflow. The fix PR's independent review found that
 deleting the step's `sha256sum -c` line passed every test; `TestOsslsigncodeStepVerifiesTheHash`
-now requires the pin, the check of the downloaded file before `dpkg -i`, no apt, and `shell: bash`.
+now requires the pin, the check of the downloaded file before `dpkg -i`, no apt, and `shell: bash`
+or `set -e`.
 
 **R6 ffmpeg script. SECURITY.md claimed a script the repository does not hold.** Section 8 said the
 repository contains the script that rebuilds the embedded ffmpeg from source. It does not, and NOTICE
