@@ -1,0 +1,1 @@
+Section 9.1, finder detection (M7, review 2, F1): a fresh detector's first Detect, every vision worker's first capture, is stated apart: under 48 MB at 4K (41.8 and 42.3 MB measured, TestFirstDetectAlloc4K), every later Detect under 32 MB. The earlier 32 MB for every Detect held only as the cost tests' mean over several Detects.

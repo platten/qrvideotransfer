@@ -24,6 +24,12 @@ apart from the review's M1.
 | RA F3 | Low | Payload | `internal/payload` `TestFailedExtractionLeavesNoOutputFolder` | `fix: a failed extraction removes the output folders it created` | The test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
 | M3 | Medium | Video | `internal/video` `TestTinyFrameWork`, `TestFrameWork`, `TestFrameWorkOrdinary`, `TestFastPathFrameWork` (tag `unsandboxedhevc`); `internal/cli` `TestPresetFrameWork` | `fix(video): each decoded frame counts FrameWorkPixels besides its pixels` | The tests pass with their packages, the tagged one in its tagged run; confirmed by the fix PR's independent review (test first; mutants killed) |
 | R1 F2 | Low | Video | `internal/video` `TestProbeWorkPromise`, `TestPromisedFrames` | `fix(video): a stated value too large to use counts as the most work in the probe's check` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| M4 | Medium | Pipeline | `internal/pipeline` `TestRecordingChangedAfterProbe`, `TestRecordingChangedNoFrames` | `fix: refuse a recording that changed between its probe and its decoding (M4)` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R3 F2 | Medium | Pipeline | `internal/pipeline` `TestRecordHeapCounted` (C from 2 to 2,048), `TestSoftHeapCounted` | `fix: count a frame record's heap with a size-class bound (R3 F2)`, `fix: count each codeword's soft bits at their allocation's size class`, `fix: count Go's malloc header for a frame record's slice headers (LOW 1)` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R3 F1 | Low | Pipeline | `internal/fec/rs` `TestStoreSizeStreamOverLimit` | `fix: hold the shard store to the plan's stream length (R3 F1)` | The test passes with its package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R3 F3 | Low | Pipeline | `internal/pipeline` `TestDescriptorBurst`, `TestFlushCancelled` | `fix: honour a cancellation inside the descriptor's attempt burst (R3 F3)`; stated in `docs: SECURITY for the pipeline review fixes and calibrate read's LDPC cost` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R2 F2 | Low | Vision | `internal/pipeline` `TestWorkerGeometryCache`, `TestWorkerCacheDocumented` | `docs: state what a vision worker keeps between captures (R2 F2)`, `test: pin the vision workers' stated cache figure to SECURITY section 5 (R2 F2)` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
+| R2 F1 | Low | Vision | `internal/vision` `TestFirstDetectAlloc4K`, `TestCostBoundsDocumented` | `docs: state a fresh detector's first Detect apart from the 32 MB (R2 F1)` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
 | R5 F3 | Medium | CLI and root | root `TestReportInsideOutput`, `TestReportRefusedBeforeDecode`; `internal/cli` `TestReportFlagRules`; `internal/payload` `TestWithinFolder` | `fix: the decode report replaces no decoded or existing file` | The tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
 | R5 F4 | Medium | CLI and root | root `TestReportReplacesExisting`, `TestReportOverwrite`; `internal/cli` `TestReportFlagRules` | `fix: the decode report replaces no decoded or existing file` | The tests pass with their packages; confirmed by the fix PR's independent review (test first; mutants killed) |
 | R5 F1 | Low | CLI and root | `internal/cli` `TestVerifyKeyFileRules`, `TestSignKeyFileRules`, `TestKeyFileLineEndings` | `fix: the CLI applies SECURITY section 6's key-file rule` | The tests pass with their package; confirmed by the fix PR's independent review (test first; mutants killed) |
@@ -93,6 +99,64 @@ work it can state: a count of 2^40 or more, or, with no usable count, a duration
 refused from the probe as unbounded work; a rate over 1,000, with no usable count or rate, counts the
 duration at 1,000 frames a second. A file that states usable values is checked as before.
 
+**M4. The decode's memory budget came from one probe, its frames from a second open.** The decode
+sized its vision workers and grid stage from its own probe of a recording, and its decoder then
+opened the recording again and checked frames against that second probe only. A recording that read
+as 64 x 64 at the first open and as 3840 x 2160 at the second (a file on a share the attacker serves,
+or one still being written) reached 16 workers budgeted for 64 x 64. **Fix** (designer's ruling): a
+decoder whose description differs from the budgeted probe in size or bit depth, and any capture not
+of the probed size, is refused as `video.ErrInvalidVideo` ("the recording changed between its probe
+and its decoding"), exit 1. An ordinary recording reads the same at both opens.
+
+**R3 F2. The soft-bit store undercounted what it held.** SECURITY.md section 5 caps the summed soft
+bits and the per-frame records together at 256 MB. A record was counted 96 + 25 C bytes and held
+more: at C = 2 about 200 bytes against 146, so a store of records alone, which a hostile recording of
+many frames whose descriptor never decodes fills, held 1.37 times its count. **Fix** (designer's
+ruling, option (a)): a record is counted at a bound of its heap, each allocation at the Go allocator's
+size class, with its map entry and its entries in the eviction heaps and the pending list. By the
+designer's ruling on the same defect, a codeword's soft bits are counted at their allocation's size
+class too (1,542 sent bits take 1,792 bytes with `normal`; a store of soft bits held 1.157 times its
+count, 0.998 since). The fix PR's independent review then found Go's 8-byte malloc header uncounted
+(LOW 1): a record's slice headers hold pointers, so over 512 bytes they take one size class more where
+24 C bytes is exactly a class (1,792 bytes at C = 64, counted 1,536), and over 32,760 bytes they are a
+large object of whole pages. They are now counted so; across C = 2 to 2,048 a record holds 0.76 to
+0.999 times its count, the test to be re-checked when the Go toolchain changes. Noisy ordinary
+decodes may evict slightly earlier.
+
+**R3 F1. A stream up to about 2 MiB over 64 GiB got a shard store.** The store checked only the
+blocks and data shards per block a stream length implies, so a stream up to blocks x shard size bytes
+over 64 GiB had the same shape as one within it. **Fix:** `fec.Plan.StreamLen`, set by
+`fec.NewPlan`, from which the store's plan comes, is held to 64 GiB; a plan literal that does not
+state it keeps the shape check. No encode writes a stream over 64 GiB.
+
+**R3 F3. One capture could bring far more LDPC attempts than SECURITY.md section 9.5 stated.** Before
+the descriptor decodes nothing is attempted, and the capture that completes it attempts every
+codeword the store holds: at the full store about 150,000 attempts, 75 to 90 s, against the
+4 x (C - 1) of any other capture. **Fix:** stated in section 9.5 rather than bounded, since it comes
+once a decode, the store's cap bounds it, and spreading it would change when an ordinary decode
+completes; the decode's cancellation is now checked between frames in that burst and at a
+recording's end.
+
+**R2 F2. The vision workers' memory model left out what a worker keeps between captures.** A worker
+caches the geometries of its last two grids and its detector two layouts: 79.6 MiB at the grid-cell
+limit, outside the worker estimate and the grid stage's gate. **Fix** (designer's ruling): stated in
+SECURITY.md sections 5 and 9.5, at most 96 MiB a worker, not counted in the estimate, since counting
+it would cut an ordinary 4K decode from 6 workers to 2; the process figure is about 2.1 GiB of heap
+with a full store. A test reads the stated figure back from section 5.
+
+**R2 F1. A fresh detector's first Detect allocated over the 32 MB stated.** SECURITY.md section 9.1
+said a Detect stays under 32 MB, which the cost tests checked only as a mean over several Detects of
+one detector. The first Detect of a fresh detector, every vision worker's first capture, allocated
+about 42 MB at 4K. **Fix:** section 9.1 states it apart, under 48 MB at 4K, and every later Detect
+under 32 MB; a test reads both back.
+
+**The fix PR's independent review (pipeline and vision).** Besides LOW 1 (under R3 F2), three checks
+survived their mutants and now have killing tests: the decode's cancellation in `flush`
+(`TestFlushCancelled` fails with it removed) and the comparison of the decoder's description with the
+budgeted probe (`TestRecordingChangedNoFrames`, a recording replaced by a file of no frames of
+another size, ends short with it removed); and the whole-page branch for slice headers over 32,760
+bytes (`TestRecordHeapCounted` at C = 2048 fails with it removed).
+
 **R5 F3 and F4. The decode report could replace a decoded file, or any existing file.** The report
 (`--report`, `DecodeOptions.Report`) was written with `os.WriteFile` after extraction, with no check
 against the output folder or `--overwrite`: a report path inside `-o` replaced a decoded,
@@ -160,6 +224,6 @@ Each is assessed in its surface's fix pull request and recorded there.
 | Two probes per recording | Assessed in the video fix PR; documented, not changed (designer's ruling). The decode's scan and the recording's decoder each probe the file, so its probes can hold a worker for up to 120 s and read up to twice the probe's read bound; SECURITY.md section 5's Probe row says so, and a cache of the first probe is on M8's performance list (DESIGN.md section 19) |
 | The guest reopens its input without limit | Fixed in the video fix PR: `fix(video): an engine instance may open its input at most 16 times`. Each open of the read-only input view took a new host file descriptor; `video.MaxInputOpens` now allows 16 opens per engine instance, beyond which the open is refused as a missing file, and a view without its counter refuses every open (`internal/video` `TestInputOpens`; SECURITY.md section 5, "Input opens per instance") |
 | No codec whitelist | Fixed in the video fix PR: `fix(video): only H.264 and HEVC recordings are read`, `fix(video): the probe checks the picture size before the codec`, `fix(video): a refused codec is an UnsupportedCodecError naming it`. Every ffmpeg job that decodes a recording passes `-codec_whitelist h264,hevc`, and the probe refuses a video stream in any other codec before decoding starts with `video.UnsupportedCodecError`, which names the codec (sanitised) and is `video.ErrUnsupported`. Tests: `internal/video` `TestCodecWhitelist`, `TestCodecWhitelistAudio`, `TestUnsupportedCodecError`; `internal/pipeline` `TestUnsupportedCodec`. ffprobe cannot be given the whitelist, since it would refuse AAC audio, so the probe's stream analysis can still reach the engine's other decoders, within the probe's time, its read cap and the WebAssembly sandbox; narrowing that is a question for M8. Review follow-ups: (LOW 1) `test: the engine refuses a decoder outside the codec whitelist` adds `TestCodecWhitelistEnforced`, which bypasses the probe's check with a forged probe and shows the engine refuses the decoder ("Codec (mpeg4) not on whitelist 'h264,hevc'"), and that 2 frames decode without the whitelist; (LOW 2) `docs: the codec whitelist names decoders, so a native ffmpeg needs the built-in ones`: a native ffmpeg (`--ffmpeg system`) without the built-in `h264` or `hevc` decoder cannot read those recordings and fails with that error, exit 1; SECURITY.md T1 and the `--ffmpeg` help say so, and whitelisting native decoder names and a guidance message for that failure are questions for M8. The CLI's exit status and guidance for `UnsupportedCodecError` come with the CLI fix PR. Done there: `fix: a recording refused for its codec is a refusal, exit 5` (the root's additive `UnsupportedCodecError` wrapping the engine's, exit 5, guidance naming the codec; root `TestUnsupportedCodecConverted`, `internal/cli` `TestUnsupportedCodecRefused`) |
-| `calibrate read`'s cost of LDPC decoding per capture is not stated | Assessed in its surface's fix PR |
+| `calibrate read`'s cost of LDPC decoding per capture is not stated | Assessed in the pipeline fix PR; confirmed and stated (`docs: SECURITY for the pipeline review fixes and calibrate read's LDPC cost`). It decodes each frame with all three inner codes once two captures have passed without it, so a capture can bring 4 x (C1 + C2 + C3) attempts: 6,884 for the 3840 x 2160 plan and 17,364 for the 8016 x 2592 plan, about 9 to 10 s, and at most about 22,000 for any segment under condition 4's 3 million bits (SECURITY.md section 9.5) |
 | A temporary folder left behind (R1) | Assessed in the video fix PR: not a defect. A run that reaches its deadline removes its folders; the folder R1 saw came from a larger run that was killed, whose cleanups never ran |
 | macOS: a dir entry of mode 0 and a file beneath its other spelling | Assessed in the payload fix PR, by reading the code; not run on macOS. With the dir entry `a` (mode 0) and the file `A/x`, `A/x` sorts first, `a` is then found existing and is not created, so its mode is never set and nothing fails. With the dir entry `A` (mode 0) and the file `a/x`, on a case-insensitive file system the last phase sets `A` to mode 0 and then opens `a`, the same folder, for the file beneath it: that fails with a permission error after every file is placed, and is not rolled back. The decode reports failure with the files in place. M2's fix refuses both manifests before anything is written |

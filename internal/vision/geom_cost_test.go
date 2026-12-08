@@ -129,6 +129,9 @@ const (
 	geomGridMost       = 2        // TestDetectHostileGrid
 	geomMirrored4KMost = 8        // TestDetectMirroredHostile4K
 	geomCost4KAlloc    = 32 << 20 // bytes per Detect: the 4K tests and TestDetectThreeHostile
+	// geomFirst4KAlloc bounds the first Detect of a fresh detector at 4K, which allocates the
+	// detector's buffers besides: TestFirstDetectAlloc4K.
+	geomFirst4KAlloc = 48 << 20
 )
 
 // geomPairRatios sets hostile run i against the mean of real-code runs i and i+1, the runs either
