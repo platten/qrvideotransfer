@@ -13,6 +13,7 @@ import (
 	"github.com/platten/qrvideotransfer/internal/fec/rs"
 	"github.com/platten/qrvideotransfer/internal/frame"
 	"github.com/platten/qrvideotransfer/internal/payload"
+	"github.com/platten/qrvideotransfer/internal/pipeline"
 	"github.com/platten/qrvideotransfer/internal/video"
 )
 
@@ -53,6 +54,7 @@ func TestLimitsDocumented(t *testing.T) {
 		{"payload.ScryptWorkFactor", "\\| scrypt work factor accepted \\(`ScryptWorkFactor`\\) \\| ([\\d,]+),", 1, int64(payload.ScryptWorkFactor)},
 		{"payload.MaxZstdWindow", "\\| zstd window accepted \\(`MaxZstdWindow`\\) \\| ([\\d,]+) MiB,", mib, int64(payload.MaxZstdWindow)},
 		{"payload.XZDictCap", "\\| xz dictionary accepted \\(`XZDictCap`\\) \\| ([\\d,]+) MiB,", mib, int64(payload.XZDictCap)},
+		{"pipeline.MaxSoftBytes", "\\| Soft-bit store \\| ([\\d,]+) MiB \\(`pipeline.MaxSoftBytes`\\)", mib, int64(pipeline.MaxSoftBytes)},
 		{"ldpc.MaxIterations", `\| LDPC iterations per codeword \| ([\d,]+) \|`, 1, int64(ldpc.MaxIterations)},
 		{"video.EngineStallTimeout", "\\| Engine progress \\(`EngineStallTimeout`\\) \\| ([\\d,]+) s\\.", int64(time.Second), int64(video.EngineStallTimeout)},
 		{"video.EngineLoadLimit", "\\| Engine load \\(`EngineLoadLimit`\\) \\| ([\\d,]+) minutes", int64(time.Minute), int64(video.EngineLoadLimit)},
