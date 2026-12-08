@@ -4078,6 +4078,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   with regression alerts), although the owner removed M6. It also has an "extraction worst case"
   job that shows as skipped, with its matrix name unexpanded ("${{ matrix.os }}"). Decide which
   become real jobs and which are removed, and why the extraction job skips. No change in M7.
+- **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
+  review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
+  fix PR left it uncovered and explained.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
