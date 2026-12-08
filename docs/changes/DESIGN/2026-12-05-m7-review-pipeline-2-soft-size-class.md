@@ -1,0 +1,1 @@
+Section 19, M7: soft bits counted at their allocation's size class (TestSoftHeapCounted), the worker-cache figure pinned to SECURITY.md (TestWorkerCacheDocumented), and the process figure restated as about 2.1 GiB of heap with a full store in the M3 and M7 entries.

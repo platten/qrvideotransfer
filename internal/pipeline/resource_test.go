@@ -18,8 +18,9 @@ import (
 
 // The figures of SECURITY.md section 9.5 these tests assert, on the Go heap's growth, sampled:
 // recordings that show no transfer (noise) and transfers that complete early stay within
-// hostileTime and hostileHeap; a recording whose transfer falls short may grow the heap to about
-// 2 GiB (shortfallHeap); a capture refused for its grid costs at most refusedCapture.
+// hostileTime and hostileHeap; a recording whose transfer falls short, of one grid, grows the heap
+// by at most shortfallHeap, within the section's stated process figure of about 2.1 GiB with a full
+// store; a capture refused for its grid costs at most refusedCapture.
 const (
 	hostileTime    = 60 * time.Second
 	hostileHeap    = 1 << 30

@@ -120,7 +120,8 @@ func ParseDescriptor(b []byte, h Header, codewordsPerFrame int) (Descriptor, err
 	if err != nil || blocks != d.Blocks || k != d.K {
 		return bad("blocks %d and K %d do not match stream length %d", d.Blocks, d.K, d.StreamLen)
 	}
-	p := fec.Plan{Blocks: blocks, K: k, M: d.M, ShardSize: d.ShardSize, Packets: int64(blocks) * int64(k+d.M)}
+	p := fec.Plan{Blocks: blocks, K: k, M: d.M, ShardSize: d.ShardSize, Packets: int64(blocks) * int64(k+d.M),
+		StreamLen: d.StreamLen}
 	if f := p.Frames(codewordsPerFrame); f != d.Frames {
 		return bad("frame count %d, the plan needs %d", d.Frames, f)
 	}
