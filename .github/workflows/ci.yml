@@ -282,8 +282,13 @@ jobs:
           gopath=$(go env GOPATH)
           export PATH="$gopath/bin:$PATH"
           go run ./tools/dev check-tools # Go, git and every tool pinned in tools/dev, by version
-          ffmpeg -hide_banner -encoders | grep -q libx265
-          wasmtime --version | grep -q ' 50\.0\.1'
+          # Captured first, not piped: under pipefail grep -q may exit before the writer finishes,
+          # whose SIGPIPE would then fail the step (shellcheck SC2337). An assignment from a failing
+          # command still fails the step under -e, as the pipe did.
+          encoders=$(ffmpeg -hide_banner -encoders)
+          grep -q libx265 <<< "$encoders"
+          wasmtime_version=$(wasmtime --version)
+          grep -q ' 50\.0\.1' <<< "$wasmtime_version"
           test "$(zig version)" = 0.17.1
           if [ "$RUNNER_OS" = Linux ]; then
             command -v qemu-aarch64-static || command -v qemu-aarch64 || test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
