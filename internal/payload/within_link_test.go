@@ -65,10 +65,17 @@ func TestWithinFolderLinkThenDotDot(t *testing.T) {
 	}
 	// A missing tail whose ".." lands outside the output folder resolves outside it, with the folder
 	// reported missing, which the callers refuse (the command line and root Decode, N1).
+	// The helper returns paths with their links resolved, and the temporary folder may itself lie
+	// under one (on macOS /var is a link to /private/var), so the expectation is resolved too.
 	p := root + sep + "in" + sep + "missing" + sep + ".." + sep + ".." + sep + ".." + sep + ".." + sep + "x.json"
-	if resolved, exists, err := ResolveBeside(p, out); err != nil || exists || resolved != filepath.Join(root, "x.json") {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(realRoot, "x.json")
+	if resolved, exists, err := ResolveBeside(p, out); err != nil || exists || resolved != want {
 		t.Errorf("ResolveBeside(%s, out) = %s, folder exists %v, %v; want %s, a missing folder and no error",
-			p, resolved, exists, err, filepath.Join(root, "x.json"))
+			p, resolved, exists, err, want)
 	}
 	// Relative to the working folder: ../reports/x.json from a folder beside out is outside it.
 	work := filepath.Join(root, "work")

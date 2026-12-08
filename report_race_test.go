@@ -2,6 +2,7 @@ package qrvt
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,6 +32,62 @@ func TestReportCreateExclusive(t *testing.T) {
 	if b, err := os.ReadFile(report); err != nil || string(b) != "appeared\n" {
 		t.Errorf("the file that appeared holds %q (%v), want it untouched", b, err)
 	}
+}
+
+// TestReportWriteFailures: the report write's failures between its check and its write are
+// returned, and leave nothing behind: the report's folder removed before an exclusive create or
+// before the temporary file of an Overwrite, a folder put at the path before the rename, and,
+// through Decode, a file that appears at the path, which Decode returns as ErrReportPath after the
+// files were placed.
+func TestReportWriteFailures(t *testing.T) {
+	t.Cleanup(func() { testBeforeReportCreate = nil })
+	removeFolder := func(path string) {
+		if err := os.Remove(filepath.Dir(path)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, overwrite := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "reports")
+		if err := os.Mkdir(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		testBeforeReportCreate = removeFolder
+		err := writeReport(filepath.Join(dir, "r.json"), filepath.Join(t.TempDir(), "out"), overwrite, []byte("{}\n"))
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("overwrite %v, folder removed: %v, want a missing folder", overwrite, err)
+		}
+	}
+
+	// A folder, not empty, put at the path before the rename: the rename fails and the temporary
+	// file is removed.
+	dir := t.TempDir()
+	report := filepath.Join(dir, "r.json")
+	testBeforeReportCreate = func(path string) {
+		if err := errors.Join(os.Mkdir(path, 0o750), os.WriteFile(filepath.Join(path, "x"), nil, 0o600)); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := writeReport(report, filepath.Join(t.TempDir(), "out"), true, []byte("{}\n")); err == nil {
+		t.Errorf("a rename over a folder succeeded")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Errorf("after the failed rename the folder holds %v (%v), want the folder put there alone", entries, err)
+	}
+
+	// Through Decode: a file appears at the report's path after the check.
+	in, want := payloadDir(t, 15, 100)
+	vid, _ := encodeTest(t, EncodeOptions{Inputs: []string{in}})
+	out := filepath.Join(t.TempDir(), "out")
+	report = filepath.Join(t.TempDir(), "r.json")
+	testBeforeReportCreate = func(path string) {
+		if err := os.WriteFile(path, []byte("appeared\n"), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, _, err := decodeTest(t, DecodeOptions{Recordings: []string{vid}, OutputDir: out, Report: report}); !errors.Is(err, ErrReportPath) {
+		t.Errorf("decode: %v, want ErrReportPath", err)
+	}
+	sameFiles(t, out, want)
 }
 
 // TestReportMissingFolder (re-review of the CLI fix pull request, N1): a report path whose folder
