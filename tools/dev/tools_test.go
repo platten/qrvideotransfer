@@ -189,6 +189,48 @@ func TestFindRefusesUnverifiedPATH(t *testing.T) {
 	}
 }
 
+// TestFindChecksTheStamp: find itself, not only verifiedTool, refuses a GOBIN copy that prints the
+// pinned version but was not installed by install-tools (no stamp), whose stamp records another
+// SHA-256, or that was rewritten after its stamp was written; it accepts a correctly stamped copy.
+func TestFindChecksTheStamp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake tool")
+	}
+	dir := t.TempDir()
+	t.Setenv("GOBIN", dir)
+	tl := toolNamed("actionlint")
+	bin := filepath.Join(dir, exe("actionlint"))
+	script := "#!/bin/sh\necho 'actionlint 1.7.12'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// No stamp.
+	if p, err := find(tl); err == nil {
+		t.Errorf("find accepted %q with no stamp", p)
+	}
+	// A stamp with the current pin and a wrong SHA-256.
+	if err := os.WriteFile(stampPath(bin), []byte(pinOf(tl)+"\n"+strings.Repeat("0", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := find(tl); err == nil {
+		t.Errorf("find accepted %q under a stamp with a wrong SHA-256", p)
+	}
+	// A correct stamp.
+	if err := writeStamp(tl, dir); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := find(tl); err != nil || p != bin {
+		t.Fatalf("find = %q, %v; want the stamped %q", p, err, bin)
+	}
+	// The binary rewritten under the valid stamp, still printing the pinned version.
+	if err := os.WriteFile(bin, []byte(script+"# rewritten\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := find(tl); err == nil {
+		t.Errorf("find accepted %q, rewritten after its stamp", p)
+	}
+}
+
 // TestVerifiedTool: the copy install-tools installed is accepted while its stamp names the current
 // pin and the binary is unchanged, and refused when the binary changes, the pin changes, or there
 // is no stamp.
