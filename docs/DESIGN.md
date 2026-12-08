@@ -3793,6 +3793,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
+- **Pin shellcheck? (from M7's CI review fix).** `install-tools` pins actionlint but not the
+  shellcheck it runs from PATH, so a machine's or runner image's shellcheck upgrade turned
+  check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
+  (2026-12-08)"). Decide whether to pin shellcheck (and confirm actionlint's pin covers what it
+  runs), so a runner or machine update cannot turn check-workflows red.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
