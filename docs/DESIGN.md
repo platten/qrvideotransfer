@@ -3551,6 +3551,18 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   status. Fixed on the CI review's branch (m7/review-ci): the fuzz and fuzz-corpus tasks now report
   the listing's exit status and the last 4 KiB of its error output, control characters shown as
   `?` (`TestFuzzListingFailureShowsStderr`), so a recurrence names its cause.
+- **check-workflows red from a shellcheck upgrade (2026-12-08).** `install-tools` pins actionlint
+  (1.7.12) but not shellcheck, which actionlint runs on each `run:` script from whatever is on
+  PATH, the development machine's or the runner image's. The development machine's shellcheck
+  was upgraded to 0.12.0 on 2026-12-08, and `go run ./tools/dev check-workflows` turned red on
+  main's unchanged ci.yml, with no change of ours: SC2337 twice in the setup-scripts job's "Check
+  the installed versions (Unix)" step (ci.yml line 279), `ffmpeg -hide_banner -encoders | grep -q
+  libx265` and `wasmtime --version | grep -q ' 50\.0\.1'`. Under bash's pipefail grep -q can exit
+  at its first match and the writer's SIGPIPE fail the step, so the race was real. Fixed on the CI
+  review's branch (m7/review-ci): each output is captured into a variable and grep reads it with
+  `<<<`; a failing ffmpeg or wasmtime still fails the step (the assignment fails under `-e`), and
+  so does a missing match. **For M8:** decide whether to pin shellcheck (and confirm actionlint's
+  pin covers what it runs), so a runner or machine update cannot turn check-workflows red.
 - **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
   in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
   case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
