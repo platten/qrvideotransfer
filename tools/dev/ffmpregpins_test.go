@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -118,7 +119,8 @@ func TestFfmpregPinsUpstreamChecksum(t *testing.T) {
 		name, checksum, want string
 		ok                   bool
 	}{
-		{"match", sum + "  binaryen-version_132-x86_64-linux.tar.gz\n", "b upstream-sha256=" + sum + " match\n", true},
+		{"match", sum + "  b.tar.gz\n", "b upstream-sha256=" + sum + " match\n", true},
+		{"other name", sum + "  binaryen-version_132-x86_64-linux.tar.gz\n", "", false},
 		{"match-upper", strings.ToUpper(sum) + " *b.tar.gz\n", "b upstream-sha256=" + sum + " match\n", true},
 		{"mismatch", strings.Repeat("ab", 32) + "  b.tar.gz\n", "b upstream-sha256=" + strings.Repeat("ab", 32) + " MISMATCH\n", false},
 		{"malformed", "<html>not a checksum</html>\n", "", false},
@@ -205,6 +207,108 @@ func TestFfmpregPinsOnlyAndPin(t *testing.T) {
 	p, _ := parsePins([]byte("m file 1 " + srv.URL + "/m.tar.gz " + unpinned + " x\n"))
 	if err := fetchPinnedTarballsOnly(srv.Client(), p, []string{"zz"}, t.TempDir(), t.TempDir(), &strings.Builder{}, 0); err == nil {
 		t.Error("-only naming no download was accepted")
+	}
+}
+
+// TestFfmpregRedirectsHTTPSOnly: ffmpreg-pins' client follows a redirect only to https, and
+// fetch-sources.sh's curl is restricted the same way (--proto-redir).
+func TestFfmpregRedirectsHTTPSOnly(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) }))
+	defer plain.Close()
+	var self string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/to-http":
+			http.Redirect(w, r, plain.URL+"/f", http.StatusFound)
+		case "/to-https":
+			http.Redirect(w, r, self+"/f", http.StatusFound)
+		default:
+			_, _ = w.Write([]byte("x"))
+		}
+	}))
+	defer srv.Close()
+	self = srv.URL
+	c := ffmpregClient()
+	c.Transport = srv.Client().Transport
+	if _, _, err := fetchHashed(c, srv.URL+"/to-http", 0); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Errorf("a redirect to http gave %v, want a refusal", err)
+	}
+	if _, _, err := fetchHashed(c, srv.URL+"/to-https", 0); err != nil {
+		t.Errorf("a redirect to https gave %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "fetch-sources.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "curl --proto '=https' --proto-redir '=https' ") {
+		t.Error("fetch-sources.sh's curl does not restrict redirects to https")
+	}
+}
+
+// TestFetchCaps: fetchCapped refuses a body over its limit rather than truncating it, at the limit
+// and one byte over, for the asset cap fetchHashed uses and the checksum-file cap.
+func TestFetchCaps(t *testing.T) {
+	var size int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("a"), size))
+	}))
+	defer srv.Close()
+	for _, limit := range []int64{16, maxChecksums} {
+		size = int(limit)
+		if b, err := fetchCapped(srv.Client(), srv.URL, limit, 0); err != nil || int64(len(b)) != limit {
+			t.Errorf("limit %d: a body of the limit gave %d bytes, %v", limit, len(b), err)
+		}
+		size = int(limit) + 1
+		if b, err := fetchCapped(srv.Client(), srv.URL, limit, 0); err == nil {
+			t.Errorf("limit %d: a body one byte over was accepted (%d bytes)", limit, len(b))
+		}
+	}
+	if fetchHashedCap != maxAsset {
+		t.Errorf("fetchHashed's cap is %d, want maxAsset", fetchHashedCap)
+	}
+	// The checksum-file path refuses an oversize file rather than reading its head.
+	size = maxChecksums + 1
+	if _, err := upstreamSHA256(srv.Client(), srv.URL+"/x.sha256", "x", 0); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("an oversize checksum file gave %v", err)
+	}
+}
+
+// TestUpstreamSHA256Name: a checksum file listing several files gives the SHA-256 listed for the
+// download's own file name; a lone hash (binaryen's .sha256 form, "<hex>  <name>" or "<hex>") is
+// taken when it names that file or no file; another file's line is not taken.
+func TestUpstreamSHA256Name(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	defer srv.Close()
+	for _, c := range []struct {
+		body, want string
+		ok         bool
+	}{
+		{a + "  other.tar.gz\n" + b + "  x.tar.gz\n", b, true},
+		{a + " *x.tar.gz\n", a, true},
+		{a + "\n", a, true},
+		{a + "  other.tar.gz\n", "", false},
+		{"SHA256 (x.tar.gz) = " + b + "\n", b, true},
+	} {
+		body = c.body
+		got, err := upstreamSHA256(srv.Client(), srv.URL+"/s", "x.tar.gz", 0)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("%q: %q, %v; want %q ok %v", c.body, got, err, c.want, c.ok)
+		}
+	}
+}
+
+// TestParsePinsNames: a pins name is lower-case letters, digits and hyphens, since it becomes a
+// file name.
+func TestParsePinsNames(t *testing.T) {
+	for _, n := range []string{"../x", "a/b", "A", "-x", "x.y", ".."} {
+		if _, err := parsePins([]byte(n + " file 1 https://x/a " + unpinned + "\n")); err == nil {
+			t.Errorf("name %q was accepted", n)
+		}
+	}
+	if _, err := parsePins([]byte("opus-model file 1 https://x/a " + unpinned + "\n")); err != nil {
+		t.Errorf("opus-model was refused: %v", err)
 	}
 }
 

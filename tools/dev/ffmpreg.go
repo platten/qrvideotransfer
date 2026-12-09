@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +33,10 @@ type ffmpregPin struct {
 	line                int
 }
 
+// pinName is a pins name, which becomes a file name: lower-case letters, digits and hyphens, not
+// starting with a hyphen.
+var pinName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
 // parsePins parses a pins file; # starts a comment, and blank lines are skipped.
 func parsePins(data []byte) ([]ffmpregPin, error) {
 	var pins []ffmpregPin
@@ -44,6 +50,9 @@ func parsePins(data []byte) ([]ffmpregPin, error) {
 		}
 		if len(f) < 5 {
 			return nil, fmt.Errorf("pins line %d has %d fields, want 5 and an optional note: %q", i+1, len(f), l)
+		}
+		if !pinName.MatchString(f[0]) {
+			return nil, fmt.Errorf("pins line %d: name %q is not lower-case letters, digits and hyphens", i+1, f[0])
 		}
 		p := ffmpregPin{name: f[0], kind: f[1], version: f[2], url: f[3], pin: f[4], note: strings.Join(f[5:], " "), line: i + 1}
 		for _, w := range f[5:] {
@@ -158,7 +167,7 @@ func fetchPinnedTarballsOnly(c *http.Client, pins []ffmpregPin, only []string, d
 		if p.checksum == "" {
 			continue
 		}
-		up, err := upstreamSHA256(c, p.checksum, delay)
+		up, err := upstreamSHA256(c, p.checksum, path.Base(p.url), delay)
 		if err != nil {
 			return fmt.Errorf("%s: upstream checksum: %w", p.name, err)
 		}
@@ -181,20 +190,53 @@ func fetchPinnedTarballsOnly(c *http.Client, pins []ffmpregPin, only []string, d
 // spell it).
 const unpinnedPin = toBePinned
 
+// isSHA256 reports whether s is 64 hex digits (either case).
+func isSHA256(s string) bool {
+	return len(s) == 64 && strings.Trim(strings.ToLower(s), "0123456789abcdef") == ""
+}
+
 // upstreamSHA256 fetches a published checksum file with fetchCapped, refusing one over
-// maxChecksums, and returns its first SHA-256: the first word that is 64 hex digits, lower-cased.
-func upstreamSHA256(c *http.Client, url string, delay time.Duration) (string, error) {
+// maxChecksums, and returns the SHA-256 it lists for the file name: a line "<hex>  <name>" or
+// "<hex> *<name>", a BSD line "SHA256 (<name>) = <hex>", or, in a file of one hash naming no file,
+// that hash. Lower-cased. A file that lists only other names gives an error.
+func upstreamSHA256(c *http.Client, url, name string, delay time.Duration) (string, error) {
 	b, err := fetchCapped(c, url, maxChecksums, delay)
 	if err != nil {
 		return "", err
 	}
-	for _, f := range strings.Fields(string(b)) {
-		f = strings.ToLower(strings.TrimPrefix(f, "*"))
-		if len(f) == 64 && strings.Trim(f, "0123456789abcdef") == "" {
-			return f, nil
+	var lone []string
+	for _, l := range lines(b) {
+		f := strings.Fields(l)
+		switch {
+		case len(f) == 1 && isSHA256(f[0]):
+			lone = append(lone, strings.ToLower(f[0]))
+		case len(f) == 2 && isSHA256(f[0]) && strings.TrimPrefix(f[1], "*") == name:
+			return strings.ToLower(f[0]), nil
+		case len(f) == 4 && f[0] == "SHA256" && f[1] == "("+name+")" && f[2] == "=" && isSHA256(f[3]):
+			return strings.ToLower(f[3]), nil
 		}
 	}
-	return "", fmt.Errorf("%s holds no SHA-256", url)
+	if len(lone) == 1 {
+		return lone[0], nil
+	}
+	return "", fmt.Errorf("%s lists no SHA-256 for %s", url, name)
+}
+
+// ffmpregClient is ffmpreg-pins' HTTP client: it follows a redirect only to https, so that a
+// first fetch with no upstream checksum (LAME's mirror redirect) cannot be served over plain http.
+func ffmpregClient() *http.Client {
+	return &http.Client{
+		Timeout: 10 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if req.URL.Scheme != "https" {
+				return fmt.Errorf("redirect to %s refused: https only", req.URL.Redacted())
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		},
+	}
 }
 
 // httpsOnly is the URL check of the real task: a git input is fetched over https only.
@@ -342,5 +384,5 @@ func ffmpregPinsTask(args []string) error {
 	if *only != "" {
 		names = strings.Split(*only, ",")
 	}
-	return fetchPinnedTarballsOnly(&http.Client{Timeout: 10 * time.Minute}, pins, names, *dir, root, os.Stdout, 5*time.Second)
+	return fetchPinnedTarballsOnly(ffmpregClient(), pins, names, *dir, root, os.Stdout, 5*time.Second)
 }
