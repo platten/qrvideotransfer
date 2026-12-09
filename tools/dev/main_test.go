@@ -224,9 +224,9 @@ var splitSteps = []struct {
 	{"run: scripts/test.sh cover -part video\n", 7},
 	{"run: scripts/test.ps1 cover -part rest\n", 17},
 	{"run: scripts/test.ps1 cover -part video\n", 7},
-	{"run: scripts/test.sh -race -part others\n", 20},
+	{"run: scripts/test.sh -race -part others\n", 24},
 	{"run: scripts/test.sh -race -part isolated\n", 26},
-	{"run: scripts/test.ps1 -race -part others\n", 20},
+	{"run: scripts/test.ps1 -race -part others\n", 24},
 	{"run: scripts/test.ps1 -race -part isolated\n", 26},
 }
 
@@ -286,8 +286,8 @@ func TestCheckJobLimit(t *testing.T) {
 	}
 	job, race := checkJobLimits(b)
 	// Four race steps: others and isolated on Unix, then the same on windows-2025.
-	if !slices.Equal(race, []int{20, 26, 20, 26}) {
-		t.Fatalf("race-step limits %v, want [20 26 20 26]", race)
+	if !slices.Equal(race, []int{24, 26, 24, 26}) {
+		t.Fatalf("race-step limits %v, want [24 26 24 26]", race)
 	}
 	for i := 0; i < len(race); i += 2 {
 		if job < race[i]+race[i+1]+fixedStepsBudget {
@@ -302,11 +302,12 @@ func TestCheckJobLimit(t *testing.T) {
 	// main timed out at 15 on macos-26-intel with no test failed): 20 + 21 + 58 = 99, rounded up to
 	// 100. Re-derived in M8 from the five runners (six green runs on main, 47493406017 to
 	// 48153816134): the largest non-race median ubuntu-24.04's 24.34 minutes, 2 x 24.34 = 48.7, so
-	// 49, plus the same 5 + 5 for the cold cache, 59; the isolated race step 26 by the step rule,
-	// the other packages' race step kept at 20 (designer's ruling: no second raise; its split is an
-	// M8 item): 20 + 26 + 59 = 105.
-	if fixedStepsBudget != 59 || job != 105 {
-		t.Errorf("fixedStepsBudget %d and job limit %d, want 59 and 105", fixedStepsBudget, job)
+	// 49, plus the same 5 + 5 for the cold cache, 59; the race steps 24 and 26 by the step rule, the
+	// other packages' 24 a second raise the designer approved as a recorded exception (moving
+	// internal/payload to the isolated step would not help; the estimate is in DESIGN.md section 17):
+	// 24 + 26 + 59 = 109, rounded up to 110.
+	if fixedStepsBudget != 59 || job != 110 {
+		t.Errorf("fixedStepsBudget %d and job limit %d, want 59 and 110", fixedStepsBudget, job)
 	}
 	wf := "jobs:\n  check:\n    timeout-minutes: 50\n    steps:\n      - name: Race tests, other packages (Unix)\n        timeout-minutes: 20\n" +
 		"      - name: Race tests, isolated packages (Windows)\n        timeout-minutes: 15\n      - name: Lint\n        timeout-minutes: 9\n  other:\n    timeout-minutes: 5\n"
