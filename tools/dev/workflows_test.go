@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -451,6 +452,55 @@ func TestHostileCostStep(t *testing.T) {
 		if !strings.Contains(step, line) {
 			t.Errorf("the Hostile-cost ratios step lacks %q", line)
 		}
+	}
+}
+
+// TestActionlintCommand: check-workflows runs actionlint with the pinned shellcheck it found, by
+// path, not one on PATH, and with shellcheck's optional SC2312 (check-extra-masked-returns) on
+// through SHELLCHECK_OPTS, which shellcheck reads from the environment actionlint passes on.
+func TestActionlintCommand(t *testing.T) {
+	env, args := actionlintCommand("/gobin/shellcheck")
+	if !slices.Equal(args, []string{"-shellcheck", "/gobin/shellcheck"}) {
+		t.Errorf("actionlint args %q, want -shellcheck and the found path", args)
+	}
+	if !slices.Equal(env, []string{"SHELLCHECK_OPTS=--enable=check-extra-masked-returns"}) {
+		t.Errorf("actionlint env %q, want SC2312 (check-extra-masked-returns) enabled", env)
+	}
+	// The step before check-workflows in ci.yml installs both.
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "run: go run ./tools/dev install-tools -only actionlint,shellcheck,go-licenses,govulncheck\n"; !strings.Contains(string(b), want) {
+		t.Errorf("ci.yml lacks %q", strings.TrimSpace(want))
+	}
+}
+
+// TestShellcheckMaskedReturns runs the pinned actionlint as check-workflows does, with the pinned
+// shellcheck, over two fixtures: it refuses a command substitution inline in a here-string
+// (SC2312), and accepts the same check with the output assigned first. It needs both tools
+// installed by install-tools, and is skipped without them.
+func TestShellcheckMaskedReturns(t *testing.T) {
+	al, err := find(toolNamed("actionlint"))
+	if err != nil {
+		t.Skip(err)
+	}
+	sc, err := find(toolNamed("shellcheck"))
+	if err != nil {
+		t.Skip(err)
+	}
+	env, args := actionlintCommand(sc)
+	lint := func(fixture string) (string, error) {
+		cmd := exec.Command(al, append(slices.Clone(args), filepath.Join("testdata", "shellcheck", fixture))...)
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := lint("masked.yml"); err == nil || !strings.Contains(out, "SC2312") {
+		t.Errorf("actionlint accepted grep -q x <<< \"$(date)\" (err %v):\n%s", err, out)
+	}
+	if out, err := lint("assigned.yml"); err != nil {
+		t.Errorf("actionlint refused the assigned form: %v\n%s", err, out)
 	}
 }
 
