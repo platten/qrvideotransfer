@@ -125,7 +125,7 @@ so an "RGB or CMYK" code is an 8-colour cell carrying 3 bits. That is the `color
 | Four greys | `--mode gray4` | 2 | 3.5 (section 4; `normal` re-checked at 3.6, 99.7%; `fast` and `robust` not re-derived) / 6 (`normal`; 4.8 `robust`; `fast` not established, 10 provisionally) | 8.4 | Provisional default |
 | Black and white | `--mode bw` | 1 | 2.6 / 4.8 (`normal`; 4.0 `robust`; `fast` not established; not settled by G1's one phone) | 7.3 | Most robust |
 | Eight colours | `--mode color` | 3 | 4.3 / 5.5-6 | 28 | Best when the recording bitrate is generous |
-| Eight greys, 10-bit | `--hdr` | 3 | not simulated | not simulated | Experimental; outside v1, not built |
+| Eight greys, 10-bit | `--hdr` (not in version 1; no such flag) | 3 | not simulated | not simulated | Experimental; outside v1, not built |
 
 The handheld figures for four greys were re-derived on 2026-11-18 and those for black and white
 on 2026-11-28 (section 11, condition 2). The other figures are those of the simulation of
@@ -932,8 +932,9 @@ must hold the store and the stream, and the stream again before it is written (S
 section 5 and T3; otherwise a `LimitError`). Reading stops as soon as
 every block holds K shards. Beyond `MaxSoftBytes` (256 MB) the frame with the least mean confidence
 loses its soft bits first. The stream is then reconstructed block by block, its hash checked, and
-`internal/payload` verifies and unpacks it. `--state-dir` is not built (`ErrNotImplemented`;
-outside version 1, and M8 settles how the release reports it, section 19). The encoder renders
+`internal/payload` verifies and unpacks it. A state folder is not in version 1: since M8 the
+`--state-dir` flag is removed (an unknown flag, exit 2; section 13), and the API refuses
+`DecodeOptions.StateDir` with `ErrNotImplemented`. The encoder renders
 runs of an even number of frames on one worker each, every run to its own H.264 elementary stream,
 joined by `Concat`; parity shards are kept in a file of their own beside the spooled stream.
 
@@ -2841,8 +2842,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `uses` key, and sees `pull_request_target` in a flow mapping. It stays a line-based check of
   workflows in this repository's style, not a YAML parser. Since M8 it also refuses a step's `if`
   that reads `env.X` (or `env['X']`) where only that step's own `env` defines X: GitHub evaluates
-  the `if` before the step's env exists, so it always reads empty there, as release.yml's
-  osslsigncode step once did. release.yml installs osslsigncode, which signs with the
+  the `if` before the step's env exists, so it always reads empty there. release.yml's
+  osslsigncode step read one, and would, as far as GitHub documents the evaluation order, have
+  seen it empty; not observed. release.yml installs osslsigncode, which signs with the
   Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
@@ -4219,10 +4221,16 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 M8 also takes, from M6 (owner's decision, 2026-11-30): the nightly long-test job, as CI plumbing
 (the long suite and the calibration and simulator matrices); the release surface, where the flags
 and API entry points that return `ErrNotImplemented` (`--hdr`, `--state-dir` and any others) are
-removed from help or reported as not available, whichever is additive and safe; an honest
+removed from help or reported as not available, whichever is additive and safe (done in M8's
+PR 2a: removed from the CLI); an honest
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
+- **Check NOTICE's licences against the fetched sources (designer, M8's PR 2a).** NOTICE's
+  library list (go-ffmpreg's codec libraries and the wasi-sdk-33 runtime) states each project's
+  published licence, not one read from the source built into the module. When the source bundle
+  exists, check each library's licence text against the fetched sources, including whether
+  libpng is linked and whether any of libc++ is in the module.
 - **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as

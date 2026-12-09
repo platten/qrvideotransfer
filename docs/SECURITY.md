@@ -221,7 +221,8 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   `issues`, `discussion`, `discussion_comment`, `fork` or `watch`, which run with the
   repository's secrets on an event any user, or a fork's pull request run, can cause. No step's
   `if` reads an env variable that only the step's own env defines, which it would always see
-  empty (M8: release.yml's osslsigncode step did, and could never run). All of this
+  empty (M8: release.yml's osslsigncode step read one, and would, as far as GitHub documents the
+  evaluation order, have seen it empty; not observed). All of this
   is checked by the workflow policy (`go run ./tools/dev check-workflows`, and in every
   `go test ./...`). It is a line-based check of workflows written by hand in this repository's
   style, not a YAML parser.
