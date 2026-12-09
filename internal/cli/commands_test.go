@@ -60,6 +60,9 @@ func TestGuidance(t *testing.T) {
 	}{
 		{short, stats, &qrvt.DecodeOptions{Recordings: []string{"a"}}, "2.5% short: 50 shards missing in 2 of 2 blocks. Record one more loop and pass both files"},
 		{short, stats, &qrvt.DecodeOptions{Recordings: []string{"a", "b"}}, "2.5% short: 50 shards missing in 2 of 2 blocks. Record one more loop and pass all the recordings"},
+		// A state folder is not in version 1 (M8): options that carry one get the ordinary guidance.
+		{short, stats, &qrvt.DecodeOptions{Recordings: []string{"a"}, StateDir: "s"}, "2.5% short: 50 shards missing in 2 of 2 blocks. Record one more loop and pass both files"},
+		{context.Canceled, nil, &qrvt.DecodeOptions{Recordings: []string{"a"}, StateDir: "s"}, "Stopped."},
 		{short, nil, &qrvt.DecodeOptions{Recordings: []string{"a"}}, "2.5% short"},
 		{&qrvt.NotEnoughDataError{Blocks: []qrvt.Shortfall{{Have: 1, Need: 4}}}, &qrvt.Stats{BlocksTotal: 10}, nil, "7.5% short"},
 		{&qrvt.NotEnoughDataError{}, nil, nil, "record one more loop"},
@@ -82,6 +85,11 @@ func TestGuidance(t *testing.T) {
 		}
 		if !strings.Contains(strings.ToLower(g.Error()), strings.ToLower(tc.want)) {
 			t.Errorf("guide(%v) = %q, want it to contain %q", tc.err, g.Error(), tc.want)
+		}
+		for _, not := range []string{"state-dir", "resum"} {
+			if strings.Contains(strings.ToLower(g.Error()), not) {
+				t.Errorf("guide(%v) = %q mentions %q, which is not in version 1", tc.err, g.Error(), not)
+			}
 		}
 	}
 	if guide(nil, nil, nil) != nil {
