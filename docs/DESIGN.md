@@ -2834,7 +2834,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   and nothing runs on `pull_request_target`; a `tools/dev` test enforces this and CI also checks each
   comment's tag against the pinned commit. Since M7's security review of CI and release the same
   policy (`tools/dev` `workflows.go`, SECURITY.md section 8) also requires a sha256 digest on every
-  job container and service image and an exact `version` for goreleaser-action, and refuses an apt
+  job container and service image and an exact `version` for goreleaser-action (which no workflow
+  uses since M8), and refuses an apt
   install without an exact version, a job-level `read-all` or `write-all`, and the triggers that
   run with the repository's secrets on an event any user or fork can cause (`workflow_run`,
   `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
@@ -2862,7 +2863,7 @@ linux/amd64. darwin/arm64 and Windows were not run.
   11).
 - **Release**: release-please (`release-please.yml`) keeps the changelog and version from conventional
   commits; merging its pull request creates the `v*` tag and the GitHub release. It stays off until the
-  owner enables it. A `v*` tag runs GoReleaser (`release.yml`, `.goreleaser.yaml`): tar.gz archives (zip
+  owner enables it. release.yml runs GoReleaser (`.goreleaser.yaml`) for a `v*` tag: tar.gz archives (zip
   on Windows) holding the binary, LICENSE, NOTICE and README; checksums; a keyless cosign signature of
   the checksum file; an SPDX SBOM per archive; build provenance (`actions/attest`) for every file in
   the checksum file; Homebrew cask, Scoop manifest and winget pull request; deb, rpm and apk packages;
@@ -2879,6 +2880,46 @@ linux/amd64. darwin/arm64 and Windows were not run.
   names. `release-snapshot` sets both empty, so a snapshot never signs. The release
   build's Go build tags are defined once, as `RELEASE_TAGS` in `.goreleaser.yaml` (`noasm,nounsafe`),
   and `tools/dev build` uses the same set.
+  **How release.yml starts (M8, R6 F11, designer's option (b)).** release-please's token is
+  `RELEASE_PLEASE_TOKEN` alone, with no fallback to the default token, and no secret was added.
+  When its step reports `release_created == 'true'`, a second job of release-please.yml calls
+  release.yml as a reusable workflow (`uses: ./.github/workflows/release.yml`, `with: tag:` the
+  tag it created, `secrets: inherit`), granting contents, id-token and attestations write and
+  checks read, which is all a called workflow's jobs can then have. release.yml keeps `push: tags`
+  for a tag pushed by hand. In a called workflow GitHub's ref and SHA are main's, so every job
+  checks out `refs/tags/<tag>` explicitly (the input, or the pushed tag's name), the on-main check
+  reads that tag's commit, and the concurrency group and `GORELEASER_CURRENT_TAG` follow the tag.
+  `RELEASE_PLEASE_ENABLED` still decides whether release-please runs at all; enabling it, the
+  `release` environment's protection and the `v*` tag ruleset are the owner's decisions, and M8
+  changes none of them.
+  **The release tools (M8, R6 F12).** release.yml uses no tool-installing action: one step runs
+  `go run ./tools/dev install-tools -only goreleaser,syft,cosign`, each release asset checked
+  against its pinned SHA-256 and stamped, and the GoReleaser step runs `go run ./tools/dev
+  release`, which finds GoReleaser by its stamp (as check-workflows finds actionlint and
+  shellcheck), puts the stamped syft's and cosign's folders first on PATH, where GoReleaser runs
+  them, and runs `goreleaser release --clean`. cosign 3.1.4 is pinned in `tools/dev` from its
+  release's binaries (not archives; windows/arm64 takes the amd64 binary, under emulation), as a
+  release tool that `install-tools` and `check-tools` take only when `-only` names it, so no
+  developer's install needs it. Its five checksums are the placeholder `TO-BE-PINNED` until they
+  are fetched and checked on a machine with the network: the always-on pin test accepts 64 hex
+  digits or exactly that placeholder, `TestToolPinsComplete` skips while one remains and lists
+  them, `install-tools` refuses to download under one, and a copy stamped under one is never used.
+  **The verify job (M8, RA).** The goreleaser job `needs: verify`. verify runs on ubuntu-24.04
+  with contents and checks read, no secret and no environment. It checks out the tag; requires the
+  latest attempt of the tag's commit's `ci result` check run (ci.yml's one required check) to be
+  `success`, read through the REST API with the job's token (`go run ./tools/dev ci-result -sha
+  <commit> -wait 120m`; ci runs on the same push to main as release-please, so the task waits
+  while the check run is missing or running, up to ci's longest job limit, 110 minutes, plus the
+  result job's 5 and a margin, and stops at once on any other conclusion; the step's limit is 125
+  minutes); refuses while any pin is `TO-BE-PINNED` (`check-pins`: the tool checksums, and every
+  line of `tools/ffmpreg/pins` once M8's next pull request adds it; an absent file passes); and
+  runs `go run ./tools/dev test -short`, the tests with the release tags, as a smoke run under a
+  20-minute limit, the size of CI's coverage steps on that runner, to be re-derived from the
+  first releases' timings. After GoReleaser, `go run ./tools/dev check-dist dist` runs
+  release-snapshot's `checkDist` over the real release's files. **The identity that signs**
+  (R6 F13) is stated in SECURITY.md section 8: the keyless cosign certificate names release.yml at
+  `refs/heads/main` when release-please calls it, and at `refs/tags/<tag>` for a tag pushed by
+  hand.
 - **Change logs**: every change to DESIGN, FORMAT, SECURITY or IMPLEMENTATION_PROMPT is recorded in
   a file of its own, `docs/changes/<document>/YYYY-MM-DD-<topic>.md` (`go run ./tools/dev changelog
   add <document> <topic> "<text>"`), so two branches never edit the same lines and no change-log
