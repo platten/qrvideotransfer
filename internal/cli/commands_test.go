@@ -532,8 +532,8 @@ func TestPassphrases(t *testing.T) {
 			t.Errorf("error %v", err)
 		}
 		// docs/guide/troubleshooting.md: no passphrase was tried, so exit 1, not 4.
-		if got := ExitCode(err); got != exitFailure {
-			t.Errorf("exit code %d, want %d as the troubleshooting page says", got, exitFailure)
+		if got := ExitCode(err); got != 1 {
+			t.Errorf("exit code %d, want 1 as the troubleshooting page says", got)
 		}
 	})
 }

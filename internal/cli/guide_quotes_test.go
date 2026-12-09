@@ -28,8 +28,9 @@ var (
 	quoteCell        = regexp.MustCompile("^`([^`]+)`$")
 )
 
-// guideQuotations returns troubleshooting.md's quotations, by line, without the "qrvt: " prefix
-// that main adds.
+// guideQuotations returns troubleshooting.md's quotations, by line, as written: a "qrvt: " prefix
+// is kept, and is matched where the code spells it out and skipped as untied text nowhere else,
+// since a code string matches anywhere in a quotation.
 func guideQuotations(t *testing.T) map[int]string {
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "guide", "troubleshooting.md"))
 	if err != nil {
@@ -144,6 +145,10 @@ func TestGuideQuotesTheCode(t *testing.T) {
 					covered[i] = true
 				}
 			}
+		}
+		// A quotation must have a letter outside its gaps, or nothing of it would be checked.
+		if !regexp.MustCompile(`[A-Za-z]`).MatchString(q) {
+			t.Errorf("troubleshooting.md:%d: untied: %q has no text outside its placeholders and numbers", line, quotes[line])
 		}
 		// Every letter outside a gap must lie in the literal text of some match.
 		for _, run := range regexp.MustCompile(`[^\x00]+`).FindAllStringIndex(q, -1) {
