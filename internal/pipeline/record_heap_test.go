@@ -8,7 +8,7 @@ import (
 	"github.com/platten/qrvideotransfer/internal/frame"
 )
 
-// TestRecordHeapCounted (review 3, F2): SECURITY.md section 5 ("Soft-bit store") states 256 MB for
+// TestRecordHeapCounted (review 3, F2): SECURITY.md section 5 ("Soft-bit store") states 256 MiB for
 // the summed soft bits and the per-frame records together, and section 9.5 that a full store adds
 // up to 256 MiB to the heap. The records are counted by frameRecordBytes. A hostile recording that
 // shows many distinct code frames of a long transfer whose descriptor never decodes fills the store

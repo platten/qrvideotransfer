@@ -2901,7 +2901,7 @@ writing each package format by hand.
 | M4 | `calibrate`, `inspect`, profiles, failure guidance; seven sequential pull requests, listed in IMPLEMENTATION_PROMPT.md (M4) |
 | G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at two settings (four greys `normal` and four greys `fast`), both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB and 10 MB samples, a 50 MB sample, a second phone, a deliberate mid-loop start |
 | M5 | Done (2026-12-03; the exit check is in section 19, "M5's exit"). Every G1 recording decodes on the real-device harness; merging, stripe cancellation, moire detection and mirrored recordings are done on the simulator only, not verified on real footage. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only (merging done, simulated only, section 19); moire detection and distance advice in `calibrate read` (done, simulated only, section 19); inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1; closed in M5 as after v1, measured on real footage, section 19); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
-| M7 | Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19; done in M7's first pull request, with a second, cheaper whole-decode target); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
+| M7 | Done (2026-12-08; the exit check is in section 19, "M7's exit"; the review's findings, fixes and deferrals are in `docs/security/REVIEW.md`). Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19; done in M7's first pull request, with a second, cheaper whole-decode target); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
 | M8 | Website, packaging, signing, release dry run, a delta security review of everything since M7; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time |
 
 The owner removed M6 (1 GB scale, resuming with `--state-dir`, experimental `--hdr`) and G2 (one
@@ -3469,7 +3469,7 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   first (`tools/dev` `workflows_policy_test.go`, `TestFindRefusesUnverifiedPATH`); not every test
   came first: `TestVerifiedTool` came in with the F10 fix and `TestCommandFailure` with the
   fuzz-listing fix (below), and the fix PR's independent review found two gaps, closed by
-  `TestFindChecksTheStamp` (find stopping to call `verifiedTool` passed every test) and
+  `TestFindChecksTheStamp` (find no longer calling `verifiedTool` passed every test) and
   `TestOsslsigncodeStepVerifiesTheHash` (deleting the `sha256sum -c` line passed every test), each
   shown failing with its mutant. release.yml
   installed osslsigncode, which receives the Authenticode certificate, from the runner's apt,
@@ -3873,7 +3873,8 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   frame counts its pixels plus `video.FrameWorkPixels` = 16,384, about 13 times the measured part, as
   margin for HEVC (not measured), other containers and slower machines; the same LimitError, in all
   four checks (from the probe, while decoding on the engine and on the HEVC fast path, and the
-  worker's output bound). The term adds 4.0% to a 480p-preset frame and 7.1% at 640 x 360. Tests:
+  worker's output bound). The term adds at most 4.1% to a frame of any `--resolution` preset (the
+  largest share at the 480p preset) and 7.1% at 640 x 360. Tests:
   `TestTinyFrameWork` (refused from the probe), `TestFrameWork`, `TestFastPathFrameWork` (fast-path
   tag), `TestFrameWorkOrdinary`, `TestPresetFrameWork`. Not counted: packets that cost work but
   yield no frame; aliasing exists only in MP4 and MOV, whose stated sample count the probe checks.
@@ -3934,7 +3935,7 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   held; `TestRecordHeapCounted`). The independent review of this pull request found Go's 8-byte
   malloc header uncounted: the slice headers, which hold pointers, take one size class more when
   24 C bytes is exactly a class above 512 bytes (1,792 bytes at C = 64, counted 1,536); they are now
-  counted with it (`allocPtrBytes`), and `TestRecordHeapCounted` checks C from 2 to 1,024, those
+  counted with it (`allocPtrBytes`), and `TestRecordHeapCounted` checks C from 2 to 2,048, those
   classes among them, at most 1.02 times the count (0.76 to 0.999 measured). By the designer's ruling on the same defect, a codeword's soft
   bits are counted at their allocation's size class, not their sent bits (1,542 to 1,792 with
   `normal`): a store of soft bits held 1.157 times what it counted, 0.998 since
@@ -4019,6 +4020,95 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   command line does (`TestReportMissingFolder`). `TestReportWrittenWhereChecked` repoints a link in
   `testBeforeReportCreate` and checks that the `Overwrite` rename goes to the path checked; it kills
   a rename to the raw path.
+- **M7's exit (2026-12-08, on main at a5dcf31). Done.** All five of the review's fix pull requests
+  merged; the steps below ran on main's head with every fix together.
+  1. **The combined long run** (`go run ./tools/dev test -long`, section 17, the 16-thread
+     development machine, uncached). Every package passed except one `tools/dev` test,
+     `TestSetupShBoundedCleansUp/sh`:
+
+     ```
+     --- FAIL: TestSetupShBoundedCleansUp/sh (12.23s)
+         setup_test.go:248: sh: a watchdog's sleep 71530390 outlived bounded by 5 s
+         setup_test.go:307: sh: 0 interrupts met the residual window before the trap
+     ```
+
+     It is the second recurrence of the flake quarantined at M5's exit (M8, "The setup-script
+     test's flake"), now on main at a5dcf31: the second failure under sh in a long run, each a
+     watchdog's sleep outliving `bounded` (the one dash failure on CI, a `tmp.*` folder in the
+     marker folder's place, may be a different fault). The machine was not fully quiet: two reviewers' short
+     test runs overlapped the run. No M7 change touched `setup.sh` or the test. By the designer's
+     ruling the step counts as passed with the failure recorded; it was not rerun. Per package:
+
+     | Package | Time | Package | Time |
+     | --- | --- | --- | --- |
+     | root | 2,137 s | `internal/fec/rs` | 1.4 s |
+     | `internal/calib` | 872 s | `internal/frame` | 1.8 s |
+     | `internal/channel` | 0.2 s | `internal/modem` | 0.02 s |
+     | `internal/cli` | 112 s | `internal/payload` | 125 s |
+     | `internal/cli/ui` | 1.7 s | `internal/pipeline` | 1,003 s |
+     | `internal/fec` | 1.3 s | `internal/prng` | 0.005 s |
+     | `internal/fec/conv` | 47 s | `internal/render` | 2.1 s |
+     | `internal/fec/ldpc` | 2,766 s | `internal/video` | 185 s |
+     | `internal/vision` | 3,035 s | `spikes/pattern` | 164 s |
+     | `tools/dev` | 54 s, FAIL (the test above only) | | |
+
+  2. **The race run** (`go run ./tools/dev test -race`): every package passed. `internal/calib`
+     53 s, `internal/channel` 2.7 s, `internal/cli` 4.5 s, `internal/cli/ui` 7.6 s, `internal/fec`
+     15 s, `internal/fec/conv` 24 s, `internal/fec/ldpc` 11 s, `internal/fec/rs` 25 s,
+     `internal/frame` 12 s, `internal/modem` 1 s, `internal/payload` 110 s, `internal/prng` 1 s,
+     `internal/render` 17 s, `internal/vision` 279 s, `spikes/pattern` 73 s, `tools/dev` 39 s; in
+     the isolated part, the root package 62 s, `internal/pipeline` 126 s and `internal/video` 308 s.
+  3. **The coverage gate passed:** every gated package at least 95% (`tools/dev`,
+     `spikes/pattern` and `cmd/qrvt` are not gated). The lowest: `internal/fec/rs`
+     95.5%, `internal/payload` 95.6%, `errors.go` 95.8%, `internal/pipeline` 95.8%, `qrvt.go`
+     96.6%, `convert.go` 96.8% and `internal/video` 97.0%.
+  4. **Lint** reported 0 issues with both tag sets, and **check-workflows** 6 files ok. Lint and
+     the tool tasks ran with a scratch GOBIN.
+  5. **The platform pass** is this pull request's own `-full`: `go run ./tools/dev platforms
+     -full` at e27753e passed, 0 failed, 0 interrupted, 0 not run, 1 CI-only, in 1 h 31 min (the
+     linux/arm64 leg 1 h 2 min). The only commit after it changes docs and one test comment.
+  6. **The REVIEW.md check, by an independent reviewer.** No finding is HIGH. The ten MEDIUM rows
+     hold: their tests exist, their fix commits are on main, and the documents agree. Spot checks
+     failed on revert as expected: M4 with `scan.go`'s Info and per-capture checks disabled, M2
+     with `manifest.go`'s byte-exact parent check disabled, and the CLI pull request's M1 with the
+     lexical `Clean` restored before `EvalSymlinks`. Every LOW is fixed or listed. REVIEW.md names
+     no machine path, device or recording.
+  7. **The limits check** (SECURITY.md section 10's exit). Every value in SECURITY.md section 5
+     matches its constant. The pins: `TestLimitsDocumented` (root package, new in M7's exit pull
+     request: the exported limits of section 5 read back against `payload`, `rs`, `ldpc`,
+     `video`, `frame`, `fec` and `pipeline` constants), `TestManifestLimits` and
+     `TestPayloadLimitsMatch`, `TestMaxDecodeGridCells` and `TestGridLimitError`,
+     `TestSkipPictures`' 10,000 literal, `TestWorkerCacheDocumented` and
+     `TestCostBoundsDocumented`. The limits not pinned go on M8's tidy list: the unexported ones
+     (path depth; the grid stage's 600 B and 16 MiB; `fastMaxPixels` and `fastMaxDPB`; the vision
+     workers' sentence) and two exported ones that exist only under the `unsandboxedhevc` tag, which
+     the root test cannot reach (`video.FastPathCopySize`, `video.FastPathPictureTime`). Section 9.5's legal-manifest item is `TestDeepManifestResources`.
+  8. **Section 9's test plan across the three systems.** Every section 9 test that can run on a
+     system runs there in CI and passes, with these exceptions:
+     - *Long only* (no CI job sets `QRVT_LONG_TESTS`): `TestInspectNoiseResources`,
+       `TestAnalyzeNoiseResources`, `TestEvictionLoopCost`; the long parts of
+       `TestHostileRecordingResources`, `TestLocatedRecordingResources`,
+       `TestTamperedStreamEndToEnd` and `TestInterleavedSessions`; and `TestFoldersWorstCaseLong`.
+       These ran in the combined long run above, **on Linux only**.
+     - *Measurement only:* `TestMeasureCancelBeforeFrames`.
+     - *Specific to a system by design:* Linux, `TestStartProcJob`,
+       `TestWorkerParentKilledReserved` and `TestArchiveBeyondFreeSpace` (section 9.2's free-space
+       case is still covered on all three by `TestArchiveVersusOutputFreeSpace`); Windows,
+       `TestWorkerJobObject`; Unix, `TestWorkerClosesInherited` and `TestConcatCancel`.
+       `TestSkipPictures`' worker-memory assertion does not run on Windows, and
+       `TestDeepManifestResources`' time limit applies on Linux only.
+     - *Fuzzing* runs on ubuntu-24.04 only, for all 13 targets; their seeds and corpora run on
+       every system.
+     - `BenchmarkExtractWorstCase` runs nightly, on manual dispatch only.
+     - The race detector does not run on windows-11-arm, and CodeQL runs on Linux only.
+  9. **Real recordings.** M7's decode changes (the grid limit, header-copy agreement, the codec
+     whitelist, the store's accounting) are not re-verified on real recordings since M5's exit.
+  10. **Left open on purpose:** the five release items deferred to M8 (REVIEW.md, "Deferred to
+      M8"); the inline here-string form in ci.yml, guarded by review only ("check-workflows red
+      from a shellcheck upgrade", above); the unexplained nightly failure of 2026-12-07, which has
+      not recurred ("Nightly red at 71c1a35", above); the race-only `TestSkipPictures` sampler
+      question (M8); the Windows behaviour of a report path with a link followed by `..`, not
+      verified on Windows; and real footage, as in step 9.
 
 #### M8: documentation, packaging and release
 
@@ -4091,6 +4181,32 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   with regression alerts), although the owner removed M6. It also has an "extraction worst case"
   job that shows as skipped, with its matrix name unexpanded ("${{ matrix.os }}"). Decide which
   become real jobs and which are removed, and why the extraction job skips. No change in M7.
+  **Also (M7's exit):** run the long-only security tests of SECURITY.md section 9 in the nightly
+  job (`TestInspectNoiseResources`, `TestAnalyzeNoiseResources`, `TestEvictionLoopCost`, the long
+  parts of `TestHostileRecordingResources`, `TestLocatedRecordingResources`,
+  `TestTamperedStreamEndToEnd` and `TestInterleavedSessions`, and `TestFoldersWorstCaseLong`),
+  which at M7's exit ran only in the combined long run on the development machine, on Linux; and
+  decide whether they run on Linux alone or on all three systems.
+- **M8 tidy: pin the unpinned limits of SECURITY.md section 5 (from M7's exit).**
+  `TestLimitsDocumented` reads back the exported limits the root package can reach; these are
+  stated but not read back against the code: the unexported path depth (64 components); the grid
+  stage's 600 bytes a data cell and 16 MiB; `fastMaxPixels` and `fastMaxDPB` (7680 x 4320 and 6
+  pictures, under the `unsandboxedhevc` tag); the vision workers' sentence (640 MiB, about 6 x
+  width x height and 4 MiB a worker); and the exported `video.FastPathCopySize` (twice the input
+  plus 64 MiB) and `video.FastPathPictureTime` (10 s), which exist only under the
+  `unsandboxedhevc` tag, so the root test cannot reach them (a tagged test in `internal/video`
+  could).
+- **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
+  `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
+  brand in the instructions for what to record.
+- **Should `checkSPS` also compare the declared size with the probe? (a question, from M7's
+  exit).** The fast path's parameter-set check holds a sequence parameter set's size to the limits
+  only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
+  to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
+  stream to the engine before any of it is decoded on the fast path.
+- **M8 tidy: Viterbi has no fuzz target of its own (from M7's exit).** It is exercised only
+  through `FuzzDecodeHeader`, while SECURITY.md section 9.1's row names Viterbi and LDPC decoding
+  from arbitrary soft bits.
 - **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
   review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
   fix PR left it uncovered and explained.
@@ -4132,7 +4248,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   sh, dash and bash, with no interrupt meeting the residual window. That does not show the flake
   gone; it was not seen here before either. **M8, still:** find the cause and make the
   test unable to flake, fixing `setup.sh` if a sleep does outlive `bounded`; then return the test
-  to the always-on suite.
+  to the always-on suite. **Recurred at M7's exit (a5dcf31, 2026-12-08)**, under sh in the
+  combined long run (M7, "M7's exit"): "a watchdog's sleep 71530390 outlived bounded by 5 s".
+  It has failed twice in long runs under sh (M5's exit and M7's exit), each with a watchdog's
+  sleep outliving `bounded`; once under dash on CI, differently (a `tmp.*` folder in the marker
+  folder's place, above), which may be a different fault; and once on the Intel macOS runner in
+  CI's race step, a shell dying of the interrupt before its trap was set, the residual the test
+  now retries. Two identical failures under sh are enough for M8 to resolve it before the
+  release candidate: find the cause and fix the script, or show that the test is wrong and fix
+  the test.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
   then passed its 15-minute limit at 7047ce1 with no test failed (`internal/payload` 528 s), and

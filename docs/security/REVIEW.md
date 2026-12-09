@@ -10,7 +10,8 @@ with its whole package and whether the reviewer has confirmed the fix.
 
 Severities are the designer's (SECURITY.md section 10). Reviewer identifiers: R1 to R6 for the six
 surfaces in the order of section 10's list (R4 is stream to files), RA for the whole-tree review;
-M1 and M2 are the designer's names for the two medium findings. "CLI PR M1", "CLI PR L1" and
+M1 to M4 are the designer's names for four of the medium findings; the mapping table below gives
+each row's original numbers. "CLI PR M1", "CLI PR L1" and
 "CLI PR N1" are findings of the CLI fix pull request's own independent review and re-review, named
 apart from the review's M1.
 
@@ -18,6 +19,24 @@ The CI and release surface's rows (R6) name their findings by subject: "R6 ossls
 ffmpeg script", "R6 policy" (the workflow-policy checker's gaps), R6 F9 and R6 F10 as the reviewer
 numbered them. "CI nightly" and "CI SC2337" were not review findings: they were found while that
 surface's fix pull request was open, and are fixed there.
+
+The reviewers' own numbers map to the identifiers used below as follows, so that every finding can
+be traced:
+
+| Reviewers' numbers | Recorded as |
+| --- | --- |
+| R1 F1 | M3 |
+| R4 F1, RA F1 (the same defect) | M1 |
+| R4 F2, RA F4 (the same defect) | M2 |
+| RA F2 | M4 |
+| R6 F1 to F6 | R6 policy |
+| R6 F7 | R6 osslsigncode |
+| R6 F8 | R6 ffmpeg script |
+| R6 F9, R6 F10 | their own rows |
+| R6 F11 (release-please token), R6 F12 (goreleaser-action hash), R6 F13 (release signer identity), RA's "release.yml runs no tests" | "Deferred to M8" |
+| R1 F2, R2 F1, R2 F2, R3 F1 to F3, R4 F3, R5 F1 to F5, RA F3 | their own identifiers |
+| R1 S1 to S3, R3 S1, R4's macOS mode-0 case, a temporary folder left behind (R1, unnumbered) | "Suspicions" |
+| R5's warning-code nit | DESIGN.md section 19 |
 
 ## Findings
 
@@ -121,7 +140,7 @@ of the probed size, is refused as `video.ErrInvalidVideo` ("the recording change
 and its decoding"), exit 1. An ordinary recording reads the same at both opens.
 
 **R3 F2. The soft-bit store undercounted what it held.** SECURITY.md section 5 caps the summed soft
-bits and the per-frame records together at 256 MB. A record was counted 96 + 25 C bytes and held
+bits and the per-frame records together at 256 MiB. A record was counted 96 + 25 C bytes and held
 more: at C = 2 about 200 bytes against 146, so a store of records alone, which a hostile recording of
 many frames whose descriptor never decodes fills, held 1.37 times its count. **Fix** (designer's
 ruling, option (a)): a record is counted at a bound of its heap, each allocation at the Go allocator's
@@ -225,7 +244,8 @@ package from Launchpad, checks it against its pinned SHA-256 and installs it wit
 fetches nothing else; its libraries are on the runner image. The workflow policy refuses an apt
 install without an exact version in any workflow. The fix PR's independent review found that
 deleting the step's `sha256sum -c` line passed every test; `TestOsslsigncodeStepVerifiesTheHash`
-now requires the pin, the check of the downloaded file before `dpkg -i`, no apt, and `shell: bash`.
+now requires the pin, the check of the downloaded file before `dpkg -i`, no apt, and `shell: bash`
+or `set -e`.
 
 **R6 ffmpeg script. SECURITY.md claimed a script the repository does not hold.** Section 8 said the
 repository contains the script that rebuilds the embedded ffmpeg from source. It does not, and NOTICE
@@ -292,3 +312,9 @@ Each is assessed in its surface's fix pull request and recorded there.
 | `calibrate read`'s cost of LDPC decoding per capture is not stated | Assessed in the pipeline fix PR; confirmed and stated (`docs: SECURITY for the pipeline review fixes and calibrate read's LDPC cost`). It decodes each frame with all three inner codes once two captures have passed without it, so a capture can bring 4 x (C1 + C2 + C3) attempts: 6,884 for the 3840 x 2160 plan and 17,364 for the 8016 x 2592 plan, about 9 to 10 s, and at most about 22,000 for any segment under condition 4's 3 million bits (SECURITY.md section 9.5) |
 | A temporary folder left behind (R1) | Assessed in the video fix PR: not a defect. A run that reaches its deadline removes its folders; the folder R1 saw came from a larger run that was killed, whose cleanups never ran |
 | macOS: a dir entry of mode 0 and a file beneath its other spelling | Assessed in the payload fix PR, by reading the code; not run on macOS. With the dir entry `a` (mode 0) and the file `A/x`, `A/x` sorts first, `a` is then found existing and is not created, so its mode is never set and nothing fails. With the dir entry `A` (mode 0) and the file `a/x`, on a case-insensitive file system the last phase sets `A` to mode 0 and then opens `a`, the same folder, for the file beneath it: that fails with a permission error after every file is placed, and is not rolled back. The decode reports failure with the files in place. M2's fix refuses both manifests before anything is written |
+
+## Outcome
+
+No finding is of high severity. All ten medium findings are closed, each confirmed by its fix pull
+request's independent review; every low finding is fixed or listed above; the release items are
+deferred to M8. M7's exit run was made on main at a5dcf31 (DESIGN.md section 19).
