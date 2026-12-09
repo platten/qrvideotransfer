@@ -243,6 +243,9 @@ func checkDistTask(args []string) error {
 	if err := checkDist(fs.Arg(0), checkStatic); err != nil {
 		return err
 	}
+	if err := checkSourceBundle(fs.Arg(0), ffmpregPins); err != nil {
+		return err
+	}
 	fmt.Println("check-dist: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
 	return nil
 }

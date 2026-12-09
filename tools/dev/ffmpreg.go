@@ -1,6 +1,9 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -343,6 +346,53 @@ func fetchPinnedGit(pins []ffmpregPin, names []string, dir, root string, w io.Wr
 		}
 	}
 	return nil
+}
+
+// checkSourceBundle requires dist to hold exactly one ffmpeg source bundle,
+// qrvt_<version>_ffmpreg-source.tar.gz, whose ffmpreg/pins equals pinsPath: the release carries the
+// sources of the pins at its tag (review finding 10; release prerequisite, SECURITY.md section 8).
+func checkSourceBundle(dist, pinsPath string) error {
+	found, err := filepath.Glob(filepath.Join(dist, "qrvt_*_ffmpreg-source.tar.gz"))
+	if err != nil {
+		return err
+	}
+	if len(found) != 1 {
+		return fmt.Errorf("%s holds %d ffmpeg source bundles (qrvt_<version>_ffmpreg-source.tar.gz), want one", dist, len(found))
+	}
+	want, err := os.ReadFile(pinsPath)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(found[0])
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("%s: %w", found[0], err)
+	}
+	tr := tar.NewReader(zr)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return fmt.Errorf("%s has no ffmpreg/pins", found[0])
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", found[0], err)
+		}
+		if path.Clean(strings.TrimPrefix(h.Name, "./")) != "ffmpreg/pins" {
+			continue
+		}
+		got, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, want) {
+			return fmt.Errorf("%s's ffmpreg/pins differs from %s: the bundle is not the sources of this tag's pins", found[0], pinsPath)
+		}
+		return nil
+	}
 }
 
 // moduleRoot returns the directory of the main module's go.mod.

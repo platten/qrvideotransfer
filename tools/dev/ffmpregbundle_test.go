@@ -213,7 +213,48 @@ func TestFetchSourcesBundle(t *testing.T) {
 	}
 }
 
-// TestFetchSourcesTarHash: an archive pin is the SHA-256 of the uncompressed tar stream, so the
+// TestCheckSourceBundle: check-dist requires the release's ffmpeg source bundle, and its
+// ffmpreg/pins to equal the repository's pins at the tag (review finding 10).
+func TestCheckSourceBundle(t *testing.T) {
+	pins := filepath.Join(t.TempDir(), "pins")
+	if err := os.WriteFile(pins, []byte("a file 1 https://x/a "+strings.Repeat("0", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bundle := func(content string) []byte {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		tw := tar.NewWriter(zw)
+		for name, c := range map[string]string{"./ffmpreg/pins": content, "./zlib.tar.gz": "x"} {
+			_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg})
+			_, _ = tw.Write([]byte(c))
+		}
+		_ = tw.Close()
+		_ = zw.Close()
+		return b.Bytes()
+	}
+	want, _ := os.ReadFile(pins)
+	for name, c := range map[string]struct {
+		files map[string][]byte
+		ok    bool
+	}{
+		"missing":   {map[string][]byte{"checksums.txt": nil}, false},
+		"different": {map[string][]byte{"qrvt_1.2.3_ffmpreg-source.tar.gz": bundle("other\n")}, false},
+		"two":       {map[string][]byte{"qrvt_1.2.3_ffmpreg-source.tar.gz": bundle(string(want)), "qrvt_1.2.4_ffmpreg-source.tar.gz": bundle(string(want))}, false},
+		"same":      {map[string][]byte{"qrvt_1.2.3_ffmpreg-source.tar.gz": bundle(string(want))}, true},
+	} {
+		dist := t.TempDir()
+		for f, b := range c.files {
+			if err := os.WriteFile(filepath.Join(dist, f), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := checkSourceBundle(dist, pins); (err == nil) != c.ok {
+			t.Errorf("%s: %v, want ok %v", name, err, c.ok)
+		}
+	}
+}
+
+// TestFetchSourcesTarHash:an archive pin is the SHA-256 of the uncompressed tar stream, so the
 // same archive compressed at another gzip level (gzip -n -1, gzip -n -9) still matches its pin; a
 // changed tar stream fails, naming both git versions and -r.
 func TestFetchSourcesTarHash(t *testing.T) {
