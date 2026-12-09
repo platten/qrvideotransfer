@@ -4119,8 +4119,8 @@ removed from help or reported as not available, whichever is additive and safe; 
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
-- **Done: M8's code tidies (M8's third pull request).** Five tidy items from M7, each with its test; no
-  FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
+- **Done: M8's code tidies (M8's third pull request).** Five tidy items from M7, each with its
+  test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as
   `TestLimitsDocumented` reads the exported ones (0444d41): `TestPathDepthDocumented`
   (`internal/payload`, the 64-component path depth in its row and in "Extraction work");
@@ -4141,9 +4141,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   (`internal/fec/conv`, 7653e32): arbitrary soft bits, odd lengths included; no panic, len/2
   output bits, each 0 or 1, the last 6 zero, and the decoded message's clean code decodes back to
   it; a committed seed corpus of 4 entries, 296 bytes, within the budget of section 9.1 (no budget
-  change). It failed on every non-empty seed with the traceback started from a state other than
-  0. (4) **`checkReport`'s unreachable case is gone** (ab14ce5, c909d38): `payload.ResolveBeside`
-  returns `ErrInsideFolder` or `ErrNotAFileName` only, so every error but the first is now refused
+  change). It failed on every seed of two soft bits or more with the traceback started from a state
+  other than 0. (4) **`checkReport`'s unreachable case is gone** (ab14ce5, c909d38):
+  `payload.ResolveBeside` returns `ErrInsideFolder` or `ErrNotAFileName` only, so every error but
+  the first is now refused
   as naming no file, with the same text, wrapping the resolver's error (additive: `errors.Is`
   now also finds `payload.ErrNotAFileName`); the third case, which returned any other resolver
   error unwrapped, is gone, and a new resolver error is still refused
