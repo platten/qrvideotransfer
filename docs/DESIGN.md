@@ -1863,7 +1863,9 @@ passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupporte
 (SECURITY.md section 5) is a `*LimitError` too: its name, the value rounded up and the limit rounded
 down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
 message it keeps; before, it was returned as the engine's own error. The new sentinel
-`ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
+`ErrReportPath` is wrapped by the refusal of a report path; since M8 the refusal of a path that names
+no file also wraps the internal resolver's `payload.ErrNotAFileName`, its text unchanged (additive,
+designer's ruling). **Behaviour change, ruled by the
 designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the kernel resolves it,
 symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
 existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
@@ -2723,7 +2725,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   version 1, with the scale and speed work (owner's decision, 2026-11-30), and their steps stay
   placeholders. The workflow's skip notices still name M6 until a pull request changes it.
 - **Fuzz corpora** (M7's first pull request): every Fuzz target has a committed corpus, within 64
-  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 13 corpora, 37,004 bytes. They are
+  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 14 corpora, 37,300 bytes, since M8
+  added `FuzzViterbi`'s 296 (13 and 37,004 at M7). They are
   built and rebuilt with `tools/dev fuzz-corpus` (SECURITY.md section 9.1). They run as seeds in
   every test step: measured locally, pinned to 4 CPUs, they add about 5.3 s to `internal/pipeline`
   (17 entries of `FuzzDecode`, a whole decode each, about 0.3 s; skipped under race as before), and
@@ -3983,9 +3986,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
   true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
   warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
-  output, so it stays (designer's ruling). No FORMAT change; no golden changed. **The refused
-  codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix merged):**
-  the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
+  output, so it stays (designer's ruling). **Done in M8:** payload's internal code became
+  `ReadableKey` too (M8, "Done: M8's code tidies"). No FORMAT change; no golden changed. **The
+  refused codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix
+  merged):** the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
   naming the codec, which wraps it, and the command line refuses it as input it does not read, exit
   5, as an unsupported version is, with guidance that names the codec found (quoted, cut to 32
   bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
@@ -4119,7 +4123,7 @@ removed from help or reported as not available, whichever is additive and safe; 
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
-- **Done: M8's code tidies (M8's third pull request).** Five tidy items from M7, each with its
+- **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as
   `TestLimitsDocumented` reads the exported ones (0444d41): `TestPathDepthDocumented`
@@ -4151,7 +4155,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   (`TestCheckReportResolveErrors`). (5) **One rune-boundary cut** (4540926, 35e572a):
   `video.QuoteCodec` quotes a codec name cut to 32 bytes on a character boundary, used by the
   root's `quoteCodec` and the command line's `codecGuidance` (`TestQuoteCodec`; the codec tests
-  unchanged).
+  unchanged). (6) **One readable-key warning code** (6ba853a, 5f051f7; designer's ruling, option
+  (ii)): payload's internal `WarnKeyReadable`, `KeyReadable`, became `WarnReadableKey`,
+  `ReadableKey`, the code the command line makes public in `--json` (M7's CLI fix review left them
+  different). Only payload's own tests call `ReadPrivateKeyFile`, so no output changed, and the
+  public code is unchanged (`TestKeyFilePermissions`).
 - **Performance, noted and not tuned (from M7's measurements, designer's ruling).** An ordinary
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -

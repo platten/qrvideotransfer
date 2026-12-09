@@ -245,7 +245,7 @@ target has a committed corpus (M7) under its package's `testdata/fuzz/<Target>/`
 every `go test` and by the fuzz runs. The budget: at most 64 KiB per target and 1 MiB in all,
 counted in bytes of file content; `tools/dev`'s `TestFuzzCorpusBudget` fails a target without a
 corpus and either limit exceeded. At M7 the 13 corpora held 37,004 bytes, the largest 9,441
-(`FuzzFastPathNAL`). The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
+(`FuzzFastPathNAL`); M8 added `FuzzViterbi`'s, so 14 corpora hold 37,300 bytes. The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
 one fuzzing run from its seeds and committed corpus, with the fuzzer's cache in a fresh temporary
 folder, so that it holds only the inputs that run kept for new coverage, minimised by the fuzzer;
 the smallest are added, ties by name, while the target stays within `-budget` (32 KiB by default,

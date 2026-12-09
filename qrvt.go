@@ -106,6 +106,9 @@ func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 // ErrReportPath: before any work, and again
 // when the report is written, which creates the file exclusively, or, with Overwrite, renames a
 // new file over the old. A refusal at that point comes after the files were placed; they stay.
+// Since M8 the refusal of a path that names no file (a base name of "." or "..", or a trailing
+// separator) wraps the internal path resolver's error besides ErrReportPath, which errors.Is
+// still matches; its text is unchanged.
 func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	if o.StateDir != "" {
 		return nil, fmt.Errorf("%w: resuming with a state folder (--state-dir)", ErrNotImplemented)
