@@ -2546,6 +2546,30 @@ linux/amd64. darwin/arm64 and Windows were not run.
   42.8). Only the `check` job, the one that runs on every runner, was re-derived; the other jobs'
   limits were set on ubuntu-24.04 or by the setup scripts' own bounds, which macos-26-intel's
   departure did not touch.
+  **The other packages' race step at 24 minutes: a recorded exception (designer's ruling, M8's
+  CI hygiene).** 2026-11-30's ruling (above) made the next rise of that step a split, not a
+  raise; the designer approved this second raise as an exception, since it follows the stated
+  rule on the current five runners (macos-26's median 10.32 minutes, largest 17.97) and the split
+  would not help. Moving `internal/payload`, the heaviest package, into the isolated race step is
+  not a list edit: `tools/dev`'s `endToEnd` list drives every split command, so `internal/payload`
+  would also move in the coverage steps and the untagged tests. Estimated with a long-pole model
+  (each run of a step as long as its slowest package) from the per-package lines of the six green
+  runs above; `internal/payload`'s race medians: macos-26 212 s, ubuntu-24.04 222,
+  ubuntu-24.04-arm 134, windows-2025 224. Minutes:
+
+  | Step | Slowest median | Max | By the rule |
+  |---|---|---|---|
+  | Race others, as run | 10.32 | 17.97 | 24 |
+  | Race others, payload moved (est.) | 9.03 | 15.98 | 21 |
+  | Race isolated, as run | 12.68 | 13.50 | 26 |
+  | Race isolated, payload moved (est.) | 16.14 | 19.52 | 33 (job 115) |
+  | Coverage, other packages, payload alone (est.) | 9.39 | 10.81 | 19 (against 17) |
+
+  By the rule the split would lower the other packages' race limit by 3 minutes and raise the
+  isolated one's by 7, the job's from 110 to 115 and the coverage step's from 17 to 19 (payload
+  alone after the other packages). So the steps stay at 24 and 26 and the job at 110 (`tools/dev`
+  `TestSplitSteps` and `TestCheckJobLimit`). Why macos-26's race step varies between 10 and 18
+  minutes is an After v1 item (section 19).
   **The vulnerability scan** installs the pinned govulncheck (`tools/dev` `install-tools -only
   govulncheck`, v1.9.0, on the manual-update list of `tools.go`) and runs it over the default
   build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
@@ -3667,7 +3691,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   then `grep -q ... <<<`, never the inline `<<< "$(cmd)"`, which would let a failing ffmpeg or
   wasmtime pass) is kept by review alone. No unit test can see it, default shellcheck does not
   flag the inline form (SC2312 is optional), and the setup-scripts jobs only run the passing path
-  on a healthy runner.
+  on a healthy runner. **Guarded by check-workflows since M8's CI hygiene:** it runs actionlint
+  with the pinned shellcheck 0.12.0 and SC2312 on (`SHELLCHECK_OPTS=--enable=check-extra-masked-returns`),
+  which refuses the inline form in every workflow (section 19, M8, "Enable shellcheck's optional
+  SC2312?"; `TestShellcheckMaskedReturns` shows it refused), in CI in the repo-checks job.
 - **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
   in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
   case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
@@ -4225,6 +4252,19 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
   (2026-12-08)"). Decide whether to pin shellcheck (and confirm actionlint's pin covers what it
   runs), so a runner or machine update cannot turn check-workflows red.
+  **Done in M8's CI hygiene (designer's approval of the design).** shellcheck 0.12.0 is one of
+  `tools/dev`'s pinned tools (`tools.go`), like actionlint: `install-tools` downloads
+  koalaman/shellcheck's v0.12.0 release asset for the platform and checks its SHA-256 as GitHub
+  publishes it, and `check-tools` and `find` accept only that verified copy. check-workflows runs
+  actionlint with `-shellcheck <that path>`, so a shellcheck on PATH is never used, and ci.yml's
+  repo-checks job installs it beside actionlint (`TestShellcheckPinned`, `TestActionlintCommand`).
+  The release's assets name the architecture x86_64 or aarch64 for Linux and macOS; its one
+  Windows zip is x86_64, so windows/arm64 runs that binary under emulation. check-workflows runs
+  in CI on Linux only (the repo-checks job, ubuntu-24.04); on the other platforms the pin serves
+  a developer's local check-workflows and `check-tools`, which the setup-scripts jobs run. The
+  linux/amd64 hash was confirmed by `install-tools -only shellcheck` itself; the other assets
+  are checked, without being extracted or run, by `TestPinnedAssetHashes` with
+  `QRVT_FETCH_PINNED_ASSETS=shellcheck` (skipped unless that is set, so CI never downloads).
 - **Enable shellcheck's optional SC2312 in the workflow check? (from M7's CI review.)** It would
   flag a command substitution whose failure is masked, such as an inline `<<< "$(cmd)"`, which
   today only review keeps out of ci.yml (M7, "check-workflows red from a shellcheck upgrade").
@@ -4235,6 +4275,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   GOVERSION)" = go1.27.4` and `test "$(zig version)" = 0.17.1`, and in nightly.yml's "Locate the
   fuzz cache", `echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"`. Still open: rewrite those
   lines (assign first, then test) and turn it on, or leave it to review.
+  **Done in M8's CI hygiene (designer's ruling).** The three lines assign the output first, then
+  run test or echo on it, with the same checks. check-workflows runs actionlint with
+  `SHELLCHECK_OPTS=--enable=check-extra-masked-returns`, which the pinned shellcheck reads from
+  the environment actionlint passes on, and passes with it on. `TestShellcheckMaskedReturns` runs
+  the pinned actionlint as check-workflows does over two fixtures in
+  `tools/dev/testdata/shellcheck/`: it failed with SC2312 off (`grep -q x <<< "$(date)"`
+  accepted) and passes with it on (that line refused with SC2312, the assigned form accepted). It
+  needs both tools installed, so it is skipped in the `check` job, which installs neither; the
+  repo-checks job's check-workflows run applies the option to the real workflows.
 - **The nightly workflow's leftover jobs (from M7). Done in M8's CI hygiene.** The three
   "placeholder (M6)" jobs are removed; the full simulator matrix, the 1 GB loopback with memory
   assertions and the benchmarks with regression alerts are After v1 notes (below). The extraction
@@ -4365,7 +4414,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   to trim its always-on race cost, not another raise. **M8's re-derivation (section 17)**: on
   the five runners its slowest median is 10.32 minutes and its largest passing time 17.97, both on
   macos-26, so the rule gives 24 minutes, its second raise; the raise and the split of the step
-  went to the designer.
+  went to the designer. **Closed in M8's CI hygiene: the second raise is a recorded exception
+  (designer's ruling).** The step stays at 24 minutes and the `check` job at 110, by the stated
+  rule on the current five runners. The split would not help: `internal/payload` cannot move to
+  the isolated step by a list edit, since `tools/dev`'s `endToEnd` list drives every split
+  command and would move it in the coverage and untagged steps too, and the long-pole estimate
+  from the six green runs (section 17, "a recorded exception") puts the other packages' step at
+  21 minutes by the rule after the move, the isolated step at 33 (the job 115) and the coverage
+  step of the other packages at 19 against its 17. Why macos-26's step varies between 10 and 18
+  minutes is an After v1 item (below).
 - **`TestCalibrationRecommends`'s cost (M4, performance).** Analysing the 1920 x 1080 video filmed
   by `handheld` (6,240 captures at 3840 x 2160) took about 18 minutes on 16 threads; with the
   noise-doubled variant and the round trip a preset takes 28.5 to 37 minutes on the 4K presets,
@@ -4471,8 +4528,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   splitting or long-size trims before it can be a CI job; the decision is due at M8, which builds
   the nightly long-test job as CI plumbing (owner's decision, 2026-11-30, which removed M6, the
   scale work that owned it; the nightly 1 GB loopback is outside version 1). The deferral also
-  covers the nightly workflow's "full simulator matrix (M3)" step, still a placeholder (section 17):
-  it is decided at M8 with the long-test job, not built in M3 (designer's ruling, 2026-11-19).
+  covered the nightly workflow's "full simulator matrix (M3)" step, then a placeholder: it was
+  decided at M8 with the long-test job, not built in M3 (designer's ruling, 2026-11-19). M8's CI
+  hygiene removed that placeholder job; the full simulator matrix is an After v1 item (section
+  19), and the nightly runs only the long-only security tests of the long run (section 17).
   **Fixed in M4's tooling pull request (reviewer's LOW, 2026-11-19):** three guards had treated any
   non-empty `QRVT_LONG_TESTS` as on (`internal/vision`'s `geomLong`, `internal/fec/ldpc`'s `long`
   and `internal/fec/conv`'s `TestCorrectsThreeErrors`), so `QRVT_LONG_TESTS=0` ran the long sizes in
@@ -4702,6 +4761,12 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
   `tools/dev loopback-1gb` task; 1 GB scale work is outside version 1 (above).
 - **Benchmarks with regression alerts, nightly (a placeholder job until M8).** The same, for a
   `tools/dev bench` task with its thresholds.
+- **Why macos-26's race step of the other packages varies between 10 and 18 minutes (from M8's
+  CI hygiene).** In the six green runs that set its limit (section 17, "Re-derived from the five
+  runners") its median was 10.32 minutes and its largest time 17.97. Find
+  what makes it vary (which packages grow in the slow runs, and whether the runner, its cache or
+  the race detector's cost does it) before its limit is next re-derived; its 24 minutes is a
+  recorded exception (section 17).
 
 - **Overconfident soft bits (quality; found in M5, `handheld-g1` and Phone A).** With blur 0.8
   in place of `handheld`'s 1.5, the pipeline's soft bits are overconfident: pooled bucket 1 shows
