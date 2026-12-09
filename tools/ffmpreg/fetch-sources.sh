@@ -145,7 +145,7 @@ done
 if [ -n "$bundle" ]; then
     rm -rf "$out/ffmpreg"
     mkdir "$out/ffmpreg"
-    cp "$here/Dockerfile" "$here/LICENSE" "$here/pins" "$here/environ" "$here/ffmpeg.patch" \
+    cp "$here/README.md" "$here/Dockerfile" "$here/LICENSE" "$here/pins" "$here/environ" "$here/ffmpeg.patch" \
         "$here/install_binaryen.sh" "$here/build.sh" "$here/fetch-sources.sh" "$here"/build_*.sh \
         "$out/ffmpreg/"
     tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
