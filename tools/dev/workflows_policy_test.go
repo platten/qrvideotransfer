@@ -67,7 +67,7 @@ func TestWorkflowPrivilegedTriggers(t *testing.T) {
 	// The repository's triggers, and the words in permissions and expressions, are not triggers.
 	ok := policyHeader + "on:\n  push:\n  pull_request:\n  schedule:\n    - cron: \"1 2 * * *\"\n  workflow_dispatch:\n" +
 		"  release:\n    types: [published]\n  pull_request_review:\n  merge_group:\n" +
-		"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      issues: write\n      discussions: write\n" +
+		"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      issues: none\n      discussions: none\n" +
 		"    steps:\n      - run: echo \"$C\"\n        env:\n          C: ${{ github.event.issue_comment }}\n"
 	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
 		t.Errorf("allowed triggers gave problems: %q", got)
@@ -372,6 +372,48 @@ func TestReleaseSigningMode(t *testing.T) {
 	}
 	if sig > inst || sig > gr {
 		t.Errorf("the signing step (%d) comes after the steps that read it (%d, %d)", sig, inst, gr)
+	}
+}
+
+// A job's permissions may narrow the workflow's top-level permissions but not widen them, unless
+// the widening is listed in jobPermissionWidenings with its reason: a job-level write (or any scope
+// the top level does not grant) slipped past the policy before (M8 review of PR 2c, finding 6).
+func TestWorkflowJobPermissionsWiden(t *testing.T) {
+	job := func(perms string) string {
+		return policyHeader + "on: [push]\njobs:\n  a:\n    runs-on: ubuntu-24.04\n" + perms + "    steps:\n" + policyCheckout
+	}
+	for name, perms := range map[string]string{
+		"block": "    permissions:\n      contents: read\n      actions: write\n",
+		"flow":  "    permissions: {contents: read, id-token: write}\n",
+		"write": "    permissions:\n      contents: write\n",
+		"new":   "    permissions:\n      packages: read\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectProblem(t, job(perms), "widens")
+		})
+	}
+	for name, perms := range map[string]string{
+		"same":   "    permissions:\n      contents: read\n",
+		"none":   "    permissions: {}\n",
+		"narrow": "    permissions:\n      contents: none\n",
+		"absent": "",
+	} {
+		if got := workflowProblems("p.yml", []byte(job(perms)), true); len(got) != 0 {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// A listed widening passes, for that file, job and scope only.
+	jobPermissionWidenings["p.yml a actions"] = "a test's reason"
+	defer delete(jobPermissionWidenings, "p.yml a actions")
+	if got := workflowProblems("p.yml", []byte(job("    permissions:\n      contents: read\n      actions: write\n")), true); len(got) != 0 {
+		t.Errorf("a listed widening gave %q", got)
+	}
+	expectProblem(t, job("    permissions:\n      actions: write\n      checks: write\n"), "checks")
+	// A widening in the top-level permissions of a workflow with write-all is refused already.
+	for k, why := range jobPermissionWidenings {
+		if strings.TrimSpace(why) == "" {
+			t.Errorf("jobPermissionWidenings[%q] has no reason", k)
+		}
 	}
 }
 
