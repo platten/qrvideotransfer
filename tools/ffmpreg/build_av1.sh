@@ -5,10 +5,10 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: the commit pinned in tools/ffmpreg/pins, fetched
-# and checked by fetch-sources.sh, not cloned here)
+# (qrvt: the archive of the commit pinned in tools/ffmpreg/pins,
+# made and checked by fetch-sources.sh, not cloned here)
 REPO='https://aomedia.googlesource.com/aom'; TAG='v3.14.1'
-cp -R /sources/aom /av1
+mkdir /av1 && tar -xzf /sources/aom.tar.gz -C /av1 --strip-components=1
 
 # Create build output dir
 # (aom doesn't like building

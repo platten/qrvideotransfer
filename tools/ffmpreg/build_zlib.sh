@@ -5,10 +5,10 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: the commit pinned in tools/ffmpreg/pins, fetched
-# and checked by fetch-sources.sh, not cloned here)
+# (qrvt: the archive of the commit pinned in tools/ffmpreg/pins,
+# made and checked by fetch-sources.sh, not cloned here)
 REPO='https://github.com/madler/zlib'; TAG='v1.3.2'
-cp -R /sources/zlib /zlib
+mkdir /zlib && tar -xzf /sources/zlib.tar.gz -C /zlib --strip-components=1
 cd /zlib
 
 # Configure build parameters.

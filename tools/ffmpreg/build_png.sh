@@ -5,10 +5,10 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: the commit pinned in tools/ffmpreg/pins, fetched
-# and checked by fetch-sources.sh, not cloned here)
+# (qrvt: the archive of the commit pinned in tools/ffmpreg/pins,
+# made and checked by fetch-sources.sh, not cloned here)
 REPO='https://github.com/pnggroup/libpng'; TAG='v1.6.58'
-cp -R /sources/png /png
+mkdir /png && tar -xzf /sources/png.tar.gz -C /png --strip-components=1
 cd /png
 
 # Make modifications to flags.

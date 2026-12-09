@@ -5,11 +5,11 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: upstream cloned master unpinned; the commit pinned
-# in tools/ffmpreg/pins, fetched and checked by
+# (qrvt: upstream cloned master unpinned; the archive of the
+# commit pinned in tools/ffmpreg/pins, made and checked by
 # fetch-sources.sh, is used instead)
 REPO='https://code.videolan.org/videolan/x264'; BRANCH='stable'
-cp -R /sources/x264 /x264
+mkdir /x264 && tar -xzf /sources/x264.tar.gz -C /x264 --strip-components=1
 cd /x264
 
 # Make modifications to flags.

@@ -5,10 +5,10 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: the commit pinned in tools/ffmpreg/pins, fetched
-# and checked by fetch-sources.sh, not cloned here)
+# (qrvt: the archive of the commit pinned in tools/ffmpreg/pins,
+# made and checked by fetch-sources.sh, not cloned here)
 REPO='https://github.com/xiph/opus'; TAG='v1.6.1'
-cp -R /sources/opus /opus
+mkdir /opus && tar -xzf /sources/opus.tar.gz -C /opus --strip-components=1
 cd /opus
 
 # (qrvt: autogen.sh's dnn/download_model.sh downloads this model

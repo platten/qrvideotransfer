@@ -5,10 +5,10 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: the commit pinned in tools/ffmpreg/pins, fetched
-# and checked by fetch-sources.sh, not cloned here)
+# (qrvt: the archive of the commit pinned in tools/ffmpreg/pins,
+# made and checked by fetch-sources.sh, not cloned here)
 REPO='https://chromium.googlesource.com/webm/libwebp'; TAG='v1.6.0'
-cp -R /sources/webp /webp
+mkdir /webp && tar -xzf /sources/webp.tar.gz -C /webp --strip-components=1
 cd /webp
 
 # Configure build.

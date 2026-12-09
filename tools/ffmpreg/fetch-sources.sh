@@ -1,19 +1,39 @@
 #!/bin/sh
 #
-# fetch-sources.sh [-o dir] [-b bundle.tar.gz]
+# fetch-sources.sh [-o dir] [-b bundle.tar.gz] [-p pins] [-r]
 #
-# Downloads every source pinned in tools/ffmpreg/pins into dir (default ./ffmpreg-sources) and
-# checks each against its pin: a git source's checked-out commit, a download's SHA-256. It builds
-# nothing. An entry already in dir is checked, not fetched again, so an unpacked source bundle can
-# be given back to build.sh -s. The container image is not fetched: the Dockerfile names it by its
-# pinned digest, which the container tool checks when it pulls it.
+# Fetches every source pinned in tools/ffmpreg/pins into dir (default ./ffmpreg-sources) as a
+# plain archive, <name>.tar.gz, and checks each against its pin. It builds nothing, and no source
+# keeps a .git folder.
 #
-# With -b, it also copies tools/ffmpreg (the Dockerfile, the build scripts, ffmpeg.patch, pins,
-# LICENSE and these scripts) into dir/ffmpreg and writes dir as a gzipped tar: the per-release
-# source bundle qrvt_<version>_ffmpreg-source.tar.gz (DESIGN.md section 12). Writing it needs GNU
-# tar, for a reproducible archive.
+# - A download (kind file) is fetched over https only, redirects included, and checked against its
+#   SHA-256.
+# - A git input (kinds git-tag and git) is fetched into a temporary clone: a git-tag input by its
+#   tag, which must still name the pinned commit, a git input by its commit. The clone's commit is
+#   checked, then written out with git archive --format=tar --prefix=<name>/ <commit>, through
+#   gzip -n, and the clone is discarded. For opus and ffmpeg, the project's own version file is
+#   added from the pinned version (opus's package_version, ffmpeg's VERSION), since an archive
+#   has no git history for their version scripts to read. The archive's SHA-256 is checked
+#   against the pin's archive=<sha256>, which also names, as git=<version>, the git that made it.
+#   The same commit gives the same archive bytes only with the same git (and gzip): after a git
+#   upgrade a mismatch fails closed, and the archive pins are to be re-derived from the commits
+#   (-r), not edited to match.
+# - An entry already in dir (a sources folder, or an unpacked source bundle given back to build.sh
+#   -s) is checked by its SHA-256 only; git is never run on it.
+# - The container image is not fetched: the Dockerfile names it by its pinned digest, which the
+#   container tool checks when it pulls it.
 #
-# It refuses to run while any pin is still the placeholder TO-BE-PINNED.
+# -r records the archive pins: it fetches every git input, checks its commit, writes its archive
+# and prints "<name> archive=<sha256> git=<version>", whatever the archive pins say. It needs
+# network, like any fresh fetch.
+#
+# With -b, it also copies tools/ffmpreg (the Dockerfile, the build scripts, ffmpeg.patch, the pins
+# file used, LICENSE, the README and these scripts) into dir/ffmpreg and writes dir as the
+# per-release source bundle qrvt_<version>_ffmpreg-source.tar.gz (DESIGN.md section 12): GNU tar
+# with every entry's time 0, owner 0 and sorted names, through gzip -n.
+#
+# -p reads another pins file (tests). It refuses to run while any pin is still the placeholder
+# TO-BE-PINNED (with -r, any but an archive pin or the image's digest).
 
 set -eu
 
@@ -21,16 +41,19 @@ here=$(cd "$(dirname "$0")" && pwd)
 pins="$here/pins"
 out=./ffmpreg-sources
 bundle=
+record=no
 
 usage() {
-    echo 'usage: fetch-sources.sh [-o dir] [-b bundle.tar.gz]' >&2
+    echo 'usage: fetch-sources.sh [-o dir] [-b bundle.tar.gz] [-p pins] [-r]' >&2
     exit 2
 }
 
-while getopts o:b: opt; do
+while getopts o:b:p:r opt; do
     case $opt in
     o) out=$OPTARG ;;
     b) bundle=$OPTARG ;;
+    p) pins=$OPTARG ;;
+    r) record=yes ;;
     *) usage ;;
     esac
 done
@@ -47,10 +70,20 @@ entries() {
     sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$pins"
 }
 
-if entries | grep -q 'TO-BE-PINNED'; then
+if [ "$record" = no ] && entries | grep -q 'TO-BE-PINNED'; then
     entries | grep 'TO-BE-PINNED' >&2
     die 'the pins above are still TO-BE-PINNED; fill them first (see the head of tools/ffmpreg/pins)'
 fi
+
+# urlok checks that a URL is https; QRVT_FFMPREG_ALLOW_FILE_URLS=1 also allows file:// URLs, for
+# tools/dev's tests of this script against a local repository only.
+urlok() {
+    case $1 in
+    https://*) return 0 ;;
+    file://*) [ "${QRVT_FFMPREG_ALLOW_FILE_URLS:-}" = 1 ] ;;
+    *) return 1 ;;
+    esac
+}
 
 # sha256 prints a file's SHA-256.
 sha256() {
@@ -69,42 +102,94 @@ hex() {
     [ "${#2}" -eq "$1" ]
 }
 
-# clean checks that a git work tree is at commit $2 with nothing changed, added or ignored.
-clean() {
-    [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] || return 1
-    [ -z "$(git -C "$1" status --porcelain --ignored --untracked-files=all)" ]
+# noteval prints the value of the word <key>=<value> in a note, if any.
+noteval() {
+    key=$1
+    shift
+    set -f
+    for w in $*; do
+        case $w in
+        "$key"=*) echo "${w#"$key"=}" ;;
+        esac
+    done
+    set +f
 }
 
-# fetch_git <name> <tag or branch> <url> <commit> <with tag>
+# git, isolated from the user's and the system's configuration, with hooks off and no prompt, so
+# that nothing from a fetched repository runs.
+pgit() {
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+        git -c core.hooksPath=/dev/null -c advice.detachedHead=false "$@"
+}
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# version_file <name> <version> <dir>: the project's own version file, from the pinned version,
+# for the version scripts that read git otherwise; prints the path, or nothing.
+version_file() {
+    case $1 in
+    opus)
+        # update_version's own form; AUTO_UPDATE=no keeps it as written.
+        printf 'AUTO_UPDATE=no\nPACKAGE_VERSION="%s"\n' "${2#v}" >"$3/package_version"
+        echo "$3/package_version"
+        ;;
+    ffmpeg)
+        # ffbuild/version.sh takes the version from VERSION first.
+        printf '%s\n' "$2" >"$3/VERSION"
+        echo "$3/VERSION"
+        ;;
+    esac
+}
+
+# fetch_git <name> <tag or branch> <url> <commit> <with tag> <archive pin> <pinned git version>
 fetch_git() {
-    dir="$out/$1"
-    if [ -e "$dir" ]; then
-        clean "$dir" "$4" || die "$dir is not $3 at $4, unchanged"
-        echo "$1: $dir checked, $4"
+    file="$out/$1.tar.gz"
+    if [ "$record" = no ] && [ -e "$file" ]; then
+        got=$(sha256 "$file")
+        [ "$got" = "$6" ] || die "$file has SHA-256 $got, pinned $6 (made by git version $7): an archive's hash is tied to the git version that made it; re-derive the archive pins from the commits (fetch-sources.sh -r) rather than editing them"
+        echo "$1: $file checked, SHA-256 $6"
         return
     fi
-    rm -rf "$dir.part"
-    mkdir -p "$dir.part"
-    git -C "$dir.part" init -q
-    git -C "$dir.part" config advice.detachedHead false
+    tmp="$work/$1"
+    rm -rf "$tmp"
+    mkdir -p "$tmp/repo" "$tmp/add"
+    pgit -C "$tmp/repo" init -q
     if [ "$5" = yes ]; then
-        git -C "$dir.part" fetch -q --depth=1 "$3" "+refs/tags/$2:refs/tags/$2"
-        got=$(git -C "$dir.part" rev-parse "refs/tags/$2^{commit}")
+        pgit -C "$tmp/repo" fetch -q --depth=1 --no-tags "$3" "+refs/tags/$2:refs/tags/$2"
+        got=$(pgit -C "$tmp/repo" rev-parse "refs/tags/$2^{commit}")
         [ "$got" = "$4" ] || die "$1: tag $2 of $3 names $got, pinned $4"
     else
-        git -C "$dir.part" fetch -q --depth=1 "$3" "$4"
+        pgit -C "$tmp/repo" fetch -q --depth=1 --no-tags "$3" "$4"
     fi
-    git -C "$dir.part" checkout -q --detach "$4"
-    clean "$dir.part" "$4" || die "$1: checkout of $4 is not clean"
-    mv "$dir.part" "$dir"
-    echo "$1: $3 $2 at $4"
+    got=$(pgit -C "$tmp/repo" rev-parse "$4^{commit}")
+    [ "$got" = "$4" ] || die "$1: fetched $got, pinned $4"
+    add=$(version_file "$1" "$2" "$tmp/add")
+    if [ -n "$add" ]; then
+        pgit -C "$tmp/repo" archive --format=tar --prefix="$1/" --add-file="$add" -o "$tmp/$1.tar" "$4"
+    else
+        pgit -C "$tmp/repo" archive --format=tar --prefix="$1/" -o "$tmp/$1.tar" "$4"
+    fi
+    gzip -n "$tmp/$1.tar"
+    got=$(sha256 "$tmp/$1.tar.gz")
+    gitver=$(git --version)
+    gitver=${gitver#git version }
+    if [ "$record" = yes ]; then
+        mv "$tmp/$1.tar.gz" "$file"
+        echo "$1 archive=$got git=$gitver"
+    else
+        [ "$got" = "$6" ] || die "$1: the archive of $4 has SHA-256 $got, pinned $6 (made by git version $7; this is git version $gitver): an archive's hash is tied to the git version that made it; re-derive the archive pins from the commits (fetch-sources.sh -r) rather than editing them"
+        mv "$tmp/$1.tar.gz" "$file"
+        echo "$1: $3 $2 at $4, archive SHA-256 $got"
+    fi
+    rm -rf "$tmp"
 }
 
 # fetch_file <name> <url> <sha256>
 fetch_file() {
     file="$out/$1.tar.gz"
     if [ ! -e "$file" ]; then
-        curl --proto '=https' --tlsv1.2 -fsSL "$2" -o "$file.part"
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$2" -o "$file.part"
         mv "$file.part" "$file"
     fi
     got=$(sha256 "$file")
@@ -113,28 +198,36 @@ fetch_file() {
 }
 
 mkdir -p "$out"
-# The rest of a line after the five fields is a note, for people; it is not read.
-entries | while read -r name kind version url pin _note; do
-    case $kind:$url in
-    image:* | *:https://*) ;;
-    *) die "$name: $url is not https" ;;
+rm -rf "$out"/*.part
+# The rest of a line after the five fields is a note; fetch-sources reads its archive= and git=
+# words.
+entries | while read -r name kind version url pin note; do
+    case $name in
+    *[!a-z0-9-]* | '' | -*) die "pins: $name is not a name of lower-case letters, digits and hyphens" ;;
     esac
+    if [ "$kind" != image ]; then
+        urlok "$url" || die "$name: $url is not https"
+    fi
     case $kind in
     image)
-        hex 64 "${pin#sha256:}" && [ "${pin%%:*}" = sha256 ] || die "$name: $pin is not sha256:<64 hex>"
-        echo "$name: image $url:$version@$pin, pulled by the container tool"
+        if [ "$record" = no ]; then
+            hex 64 "${pin#sha256:}" && [ "${pin%%:*}" = sha256 ] || die "$name: $pin is not sha256:<64 hex>"
+            echo "$name: image $url:$version@$pin, pulled by the container tool"
+        fi
         ;;
-    git-tag)
+    git-tag | git)
         hex 40 "$pin" || die "$name: $pin is not a full commit"
-        fetch_git "$name" "$version" "$url" "$pin" yes
-        ;;
-    git)
-        hex 40 "$pin" || die "$name: $pin is not a full commit"
-        fetch_git "$name" "$version" "$url" "$pin" no
+        archive=$(noteval archive $note)
+        [ "$record" = yes ] || hex 64 "$archive" || die "$name: archive=$archive is not a SHA-256"
+        withtag=no
+        [ "$kind" = git ] || withtag=yes
+        fetch_git "$name" "$version" "$url" "$pin" "$withtag" "$archive" "$(noteval git $note)"
         ;;
     file)
-        hex 64 "$pin" || die "$name: $pin is not a SHA-256"
-        fetch_file "$name" "$url" "$pin"
+        if [ "$record" = no ]; then
+            hex 64 "$pin" || die "$name: $pin is not a SHA-256"
+            fetch_file "$name" "$url" "$pin"
+        fi
         ;;
     *)
         die "$name: unknown kind $kind"
@@ -143,12 +236,18 @@ entries | while read -r name kind version url pin _note; do
 done
 
 if [ -n "$bundle" ]; then
+    case $bundle in
+    "$out"/* | "$out") die "the bundle $bundle would be inside $out" ;;
+    esac
     rm -rf "$out/ffmpreg"
     mkdir "$out/ffmpreg"
-    cp "$here/README.md" "$here/Dockerfile" "$here/LICENSE" "$here/pins" "$here/environ" "$here/ffmpeg.patch" \
+    cp "$here/README.md" "$here/Dockerfile" "$here/LICENSE" "$here/environ" "$here/ffmpeg.patch" \
         "$here/install_binaryen.sh" "$here/build.sh" "$here/fetch-sources.sh" "$here"/build_*.sh \
         "$out/ffmpreg/"
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-        -C "$out" -czf "$bundle" .
+    cp "$pins" "$out/ffmpreg/pins"
+    tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
+        --mode='u+rw,go+r,go-w' -C "$out" -cf "$work/bundle.tar" .
+    gzip -n "$work/bundle.tar"
+    mv "$work/bundle.tar.gz" "$bundle"
     echo "bundle: $bundle, SHA-256 $(sha256 "$bundle")"
 fi

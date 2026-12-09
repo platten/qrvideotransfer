@@ -5,10 +5,11 @@ set -xe
 . /environ
 
 # Clone git repository at branch / tag / commit.
-# (qrvt: the commit pinned in tools/ffmpreg/pins, fetched
-# and checked by fetch-sources.sh, not cloned here)
+# (qrvt: the archive of the commit pinned in tools/ffmpreg/pins,
+# made and checked by fetch-sources.sh, not cloned here; it holds
+# the VERSION file fetch-sources.sh writes from the pinned tag)
 REPO='https://github.com/FFmpeg/FFmpeg'; TAG='n5.1.10'
-cp -R /sources/ffmpeg /ffmpeg
+mkdir /ffmpeg && tar -xzf /sources/ffmpeg.tar.gz -C /ffmpeg --strip-components=1
 cd /ffmpeg
 
 # Make modifications to flags.

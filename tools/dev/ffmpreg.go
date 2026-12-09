@@ -25,7 +25,10 @@ import (
 type ffmpregPin struct {
 	name, kind, version, url, pin, note string
 	checksum                            string
-	line                                int
+	// archive and gitVersion are a git input's archive=<sha256> and git=<version>: the SHA-256 of
+	// fetch-sources.sh's archive of the pinned commit, and the git version that made it.
+	archive, gitVersion string
+	line                int
 }
 
 // parsePins parses a pins file; # starts a comment, and blank lines are skipped.
@@ -46,6 +49,12 @@ func parsePins(data []byte) ([]ffmpregPin, error) {
 		for _, w := range f[5:] {
 			if u, ok := strings.CutPrefix(w, "checksum="); ok {
 				p.checksum = strings.TrimRight(u, ";,")
+			}
+			if a, ok := strings.CutPrefix(w, "archive="); ok {
+				p.archive = a
+			}
+			if g, ok := strings.CutPrefix(w, "git="); ok {
+				p.gitVersion = g
 			}
 		}
 		pins = append(pins, p)

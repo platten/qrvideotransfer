@@ -393,8 +393,13 @@ func TestFfmpregPinsWellFormed(t *testing.T) {
 				t.Errorf("no build script takes %s from /sources/%s.tar.gz", p.name, p.name)
 			}
 		default:
-			if !strings.Contains(all.String(), "/sources/"+p.name+" ") {
-				t.Errorf("no build script takes %s from /sources/%s", p.name, p.name)
+			// A git input reaches the build as its archive, unpacked by its build script.
+			if !strings.Contains(all.String(), "tar -xzf /sources/"+p.name+".tar.gz ") {
+				t.Errorf("no build script unpacks %s from /sources/%s.tar.gz", p.name, p.name)
+			}
+			if !regexp.MustCompile(`^([0-9a-f]{64}|` + unpinned + `)$`).MatchString(p.archive) || p.gitVersion == "" {
+				t.Errorf("pins line %d: %s has archive=%q git=%q; want the archive's SHA-256 (or %s) and the git version that made it",
+					p.line, p.name, p.archive, p.gitVersion, unpinned)
 			}
 		}
 	}
@@ -459,6 +464,9 @@ func TestFfmpregPinsComplete(t *testing.T) {
 	for _, p := range readPins(t) {
 		if strings.Contains(p.pin, unpinned) {
 			open = append(open, fmt.Sprintf("pins line %d: %s %s (%s) is %s", p.line, p.name, p.version, p.url, unpinned))
+		}
+		if p.archive == unpinned || p.gitVersion == unpinned {
+			open = append(open, fmt.Sprintf("pins line %d: %s's archive pin is %s", p.line, p.name, unpinned))
 		}
 	}
 	for _, f := range dockerfiles(t, ffmpregDir) {
