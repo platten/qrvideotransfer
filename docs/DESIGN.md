@@ -4330,6 +4330,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `export PATH="$(go env GOPATH)/bin:$PATH"` and `test "$(zig version)"` are not checked. They
   cannot pass a wrong version, but SC2312 does not cover every workflow line as long as they stay
   in that string.
+- **The Windows race step can fail before any test (from M8's first pull request).** A
+  windows/amd64 race binary can stop before running a test with a ThreadSanitizer allocation error
+  at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
+  Windows race step failed before any test"). So far it has happened once, in one `-full` pass,
+  and the rerun passed. Record further occurrences here.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -4417,6 +4422,21 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   pattern: `Invoke-Bounded` waits on the process with a timeout and ends it with
   `Process.Kill`, with no forked shell or signal; the other scripts under `scripts/` signal no
   process.
+- **The Windows race step failed before any test (M8's first pull request, 2026-12-09).** The
+  pull request's `-full` platform pass at e8e4d8e had one failure: the windows/amd64 race step of
+  `internal/pipeline` stopped after 3 s with 0 tests run, exit status 66. Its whole output was one
+  line:
+  `==110540==ERROR: ThreadSanitizer failed to allocate 0x000000800000 (8388608) bytes at 0x028000000000 (error code: 487)`.
+  It did not count against the pull request: the binary never ran a test, because the race
+  runtime could not reserve its shadow memory at a fixed address on the Windows host, and this
+  pull request changes no Go code outside `tools/dev`. By the designer's ruling the same race
+  build of `internal/pipeline` at e8e4d8e was run once more on the same host in the same way, from
+  a copy of the module under the Windows user's temporary folder, through `cmd.exe`: it started
+  and passed, 70 tests passed and 28 skipped, with no failure and no data race reported. CI's own
+  windows-2025 race job is the check that counts for the merge. The rest of the pass took 1 h 24
+  min, with 0 interrupted, 0 not run and 1 CI-only (`internal/video`'s Windows race, as before):
+  Windows plain, 19 packages, 920 passed; Windows race, 703 passed in the other 17 packages;
+  emulated linux/arm64, 19 packages, 948 passed; compile and lint clean.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
   then passed its 15-minute limit at 7047ce1 with no test failed (`internal/payload` 528 s), and
@@ -4903,6 +4923,8 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
 - **Tripod and budget-class measurements (G1).** G1 filmed one phone, handheld only. Section 11's
   tripod table stays simulated, indicative and not measured, and its budget-class row and the rows
   of phones not filmed stay simulated. Measuring them is after v1.
+- **A short architecture guide for contributors.** For version 1 this document is the
+  architecture document, and the website links to it (designer's ruling, 2026-12-09).
 
 ## 20. Sources
 
