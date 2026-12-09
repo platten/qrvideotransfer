@@ -1302,24 +1302,37 @@ budget-class camera were not filmed and are not verified on real footage.
 - **Rebuild (M8).** `tools/ffmpreg` rebuilds the module from source with the same library set as
   go-ffmpreg v0.6.22: its build scripts, vendored and changed only where a pin replaces a clone or an
   unchecked download, its `ffmpeg.patch` unchanged, and its LICENSE. `tools/ffmpreg/pins` pins every
-  input: the `wasi-sdk-33` base image by digest, binaryen and LAME by SHA-256, and ffmpeg, x264,
-  zlib, libpng, libwebp, opus, libvpx and aom by commit (x264 at the head of its stable branch:
-  upstream clones master unpinned, and the shipped module's revision cannot be read from it).
-  `fetch-sources.sh` downloads and checks every source and builds nothing; it also writes the
-  per-release source bundle `qrvt_<version>_ffmpreg-source.tar.gz`. `build.sh [-o dir]` fetches,
-  then builds in a container whose steps after the package install have no network, and never
-  writes into `internal/video`. Every input is pinned (2026-12-09) except the base image's digest,
-  which is still `TO-BE-PINNED` while it waits on the owner's answer about container builds
-  (`tools/dev`'s `TestFfmpregPinsComplete` skips until it is filled). The
+  input: the `wasi-sdk-33` base image by digest, binaryen, LAME and opus's DNN model (which opus's
+  `autogen.sh` would download) by SHA-256, and ffmpeg, x264, zlib, libpng, libwebp, opus, libvpx
+  and aom by commit (x264 at the head of its stable branch: upstream clones master unpinned, and
+  the shipped module's revision cannot be read from it). `fetch-sources.sh` fetches and checks
+  every source and builds nothing: each git input becomes a plain archive of its commit (no
+  `.git`), with opus's `package_version` and ffmpeg's `VERSION` written in from the pinned version,
+  pinned by the SHA-256 of its uncompressed tar stream and the git version that recorded it; an
+  existing archive is re-checked by that hash without running git, and a different git's tar
+  fails closed (re-derive with `-r` after confirming the commit). It also writes the per-release
+  source bundle `qrvt_<version>_ffmpreg-source.tar.gz` (fixed times, owners and order; it carries
+  the pins, which `check-dist` compares with the tag's). `build.sh [-o dir] [-s sources]` fetches,
+  or checks the sources in `-s`, then builds in a container whose steps after the package install
+  have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
+  an output under `internal/video` or a symbolic link. No build script runs wget, curl or git:
+  `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build, which fails unless it
+  applies completely. binaryen is the x86_64 release, so the build needs an amd64 host. Every
+  input is pinned (2026-12-09) except the base image's digest, which is still `TO-BE-PINNED` while
+  it waits on the owner's answer about container builds (`tools/dev`'s `TestFfmpregPinsComplete`
+  skips until it is filled). The
   `ffmpreg-rebuild` workflow, started by hand only, builds and runs `TestCandidateEngine` against the
-  result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and `-buildconf`, runs the
-  behaviour and sandbox tests on the candidate, requires the committed test videos to decode to the
-  same frames at the same timestamps (the first 48 frames of each; with
-  `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1` every frame of every clip but `skip.mkv`, whose full decode
-  is the hostile case and does not finish in ten minutes), and reports sizes, codec and format lists
-  and x264 output. `go run ./tools/dev ffmpreg-pins -dir <folder outside the repository>` downloads
-  the download pins and prints each one's SHA-256 and size, for filling the pins; each download pin
-  carries a note on upstream's checksum. Not
+  result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and memories
+  (`interfaceDiff`, as lists) and `-buildconf`, no unlisted codec or format list difference, and a
+  `-version` naming the pinned ffmpeg version (the version strings are a known, intended difference
+  from upstream's module); runs the behaviour and sandbox tests on the candidate; requires the
+  committed test videos to decode to the same frames at the same timestamps (the first 48 frames of
+  each; with `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1`, a local switch, every frame of every clip but
+  `skip.mkv`, whose full decode is the hostile case and does not finish in ten minutes); and
+  reports sizes and x264 output. `go run ./tools/dev ffmpreg-pins -dir <folder outside the
+  repository>` downloads the download pins over https only and prints each one's SHA-256 and size,
+  compared with a recorded pin and with a checksum file upstream publishes; `-git` fetches a git
+  input at its pin for reading. Not
   yet run: no container build has been allowed. The engine swap (the rebuilt module replacing the
   embedded one, `EngineSHA256` updated, spike S1 re-measured) is the planned last commit pair of
   M8's PR 2c, waiting on the owner's answer and a build. Release prerequisite (SECURITY.md section
@@ -4326,7 +4339,8 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   library list (go-ffmpreg's codec libraries and the wasi-sdk-33 runtime) states each project's
   published licence, not one read from the source built into the module. When the source bundle
   exists, check each library's licence text against the fetched sources, including whether
-  libpng is linked and whether any of libc++ is in the module.
+  libpng is linked, whether any of libc++ is in the module, and whether opus's DNN model is
+  linked (build_opus.sh's configure flags enable none of DRED, deep PLC or OSCE; M8's PR 2c).
 - **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as

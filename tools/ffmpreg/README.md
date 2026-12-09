@@ -7,23 +7,45 @@ with the same libraries. Every input is pinned in `pins`. DESIGN.md section 12 (
 SECURITY.md section 8 describe it.
 
 **Not yet run.** No container build has been allowed yet, and the module qrvt embeds is still
-go-ffmpreg's own build. Every input is pinned (2026-12-09) except the base image's digest, which
-is still `TO-BE-PINNED` while it waits on the owner's answer about container builds; until it is
-filled, `fetch-sources.sh` refuses to run.
+go-ffmpreg's own build. Every input is pinned (2026-12-09), the git inputs' archives included,
+except the base image's digest, which is still `TO-BE-PINNED` while it waits on the owner's answer
+about container builds; until it is filled, `fetch-sources.sh` refuses to run.
 
 ## Files
 
 - `pins`: every input with its URL, version and SHA-256, image digest or commit, and for each
   download a note on upstream's checksum. Fill a download pin with
-  `go run ./tools/dev ffmpreg-pins -dir <folder outside the repository>`, which also fetches the
-  checksum file a note names (`checksum=<url>`) and prints whether it matched, and a git pin with
-  `git ls-remote`.
-- `fetch-sources.sh [-o dir] [-b bundle.tar.gz]`: downloads every pinned source, checks it against
-  its pin, and builds nothing. With `-b` it also writes the per-release source bundle,
-  `qrvt_<version>_ffmpreg-source.tar.gz`. It refuses to run while any pin is `TO-BE-PINNED`.
-- `build.sh [-o dir] [-s sources]`: fetches the sources, then builds the module in a container
-  (podman, else docker) and writes `dir/ffmpreg.wasm.gz`. It never writes into `internal/video`.
-  Compare the result with the embedded module:
+  `go run ./tools/dev ffmpreg-pins -dir <folder outside the repository>` (`-only <names>` for some
+  of them): it follows redirects over https only, compares a download with a recorded pin, and
+  fetches the checksum file a note names (`checksum=<url>`), printing whether the SHA-256 listed
+  for the download's file name matched. `-git <names>` fetches git inputs at their pinned commits
+  instead, for reading, and runs nothing from them. A git pin's commit comes from `git ls-remote`,
+  and its archive pin from `fetch-sources.sh -r`.
+- `fetch-sources.sh [-o dir] [-b bundle.tar.gz] [-r]`: fetches every pinned source, checks it, and
+  builds nothing.
+  - A download is fetched over https only (redirects included) and checked by SHA-256.
+  - A git input is fetched into a temporary clone, its commit checked, and written as a plain
+    archive, `git archive --format=tar --prefix=<name>/` of the commit (no user or system
+    configuration, `tar.umask` 0022) through `gzip -n`; the clone is discarded, so no `.git`
+    reaches the sources or the bundle. git writes the commit's time as every entry's time, so
+    nothing local leaks in.
+  - The archive pin is the SHA-256 of the uncompressed tar stream, beside the git version that
+    recorded it; gzip does not enter it.
+  - An entry already present (a sources folder, or an unpacked bundle given to `build.sh -s`) is
+    checked by its hash only, and git is never run in it.
+  - `-r` records the archive pins. With `-b` it writes the per-release source bundle,
+    `qrvt_<version>_ffmpreg-source.tar.gz`: the archives, the downloads, and this folder with
+    the pins file used, in GNU tar with every entry's time 0, owner 0 and sorted names, through
+    `gzip -n`, so two bundles of the same pins on one machine are the same bytes. The release's
+    `check-dist` requires the bundle and that its `ffmpreg/pins` equals the repository's at the
+    tag.
+  - It refuses to run while any pin is `TO-BE-PINNED`.
+- `build.sh [-o dir] [-s sources]`: fetches the sources (or checks those in `-s`), then builds the
+  module in a container (podman, else docker) and writes `dir/ffmpreg.wasm.gz`, by default in the
+  repository's `dist/ffmpreg`. Before it creates anything or looks for a container tool, it refuses
+  an output under `internal/video` and an output folder that is a symbolic link; the module is
+  copied out under a temporary name and renamed into place. binaryen is the x86_64 Linux release,
+  so the build needs an amd64 host. Compare the result with the embedded module:
 
   ```
   QRVT_ENGINE_CANDIDATE=<dir>/ffmpreg.wasm.gz go test -run TestCandidateEngine ./internal/video
@@ -33,17 +55,51 @@ filled, `fetch-sources.sh` refuses to run.
   local comparison only: the hand-started `ffmpreg-rebuild.yml` workflow builds and runs the
   default comparison (the first 48 frames of each clip), and does not set it.
 - `Dockerfile`, `environ`, `install_binaryen.sh` and `build_*.sh`: go-ffmpreg v0.6.22's build,
-  changed only where a pin replaces a clone or an unchecked download, and where `git apply
-  /ffmpeg.patch` became `patch -p1 --forward < /ffmpeg.patch` (with `patch` added to the
-  packages), so that no build script runs git. Only a real build can confirm that `patch` applies
-  the git-format patch, its two new files included. The base image is named by
-  digest, and every step after the package install runs without network.
+  changed only where a pin replaces a clone or an unchecked download (each source is unpacked from
+  `/sources/<name>.tar.gz`), where opus's model is put in place before its `autogen.sh`, and where
+  `git apply /ffmpeg.patch` became `patch -p1 --forward < /ffmpeg.patch` (with `patch` added to
+  the packages), so that no build script runs git, wget or curl. **The patch step is unconfirmed
+  until the first build**: the build fails loudly unless `patch` exits 0 and the patch's two new
+  files exist. The base image is named by digest, and every step after the package install runs
+  without network.
 - `ffmpeg.patch` and `LICENSE`: byte copies of go-ffmpreg v0.6.22's `build/ffmpeg.patch` and
   `LICENSE` (the GPL-3.0), taken from the Go module cache. They are checked against the SHA-256
   values in `tools/dev`'s `TestFfmpregVendoredUnchanged`.
 
+## Trust order
+
+1. A fresh fetch is anchored on the commit id, which git itself verifies: a tag must still name
+   the pinned commit, and a branch input is fetched by its commit.
+2. The tar stream's hash then lets an existing archive, or a bundle, be re-checked without running
+   git.
+3. If a different git ever writes a different tar for the same commit, the check fails closed and
+   names both git versions. Confirm the commit, then re-derive the archive pins with
+   `fetch-sources.sh -r`; never edit them to match. No particular git is installed on the runner,
+   and no job records pins there.
+
+## Version strings
+
+An archive has no git history for the version scripts to read, so `fetch-sources.sh` writes each
+project's own version file into its archive from the pinned version, through the project's own
+mechanism, and no version script is edited: opus's `package_version` (`AUTO_UPDATE=no` and
+`PACKAGE_VERSION`, in update_version's own form) and ffmpeg's `VERSION` (the pinned tag, which
+`ffbuild/version.sh` reads first; the embedded module reports `ffmpeg version n5.1.10`). These
+files are inside the archives, so the archive pins and the source bundle cover them. A rebuilt
+module's `-version` must name the pinned version (`TestCandidateEngine`). The version strings are a
+known, intended difference from upstream's module.
+
 ## x264
 
 Upstream clones x264's master branch, unpinned. The x264 revision of the shipped module could not
-be determined: its encoder writes only "x264 - core 165", with no revision or commit. `pins` takes
-the head of x264's stable branch instead, as of 2026-12-09.
+be determined: its encoder writes only "x264 - core 165", with no revision or commit. Its
+version.sh reads a revision only from git history (more than one commit), which upstream's
+depth-1 clone did not have, and has no file to set it; nothing is written, so a rebuilt module's
+revision stays empty too. `pins` takes the head of x264's stable branch instead, as of 2026-12-09,
+and the pins file, NOTICE and the source bundle carry the exact commit.
+
+## opus
+
+opus's `autogen.sh` downloads a DNN model unless it is already in place; the model is pinned as
+`opus-model`, at the SHA-256 opus names, and matched on its first fetch. `build_opus.sh`'s
+configure flags enable none of DRED, deep PLC or OSCE, so the model is probably not linked;
+DESIGN.md section 19's licence-and-linking check is to confirm it.

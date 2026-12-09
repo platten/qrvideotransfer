@@ -225,7 +225,10 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   far as GitHub documents the evaluation order, have seen it empty; not observed). No run script
   holds a `${{ }}` expression, which GitHub writes into the script's text before the shell reads
   it, a comment line included; values such as a tag name reach scripts through `env` (M8; no
-  workflow held one when the rule was added). All of this is checked by the workflow policy
+  workflow held one when the rule was added). A job's permissions may narrow the workflow's
+  top-level ones but grant no scope beyond them unless the policy's list names that workflow,
+  job and scope with a reason (M8; the ten grants the release, Pages and CodeQL jobs need are
+  listed). All of this is checked by the workflow policy
   (`go run ./tools/dev check-workflows`, and in every `go test ./...`). It is a line-based check
   of workflows written by hand in this repository's style, not a YAML parser.
 - The release job installs osslsigncode, which signs with the Authenticode certificate, from a
@@ -298,26 +301,49 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
 - The script that rebuilds the embedded ffmpeg from source is `tools/ffmpreg/build.sh` (milestone
   M8). It builds go-ffmpreg v0.6.22's library set with its vendored build scripts and unchanged
   `ffmpeg.patch`, changed only where a pin replaces an unpinned input: `tools/ffmpreg/pins` names
-  the `wasi-sdk-33` base image by digest, the binaryen and LAME downloads by SHA-256, and ffmpeg
-  n5.1.10, x264 (upstream clones master unpinned; the pin is the head of its stable branch, since
-  the shipped module's x264 revision could not be determined), zlib, libpng, libwebp, opus, libvpx
-  and aom by commit. `fetch-sources.sh` downloads every source, checks it against its pin and
-  builds nothing; it also writes the per-release source bundle. The build runs in a container whose
-  steps after the package install have no network, and never writes into `internal/video`; the
-  build tools the container installs by apt are not pinned. Every input is pinned except the base
-  image's digest, which is still `TO-BE-PINNED` while it waits on the owner's answer about
-  container builds; `fetch-sources.sh` refuses to run until it is filled. The git inputs are
-  pinned by commit as read from the upstream repositories on 2026-12-09, and the x264 pin is its
-  stable branch's head on that day. `ffmpreg-pins` also fetches the `.sha256` file binaryen's
-  release publishes and compares it with the download (a mismatch fails it); binaryen's pin
-  matched upstream's `.sha256` on 2026-12-09. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
-  (`QRVT_ENGINE_CANDIDATE`, run by the hand-started `ffmpreg-rebuild.yml` workflow, which only
-  uploads an artifact): the same imports, exports and `-buildconf`, the behaviour and sandbox tests
-  passing on it, and the same frames at the same timestamps for the committed test videos (the
-  first 48 frames of each by default; every frame of every clip but `skip.mkv`, the hostile case,
-  with `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1`), with sizes, codec and format lists and x264 output
-  reported. The download pins are recorded with `go run ./tools/dev ffmpreg-pins`, which downloads
-  them outside the repository and prints their SHA-256; each carries a note on upstream's checksum. The script has not yet run: no container
+  the `wasi-sdk-33` base image by digest, the binaryen, LAME and opus-model downloads by SHA-256,
+  and ffmpeg n5.1.10, x264 (upstream clones master unpinned; the pin is the head of its stable
+  branch, since the shipped module's x264 revision could not be determined), zlib, libpng,
+  libwebp, opus, libvpx and aom by commit. opus's `autogen.sh` downloads a DNN model, so the model
+  is pinned at the SHA-256 opus names (it matched on its first fetch) and put in place before
+  `autogen.sh` runs; `build_opus.sh` enables none of DRED, deep PLC or OSCE, so it is probably not
+  linked. No script in the build container calls wget, curl or git, and every step after the
+  package install has no network; the build tools the container installs by apt are not pinned.
+  `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build: the build fails
+  unless it applies completely. Every input is pinned except the base image's digest, which is
+  still `TO-BE-PINNED` while it waits on the owner's answer about container builds;
+  `fetch-sources.sh` and `check-pins` refuse until it is filled. The git inputs are pinned by
+  commit as read from the upstream repositories on 2026-12-09, and the x264 pin is its stable
+  branch's head on that day.
+
+  `fetch-sources.sh` fetches every source, checks it and builds nothing. A git input is fetched
+  into a temporary clone, its commit checked (a tag must still name it), and written as a plain
+  archive (`git archive` of the commit, no `.git`), with the project's own version file added
+  from the pinned version (opus's `package_version`, ffmpeg's `VERSION`); its pin is the SHA-256
+  of the uncompressed tar stream, beside the git version that recorded it. The trust order: a
+  fresh fetch is anchored on the commit id, which git verifies; the tar hash lets an existing
+  archive or bundle be re-checked without running git, which is never run in it; a different
+  git that writes a different tar fails closed, naming both versions, and the pins are then
+  re-derived with `-r` after confirming the commit. The per-release source bundle holds the
+  archives, the downloads and `tools/ffmpreg` with its pins, with fixed times, owners and order,
+  and `check-dist` requires it and its pins to equal the repository's at the tag. The version
+  strings are a known, intended difference from upstream's module; a rebuilt module's `-version`
+  must name the pinned ffmpeg version.
+
+  `go run ./tools/dev ffmpreg-pins` records the download pins outside the repository, over https
+  only (redirects included); it fetches the `.sha256` file binaryen's release publishes and
+  compares the SHA-256 it lists for the archive's name with the download (a mismatch fails it):
+  binaryen's pin matched on 2026-12-09, a consistency check from the same release rather than an
+  independent one. `build.sh` writes to `dist/ffmpreg` by default and refuses, before creating
+  anything, an output under `internal/video` or one that is a symbolic link. A rebuilt module is
+  compared with the embedded one by `TestCandidateEngine` (`QRVT_ENGINE_CANDIDATE`, run by the
+  hand-started `ffmpreg-rebuild.yml` workflow, which only uploads an artifact): the same imports,
+  exports and memories (compared as lists) and `-buildconf`; no codec or format list difference
+  that an allow-list does not name with a reason; the behaviour and sandbox tests passing on it;
+  and the same frames at the same timestamps for the committed test videos (the first 48 frames
+  of each by default; every frame of every clip but `skip.mkv`, the hostile case, with
+  `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1`, a local switch the workflow does not set), with sizes and
+  x264 output reported. The script has not yet run: no container
   build has been allowed, and the embedded module is still go-ffmpreg's own build. Replacing it,
   with `EngineSHA256` updated, is a reviewed commit after a passing comparison. It is a release
   prerequisite: no `v*` tag is made before the script has run, its module has been compared, and
