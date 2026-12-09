@@ -4,8 +4,14 @@ qrvt turns files into a looping video. Play the video full-screen, film the scre
 the recording to another machine, and qrvt turns the recording back into the files. Nothing but light
 crosses between the two machines.
 
-**Status: under construction.** Nothing works end to end yet.
+**Status:** no release has been published yet; transfers work end to end in the tests and on real
+recordings from one phone of transfers of up to about 19 MiB, last checked at M5's exit (see
+[Limits](docs/guide/limits.md)).
 
+- [User guide](docs/guide/index.md): installing, encoding, filming, decoding, calibrating and
+  troubleshooting
+- [Limits](docs/guide/limits.md): what has been tested on real footage, the measured decode times,
+  and what rests on the simulator only
 - [Design](docs/DESIGN.md)
 - [On-screen format](docs/FORMAT.md)
 - [Security](docs/SECURITY.md)
@@ -20,6 +26,7 @@ scripts/test.sh cover       # tests with the 95% per-package coverage gate
 scripts/test.sh lint        # golangci-lint
 scripts/test.sh fuzz -time 10s
 scripts/build.sh -all       # static builds for the five targets into dist/
+go run ./tools/dev site     # the website, from docs/guide and docs/site, into dist/site
 ```
 
 On Windows use the `.ps1` scripts. All scripts are thin wrappers around `go run ./tools/dev <task>`.
