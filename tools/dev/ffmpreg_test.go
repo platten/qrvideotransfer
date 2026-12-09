@@ -11,8 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -482,7 +482,7 @@ func TestFfmpregPinsWellFormed(t *testing.T) {
 			if !strings.Contains(all.String(), "tar -xzf /sources/"+p.name+".tar.gz ") {
 				t.Errorf("no build script unpacks %s from /sources/%s.tar.gz", p.name, p.name)
 			}
-			if !regexp.MustCompile(`^([0-9a-f]{64}|` + unpinned + `)$`).MatchString(p.archive) || p.gitVersion == "" {
+			if !regexp.MustCompile(`^([0-9a-f]{64}|`+unpinned+`)$`).MatchString(p.archive) || p.gitVersion == "" {
 				t.Errorf("pins line %d: %s has archive=%q git=%q; want the archive's SHA-256 (or %s) and the git version that made it",
 					p.line, p.name, p.archive, p.gitVersion, unpinned)
 			}
