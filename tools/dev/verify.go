@@ -86,7 +86,7 @@ func waitCIResult(fetch func() ([]byte, error), sha string, wait, every time.Dur
 			return fmt.Errorf("refusing to release %s: its %s check run was not found within %s; check that ci ran on %s (a push to main), %s",
 				sha, ciCheckName, wait, sha, rerun)
 		case waited >= wait:
-			return fmt.Errorf("refusing to release %s: its %s check run was not concluded within %s (%v); wait for ci to finish on main, %s",
+			return fmt.Errorf("refusing to release %s: its %s check run was not concluded within %s (%w); wait for ci to finish on main, %s",
 				sha, ciCheckName, wait, err, rerun)
 		}
 		fmt.Printf("ci-result: %v; waiting\n", err)
