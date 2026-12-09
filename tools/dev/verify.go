@@ -33,10 +33,17 @@ type checkRun struct {
 	Status     string    `json:"status"`
 	Conclusion *string   `json:"conclusion"`
 	StartedAt  time.Time `json:"started_at"`
+	App        struct {
+		Slug string `json:"slug"`
+	} `json:"app"`
 }
 
+// ciApp is the app whose check runs are GitHub Actions' jobs: only its `ci result` counts (L2), not
+// one another app with checks write could create under the same name.
+const ciApp = "github-actions"
+
 // ciResult returns, from a REST check-runs response, the conclusion of the latest `ci result`
-// check run of commit sha: the one started last, a re-run's over the first attempt's, ties to the
+// check run of commit sha that GitHub Actions made: the one started last, a re-run's over the first attempt's, ties to the
 // higher id. It is an error when there is none or the latest has not completed.
 func ciResult(body []byte, sha string) (string, error) {
 	var resp struct {
@@ -47,7 +54,7 @@ func ciResult(body []byte, sha string) (string, error) {
 	}
 	var runs []checkRun
 	for _, r := range resp.CheckRuns {
-		if r.Name == ciCheckName && r.HeadSHA == sha {
+		if r.Name == ciCheckName && r.HeadSHA == sha && r.App.Slug == ciApp {
 			runs = append(runs, r)
 		}
 	}
@@ -76,7 +83,7 @@ func waitCIResult(fetch func() ([]byte, error), sha string, wait, every time.Dur
 		conclusion, err := ciResult(body, sha)
 		const rerun = "then re-run the release (re-run this workflow run, or push the tag again)"
 		switch {
-		case err == nil && conclusion == "success":
+		case err == nil && conclusion == "success": // nothing else passes: not neutral, not skipped
 			fmt.Printf("ci-result: %s of %s is success\n", ciCheckName, sha)
 			return nil
 		case err == nil:
@@ -92,6 +99,34 @@ func waitCIResult(fetch func() ([]byte, error), sha string, wait, every time.Dur
 		fmt.Printf("ci-result: %v; waiting\n", err)
 		sleep(every)
 	}
+}
+
+// releaseTagForm is a release tag: v<major>.<minor>.<patch>, with an optional pre-release suffix,
+// as release-please makes them (include-v-in-tag, no component prefix).
+var releaseTagForm = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]*[0-9A-Za-z])?$`)
+
+// checkTag refuses a tag that is not of releaseTagForm (L3): the trigger's v* admits any tag that
+// starts with v, and GoReleaser would release it under whatever version it read.
+func checkTag(tag string) error {
+	if !releaseTagForm.MatchString(tag) {
+		return fmt.Errorf("refusing to release tag %q: a release tag is v<major>.<minor>.<patch>, with an optional "+
+			"pre-release suffix (v1.2.3, v1.2.3-rc.1); delete it and push a tag of that form", tag)
+	}
+	return nil
+}
+
+// checkTagTask is the check-tag task, the verify job's first check: checkTag of its one argument.
+func checkTagTask(args []string) error {
+	fs := newFlags("check-tag")
+	_ = fs.Parse(args) // ExitOnError: never returns an error
+	if fs.NArg() != 1 {
+		return errors.New("usage: check-tag <tag>")
+	}
+	if err := checkTag(fs.Arg(0)); err != nil {
+		return err
+	}
+	fmt.Println("check-tag:", fs.Arg(0), "is a release tag")
+	return nil
 }
 
 var (
