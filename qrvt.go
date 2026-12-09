@@ -55,11 +55,12 @@ func (p Profile) withDefaults() Profile {
 
 // Encode packs the inputs named in o and writes the code video. With DryRun it packs and plans
 // only, writes no video, and reports the video's length, an estimate of its size and the loop's
-// duration.
+// duration. Eight greys in a 10-bit video (Profile.Modulation Gray8) are not in version 1: refused
+// with ErrNotImplemented.
 func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 	p := o.Profile.withDefaults()
 	if p.Modulation == Gray8 {
-		return nil, fmt.Errorf("%w: eight greys in a 10-bit video (--hdr)", ErrNotImplemented)
+		return nil, fmt.Errorf("%w: eight greys in a 10-bit video (Gray8)", ErrNotImplemented)
 	}
 	var key ed25519.PrivateKey
 	if o.SignKey != nil {
@@ -109,9 +110,12 @@ func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 // Since M8 the refusal of a path that names no file (a base name of "." or "..", or a trailing
 // separator) wraps the internal path resolver's error besides ErrReportPath, which errors.Is
 // still matches; its text is unchanged.
+//
+// Resuming with a state folder (DecodeOptions.StateDir) is not in version 1: refused with
+// ErrNotImplemented.
 func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	if o.StateDir != "" {
-		return nil, fmt.Errorf("%w: resuming with a state folder (--state-dir)", ErrNotImplemented)
+		return nil, fmt.Errorf("%w: resuming with a state folder (StateDir)", ErrNotImplemented)
 	}
 	if o.OutputDir == "" {
 		return nil, errors.New("qrvt: no output folder")

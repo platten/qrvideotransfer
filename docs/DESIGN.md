@@ -125,7 +125,7 @@ so an "RGB or CMYK" code is an 8-colour cell carrying 3 bits. That is the `color
 | Four greys | `--mode gray4` | 2 | 3.5 (section 4; `normal` re-checked at 3.6, 99.7%; `fast` and `robust` not re-derived) / 6 (`normal`; 4.8 `robust`; `fast` not established, 10 provisionally) | 8.4 | Provisional default |
 | Black and white | `--mode bw` | 1 | 2.6 / 4.8 (`normal`; 4.0 `robust`; `fast` not established; not settled by G1's one phone) | 7.3 | Most robust |
 | Eight colours | `--mode color` | 3 | 4.3 / 5.5-6 | 28 | Best when the recording bitrate is generous |
-| Eight greys, 10-bit | `--hdr` | 3 | not simulated | not simulated | Experimental; outside v1, not built |
+| Eight greys, 10-bit | `--hdr` (not in version 1; no such flag) | 3 | not simulated | not simulated | Experimental; outside v1, not built |
 
 The handheld figures for four greys were re-derived on 2026-11-18 and those for black and white
 on 2026-11-28 (section 11, condition 2). The other figures are those of the simulation of
@@ -932,8 +932,9 @@ must hold the store and the stream, and the stream again before it is written (S
 section 5 and T3; otherwise a `LimitError`). Reading stops as soon as
 every block holds K shards. Beyond `MaxSoftBytes` (256 MB) the frame with the least mean confidence
 loses its soft bits first. The stream is then reconstructed block by block, its hash checked, and
-`internal/payload` verifies and unpacks it. `--state-dir` is not built (`ErrNotImplemented`;
-outside version 1, and M8 settles how the release reports it, section 19). The encoder renders
+`internal/payload` verifies and unpacks it. A state folder is not in version 1: since M8 the
+`--state-dir` flag is removed (an unknown flag, exit 2; section 13), and the API refuses
+`DecodeOptions.StateDir` with `ErrNotImplemented`. The encoder renders
 runs of an even number of frames on one worker each, every run to its own H.264 elementary stream,
 joined by `Concat`; parity shards are kept in a file of their own beside the spooled stream.
 
@@ -1162,8 +1163,7 @@ budget-class camera were not filmed and are not verified on real footage.
   `internal/video` an encoder writes an MP4 (`-use_editlist 0`) or, for a run, an H.264 elementary
   stream (`.h264`) whose `Close` refuses an odd frame count (`ErrOddRun`); `Concat` wraps the runs
   into the MP4 with `-c copy`. The caller builds the `yuv420p` planes; input and output are tagged
-  BT.709 limited range, so ffmpeg converts nothing. `--hdr` (outside version 1, not built) would
-  use 10-bit input, encoded as High 10.
+  BT.709 limited range, so ffmpeg converts nothing.
 - **Reading.** Each worker decodes its own time slice to raw frames, without auto-rotation, brightness
   only for grey modes. Captures identify themselves, so slices overlap freely and order does not matter.
   Every codec, HEVC included, is decoded by the embedded engine inside the sandbox. That is the
@@ -1464,7 +1464,6 @@ qrvt profiles | version | completion | man
 | `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids") |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
-| `--hdr` | encode | off | Experimental 10-bit output; replaces `--mode`, and giving both is an error. Not built (`ErrNotImplemented`), outside v1 |
 | `--protection` | encode | `normal` | `fast`, `normal` or `robust` |
 | `--parity` | encode | `20` | Parity shards as a percentage of data shards, 5-100 |
 | `--cell` | encode | `4` | Cell size in pixels: 4, 8, 12 or 16. The video size is reduced to a multiple of it, and the size used is reported |
@@ -1477,13 +1476,17 @@ qrvt profiles | version | completion | man
 | `--max-size` | decode | 16 GiB | Largest total size that may be unpacked, with a unit: `B`, `K`/`KiB`, `M`/`MiB`, `G`/`GiB`, `T`/`TiB` (binary) or `kB`, `MB`, `GB`, `TB` (decimal) |
 | `--max-entries` | decode | 100,000 (`DefaultMaxEntries`), with a manifest of at most 6,710,886 bytes (`DefaultMaxManifestBytes`, 64 MiB / 10) | Largest number of manifest entries that may be unpacked, 1-1,000,000; the manifest may then hold N x 64 MiB / 1,000,000 bytes, rounded down, at most 64 MiB. A manifest over either limit fails with guidance naming this flag, unless the limits are already the format limits, which nothing raises. The size limit usually binds before the entry limit: a manifest entry takes about 150 bytes plus its path, so about 40,000 typical entries fit at the defaults (the widest manifest measured at them, empty files with names of one to four characters, held 43,026). The flag reaches extraction in M3, through the pipeline, which passes it to `internal/payload` as `UnpackOptions.MaxEntries` |
 | `--overwrite` | decode | off | Allow existing files in the output folder to be replaced |
-| `--state-dir` | decode | none | Keep progress for resuming and merging. Not built (`ErrNotImplemented`), outside v1 |
 | `--report` | decode | none | Write a JSON report of the decode |
 | `--ffmpeg` | all | `embedded` | `embedded`, `system` (`ffmpeg` and `ffprobe` from `PATH`) or the path of an `ffmpeg` (its `ffprobe` beside it, else from `PATH`). `system` and a path run outside the sandbox: for recordings the user made themselves. The help text says both |
 | HEVC fast-path flag `--unsandboxed-hevc` | decode, inspect, calibrate read | off | Decode HEVC with the pure-Go `gen2brain/h265` (section 12). For recordings the user made themselves; it runs outside the sandbox, and its memory is not bounded against a crafted stream. The help text says all three. Present only in builds with the `unsandboxedhevc` tag until the decoder's assembly can be excluded; other builds refuse it |
 | `--jobs` | all | CPU count | Worker count, 0-1024; 0 is the CPU count, reduced to fit memory |
 | `--json`, `--plain`, `--quiet`, `--verbose` | all | | Output style. `--json` excludes `--plain` and `--quiet`; `--quiet` excludes `--verbose` |
 
+- **Not in version 1 (M8).** Eight greys in a 10-bit video and a decode's state folder for
+  resuming are not built. The command line no longer offers them: `encode --hdr` and
+  `decode --state-dir` are unknown flags (exit 2), in no help text, man page or `qrvt profiles`.
+  The root API keeps `Gray8` and `DecodeOptions.StateDir`, which it refuses with
+  `ErrNotImplemented`.
 - **Dashboard.** Built with Charm v2 (bubbletea, bubbles, lipgloss): source, video and signal panels, one
   bar per stage, rate and time remaining, and on decode a block map that fills in. When output is not a
   terminal it prints plain lines; `--json` prints one JSON event per line. Plain progress lines and
@@ -1810,7 +1813,7 @@ type Profile struct {
     Width, Height int        // video pixels
     Cell          int        // 4, 8, 12 or 16
     FPS           int
-    Modulation    Modulation // Gray4, Gray2, RGB8, Gray8
+    Modulation    Modulation // Gray4, Gray2, RGB8; Gray8 is not in version 1: refused with ErrNotImplemented
     Protection    Protection // Fast, Normal, Robust
     ParityPercent int        // 5..100
 }
@@ -1832,7 +1835,7 @@ type EncodeOptions struct {
 type DecodeOptions struct {
     Recordings       []string
     OutputDir        string
-    StateDir         string
+    StateDir         string   // not in version 1: refused with ErrNotImplemented unless ""
     Passphrase       func() (string, error)
     VerifyKeys       [][]byte // non-empty: the transfer must be signed by one of these
     MaxSize          int64
@@ -2357,7 +2360,7 @@ takes seconds. Other `tools/dev` tasks: `licenses` (licence compatibility), `vul
 over the release build), `check-workflows` (the
 action-pinning and permissions policy, then actionlint), `release-snapshot` (the whole release without
 publishing, then a check that every target and package format was produced), `sign-windows` (called
-by GoReleaser), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
+by GoReleaser), `signing-mode` (the release workflow's signing modes, section 17), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
 section 13), `fuzz-corpus` (builds the committed fuzz corpora, SECURITY.md section 9.1) and
 `testvideos` (regenerates the committed synthetic "as filmed" clips and their
 manifest, or with `-o` writes every clip to a folder; section 15, test videos). Only the long
@@ -2837,8 +2840,12 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
   command split by a line continuation or a folded run scalar before checking it, reads a quoted
   `uses` key, and sees `pull_request_target` in a flow mapping. It stays a line-based check of
-  workflows in this repository's style, not a YAML parser. release.yml installs osslsigncode, which
-  receives the Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
+  workflows in this repository's style, not a YAML parser. Since M8 it also refuses a step's `if`
+  that reads `env.X` (or `env['X']`) where only that step's own `env` defines X: GitHub evaluates
+  the `if` before the step's env exists, so it always reads empty there. release.yml's
+  osslsigncode step read one, and would, as far as GitHub documents the evaluation order, have
+  seen it empty; not observed. release.yml installs osslsigncode, which signs with the
+  Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
   tool in GOBIN the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and every task
@@ -2859,7 +2866,17 @@ linux/amd64. darwin/arm64 and Windows were not run.
   on Windows) holding the binary, LICENSE, NOTICE and README; checksums; a keyless cosign signature of
   the checksum file; an SPDX SBOM per archive; build provenance (`actions/attest`) for every file in
   the checksum file; Homebrew cask, Scoop manifest and winget pull request; deb, rpm and apk packages;
-  macOS notarisation and Windows signing. Steps whose secrets are absent are skipped. The release
+  macOS notarisation and Windows signing. Steps whose secrets are absent are skipped. **Signing
+  modes (M8, designer's ruling).** Each signing channel is all or none: release.yml's step
+  "Signing mode" (`id: signing`, no `if`, every signing secret in its env) runs `go run
+  ./tools/dev signing-mode`, which turns Windows on only when `WINDOWS_SIGN_PFX_BASE64` and
+  `WINDOWS_SIGN_PASSWORD` are both set and macOS only when all five `MACOS_*` secrets are, prints
+  both modes, and writes `windows=on|off` and `macos=on|off` to `$GITHUB_OUTPUT`; a partial set
+  is a `::error::` naming the missing secrets, never a value, and fails the release before
+  anything is built. The osslsigncode install runs on `steps.signing.outputs.windows == 'on'`
+  and receives no secret; GoReleaser gets `SIGN_WINDOWS=1` and `SIGN_MACOS=1` only when on, and
+  `.goreleaser.yaml`'s Windows post-hook and macOS notarisation test those, not the secrets'
+  names. `release-snapshot` sets both empty, so a snapshot never signs. The release
   build's Go build tags are defined once, as `RELEASE_TAGS` in `.goreleaser.yaml` (`noasm,nounsafe`),
   and `tools/dev build` uses the same set.
 - **Change logs**: every change to DESIGN, FORMAT, SECURITY or IMPLEMENTATION_PROMPT is recorded in
@@ -4206,10 +4223,16 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 M8 also takes, from M6 (owner's decision, 2026-11-30): the nightly long-test job, as CI plumbing
 (the long suite and the calibration and simulator matrices); the release surface, where the flags
 and API entry points that return `ErrNotImplemented` (`--hdr`, `--state-dir` and any others) are
-removed from help or reported as not available, whichever is additive and safe; an honest
+removed from help or reported as not available, whichever is additive and safe (done in M8's
+PR 2a: removed from the CLI); an honest
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
+- **Check NOTICE's licences against the fetched sources (designer, M8's PR 2a).** NOTICE's
+  library list (go-ffmpreg's codec libraries and the wasi-sdk-33 runtime) states each project's
+  published licence, not one read from the source built into the module. When the source bundle
+  exists, check each library's licence text against the fetched sources, including whether
+  libpng is linked and whether any of libc++ is in the module.
 - **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as

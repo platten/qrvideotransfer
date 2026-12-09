@@ -219,19 +219,27 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   `write-all` at the top or in a job; never run on `pull_request_target`; and never expose
   secrets to pull requests from forks: no workflow runs on `workflow_run`, `issue_comment`,
   `issues`, `discussion`, `discussion_comment`, `fork` or `watch`, which run with the
-  repository's secrets on an event any user, or a fork's pull request run, can cause. All of this
+  repository's secrets on an event any user, or a fork's pull request run, can cause. No step's
+  `if` reads an env variable that only the step's own env defines, which it would always see
+  empty (M8: release.yml's osslsigncode step read one, and would, as far as GitHub documents the
+  evaluation order, have seen it empty; not observed). All of this
   is checked by the workflow policy (`go run ./tools/dev check-workflows`, and in every
   `go test ./...`). It is a line-based check of workflows written by hand in this repository's
   style, not a YAML parser.
-- The release job installs osslsigncode, which receives the Authenticode certificate, from a
-  pinned Ubuntu package downloaded and checked against its SHA-256, not from the runner's apt.
+- The release job installs osslsigncode, which signs with the Authenticode certificate, from a
+  pinned Ubuntu package downloaded and checked against its SHA-256, not from the runner's apt,
+  and only when Windows signing is on; the install step itself receives no secret.
 - The developer tools pinned in `tools/dev` (golangci-lint, GoReleaser, syft, actionlint,
   go-licenses, govulncheck) are used only as installed by `install-tools`: a release archive
   checked against its pinned SHA-256, or a `go install` at the pinned version, with the installed
   binary's SHA-256 recorded beside it and checked at each use. A binary on PATH that merely
   reports the pinned version is not used.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
-  notarised and Windows binaries signed when the certificates are configured.
+  notarised and Windows binaries signed when the certificates are configured. Each channel's
+  secrets are all or none (M8): the release workflow's first signing step, `go run ./tools/dev
+  signing-mode`, turns Windows signing on only with both of its secrets and macOS signing only
+  with all five of its, and fails the release on a partial set, naming the missing secrets and
+  never a value; later steps and GoReleaser (`SIGN_WINDOWS`, `SIGN_MACOS`) read its outputs.
 - The script that rebuilds the embedded ffmpeg from source is not yet in the repository; NOTICE
   defers it, with the corresponding source and the licence notices its GPL terms require. It is a
   release prerequisite: no `v*` tag is made before it exists (milestone M8).

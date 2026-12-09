@@ -15,10 +15,10 @@ import (
 
 // decodeFlags are the flags of qrvt decode.
 type decodeFlags struct {
-	output, stateDir, report, maxSize, passFile string
-	verifyKeys                                  []string
-	maxEntries                                  int
-	overwrite                                   bool
+	output, report, maxSize, passFile string
+	verifyKeys                        []string
+	maxEntries                        int
+	overwrite                         bool
 	engine
 }
 
@@ -35,7 +35,7 @@ func (a *app) decodeCmd() *cobra.Command {
 			"With --verify-key, the transfer must be signed by one of the keys given, or it is refused before anything is decrypted or unpacked.",
 		Example: "qrvt decode IMG_0412.MOV -o received/\n" +
 			"qrvt decode IMG_0412.MOV IMG_0413.MOV -o received/ --verify-key alice.pub\n" +
-			"qrvt decode clip.mp4 -o out/ --state-dir .qrvt-state --report report.json",
+			"qrvt decode clip.mp4 -o out/ --report report.json",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return a.decode(cmd, args, &f) },
 	}
@@ -52,8 +52,6 @@ func (a *app) decodeCmd() *cobra.Command {
 		"0 uses the default: %[3]d entries and %[4]d bytes of manifest.\nExample: --max-entries 500000",
 		maxEntries, maxManifestMiB, qrvt.DefaultMaxEntries, qrvt.DefaultMaxManifestBytes))
 	fs.BoolVar(&f.overwrite, "overwrite", false, "Allow existing files in the output folder to be replaced.\nExample: --overwrite")
-	fs.StringVar(&f.stateDir, "state-dir", "", "Keep progress in this folder, to resume an interrupted decode or merge recordings over several runs.\n"+
-		"Example: --state-dir .qrvt-state")
 	fs.StringVar(&f.report, "report", "", "Write a JSON report of the decode to this file.\nExample: --report report.json")
 	addEngineFlags(fs, &f.engine, true)
 	return cmd
@@ -98,7 +96,7 @@ func (a *app) decodeOptions(args []string, f *decodeFlags) (o qrvt.DecodeOptions
 	if err := checkFolder("--output", f.output); err != nil {
 		return o, err
 	}
-	o = qrvt.DecodeOptions{Recordings: args, OutputDir: f.output, StateDir: f.stateDir, Overwrite: f.overwrite, Report: f.report,
+	o = qrvt.DecodeOptions{Recordings: args, OutputDir: f.output, Overwrite: f.overwrite, Report: f.report,
 		Backend: f.backend, Workers: f.jobs, UnsandboxedHEVC: f.hevc}
 	if f.maxEntries < 0 || f.maxEntries > maxEntries {
 		return o, usagef("--max-entries %d: use 1 to %d, or 0 for the default", f.maxEntries, maxEntries)
@@ -118,9 +116,6 @@ func (a *app) decodeOptions(args []string, f *decodeFlags) (o qrvt.DecodeOptions
 		if err := checkReport(f.report, f.output, f.overwrite); err != nil {
 			return o, err
 		}
-	}
-	if err := checkFolder("--state-dir", f.stateDir); err != nil {
-		return o, err
 	}
 	return o, f.check()
 }

@@ -10,6 +10,8 @@ import (
 
 // Sentinel errors. Test with errors.Is.
 var (
+	// ErrNotImplemented: the options ask for a feature not in version 1, such as Profile.Modulation
+	// Gray8 or a non-empty DecodeOptions.StateDir; the command line offers neither (M8).
 	ErrNotImplemented = errors.New("qrvt: not implemented yet")
 	// ErrNoCalibrationPlan: no step of the calibration video fits the monitor resolution given
 	// (DESIGN.md section 13: no cell of 4, 8, 12 or 16 pixels divides it into a grid of at least

@@ -10,7 +10,7 @@ const (
 	Gray2 Modulation = 1 // black and white, 1 bit per cell
 	Gray4 Modulation = 2 // four greys, 2 bits per cell
 	RGB8  Modulation = 3 // eight colours, 3 bits per cell
-	Gray8 Modulation = 4 // eight greys in a 10-bit video, 3 bits per cell (experimental)
+	Gray8 Modulation = 4 // eight greys in a 10-bit video, 3 bits per cell; not in version 1: refused with ErrNotImplemented
 )
 
 // Protection selects the inner code. Values are the inner-code ids of docs/FORMAT.md section 8.
@@ -66,7 +66,9 @@ type EncodeOptions struct {
 type DecodeOptions struct {
 	Recordings []string
 	OutputDir  string
-	StateDir   string // "": no resuming
+	// StateDir is a folder to keep a decode's progress in, to resume it. Not in version 1: refused
+	// with ErrNotImplemented unless "".
+	StateDir   string
 	Passphrase func() (string, error)
 	// VerifyKeys are trusted public key lines, each "qrvt-public-key-v1:" and the base64 of the
 	// 32-byte key (SECURITY.md section 6), without surrounding white space or line ending.
