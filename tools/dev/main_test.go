@@ -327,17 +327,18 @@ func TestTargets(t *testing.T) {
 	}
 }
 
-// TestRunnerMatrix: CI's check job and the nightly per-runner job run on one runner per target,
-// with no macOS Intel runner.
+// TestRunnerMatrix: CI's check job and the per-runner worst-case extraction job (its own
+// workflow, started by hand, since M8; before, a nightly job) run on one runner per target, with
+// no macOS Intel runner; nor does the nightly name one.
 func TestRunnerMatrix(t *testing.T) {
 	const want = "        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]\n"
-	for _, wf := range []string{"ci.yml", "nightly.yml"} {
+	for _, wf := range []string{"ci.yml", "extraction-worst-case.yml", "nightly.yml"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", wf))
 		if err != nil {
 			t.Fatal(err)
 		}
 		s := string(b)
-		if !strings.Contains(s, want) {
+		if wf != "nightly.yml" && !strings.Contains(s, want) {
 			t.Errorf("%s lacks the matrix %q", wf, strings.TrimSpace(want))
 		}
 		if strings.Contains(s, "macos-26-intel") {

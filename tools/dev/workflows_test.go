@@ -279,6 +279,105 @@ func TestCIStackedAndCodeOutput(t *testing.T) {
 	}
 }
 
+// longSecurityTests are the long-only security tests of SECURITY.md section 9 (their bounds need
+// QRVT_LONG_TESTS=1), by package: the selection of the nightly's long-only security step (M8).
+var longSecurityTests = map[string][]string{
+	"internal/pipeline": {"TestInspectNoiseResources", "TestEvictionLoopCost", "TestHostileRecordingResources",
+		"TestLocatedRecordingResources", "TestTamperedStreamEndToEnd", "TestInterleavedSessions"},
+	"internal/calib":   {"TestAnalyzeNoiseResources"},
+	"internal/payload": {"TestFoldersWorstCaseLong"},
+}
+
+// testFuncs returns the names of the Test functions declared in a package's _test.go files, of
+// every build constraint.
+func testFuncs(t *testing.T, pkg string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pkg), "*_test.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("%s tests: %v", pkg, err)
+	}
+	var names []string
+	fset := token.NewFileSet()
+	for _, f := range files {
+		file, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	return names
+}
+
+// TestNightlyLongSecurityStep: the nightly's "Long-only security tests" step runs exactly the
+// long-only security tests, each declared in one of the step's packages only (one -run list serves
+// all three), with QRVT_LONG_TESTS=1 and -v, on ubuntu-24.04 alone, fails on a skip, and counts
+// that many passes (SECURITY.md section 9; DESIGN.md section 17).
+func TestNightlyLongSecurityStep(t *testing.T) {
+	var want, pkgs []string
+	for pkg, tests := range longSecurityTests {
+		pkgs = append(pkgs, "./"+pkg+"/")
+		want = append(want, tests...)
+		for other := range longSecurityTests {
+			for _, name := range testFuncs(t, other) {
+				if other != pkg && slices.Contains(tests, name) {
+					t.Errorf("%s is declared in %s, want it in %s only", name, other, pkg)
+				}
+			}
+		}
+		for _, name := range tests {
+			if !slices.Contains(testFuncs(t, pkg), name) {
+				t.Errorf("%s has no %s", pkg, name)
+			}
+		}
+	}
+	slices.Sort(want)
+	slices.Sort(pkgs)
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "nightly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	j := strings.Index(s, "\n  long-security:\n")
+	if j < 0 {
+		t.Fatal("nightly.yml has no long-security job")
+	}
+	job := s[j+1:]
+	if k := regexp.MustCompile(`\n  [a-z-]+:\n`).FindStringIndex(job[1:]); k != nil {
+		job = job[:k[0]+1]
+	}
+	if !strings.Contains(job, "    runs-on: ubuntu-24.04\n") || strings.Contains(job, "matrix") {
+		t.Error("the long-security job runs other than on ubuntu-24.04 alone")
+	}
+	i := strings.Index(job, "      - name: Long-only security tests\n")
+	if i < 0 {
+		t.Fatal("the long-security job has no Long-only security tests step")
+	}
+	step := job[i:]
+	m := regexp.MustCompile(`go test -count=1 -v -timeout \d+m \\\n\s+-run '\^\(([A-Za-z0-9|]+)\)\$' \\\n\s+((?:\./[a-z/]+/ )+)>`).FindStringSubmatch(step)
+	if m == nil {
+		t.Fatalf("the step has no go test -count=1 -v ... -run '^(...)$' over its packages:\n%s", step)
+	}
+	got, gotPkgs := strings.Split(m[1], "|"), strings.Fields(m[2])
+	slices.Sort(got)
+	slices.Sort(gotPkgs)
+	if !slices.Equal(got, want) || !slices.Equal(gotPkgs, pkgs) {
+		t.Errorf("the step runs %v in %v, want %v in %v", got, gotPkgs, want, pkgs)
+	}
+	n := strconv.Itoa(len(want))
+	for _, line := range []string{
+		"if grep -q -- '--- SKIP' \"$out\"; then", `if [ "$passed" -ne ` + n + ` ]; then`,
+		"long-only security tests passed, want " + n + `"`, "          QRVT_LONG_TESTS: \"1\"\n",
+	} {
+		if !strings.Contains(step, line) {
+			t.Errorf("the step lacks %q", line)
+		}
+	}
+}
+
 // costRatioTests returns the tests of internal/vision that call geomCostRatio, the hostile
 // cost-ratio tests, sorted.
 func costRatioTests(t *testing.T) []string {
