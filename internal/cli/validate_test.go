@@ -60,7 +60,9 @@ func TestFlagValidation(t *testing.T) {
 		{enc("--parity", "4"), "--parity 4: use 5 to 100"},
 		{enc("--parity", "101"), "--parity 101: use 5 to 100"},
 		{enc("--cell", "5"), "--cell 5: use 4, 8, 12 or 16"},
-		{enc("--hdr", "--mode", "bw"), "--hdr selects eight greys; leave out --mode"},
+		// --hdr and --state-dir are not in version 1 (M8): unknown flags, not refused later.
+		{enc("--hdr"), "unknown flag: --hdr"},
+		{enc("--hdr", "--mode", "bw"), "unknown flag: --hdr"},
 		{enc("--passphrase-file", f.pass), "--passphrase-file needs --encrypt"},
 		{enc("--jobs", "-1"), "--jobs -1: use 0 (the CPU count) to 1024"},
 		{enc("--jobs", "1025"), "--jobs 1025: use 0 (the CPU count) to 1024"},
@@ -88,7 +90,8 @@ func TestFlagValidation(t *testing.T) {
 		{dec("--verify-key", "qrvt-public-key-v1:"), "--verify-key: not a valid qrvt public key"},
 		{dec("--report", filepath.Join(missing, "r.json")), "--report " + filepath.Join(missing, "r.json") + ": the folder"},
 		{dec("--report", f.d), "--report " + f.d + ": is a folder"},
-		{dec("--state-dir", f.a), "--state-dir " + f.a + ": not a folder"},
+		{dec("--state-dir", "x"), "unknown flag: --state-dir"},
+		{dec("--state-dir", f.d), "unknown flag: --state-dir"},
 		{dec("--passphrase-file", missing), "--passphrase-file: no such file (the value is not shown"},
 		{dec("--ffmpeg", "  "), "--ffmpeg: use embedded, system or the path"},
 		{[]string{"--json", "--plain", "inspect", f.r1}, "--json and --plain cannot be used together"},
@@ -134,6 +137,23 @@ func TestFlagValidation(t *testing.T) {
 				t.Error("the API was called despite the error")
 			}
 		})
+	}
+}
+
+// TestFlagsNotInVersion1 checks that the two features not in version 1, eight greys in a 10-bit
+// video and a decode's state folder, are offered nowhere a user reads: not in --help, the man page
+// or qrvt profiles (M8). The root API still refuses them with ErrNotImplemented.
+func TestFlagsNotInVersion1(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"encode", "--help"}, {"decode", "--help"}, {"man"}, {"profiles"}} {
+		out, errOut, err := run(t, &fakeAPI{}, nil, args...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		for _, not := range []string{"hdr", "state-dir", "state\\-dir"} {
+			if strings.Contains(out+errOut, not) {
+				t.Errorf("%v mentions %q", args, not)
+			}
+		}
 	}
 }
 

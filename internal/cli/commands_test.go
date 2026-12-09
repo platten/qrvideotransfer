@@ -60,7 +60,6 @@ func TestGuidance(t *testing.T) {
 	}{
 		{short, stats, &qrvt.DecodeOptions{Recordings: []string{"a"}}, "2.5% short: 50 shards missing in 2 of 2 blocks. Record one more loop and pass both files"},
 		{short, stats, &qrvt.DecodeOptions{Recordings: []string{"a", "b"}}, "2.5% short: 50 shards missing in 2 of 2 blocks. Record one more loop and pass all the recordings"},
-		{short, stats, &qrvt.DecodeOptions{Recordings: []string{"a"}, StateDir: "s"}, "2.5% short: 50 shards missing in 2 of 2 blocks. Record one more loop and decode it with the same --state-dir"},
 		{short, nil, &qrvt.DecodeOptions{Recordings: []string{"a"}}, "2.5% short"},
 		{&qrvt.NotEnoughDataError{Blocks: []qrvt.Shortfall{{Have: 1, Need: 4}}}, &qrvt.Stats{BlocksTotal: 10}, nil, "7.5% short"},
 		{&qrvt.NotEnoughDataError{}, nil, nil, "record one more loop"},
@@ -74,7 +73,6 @@ func TestGuidance(t *testing.T) {
 		{&qrvt.LimitError{Limit: "manifest entries", Value: 2, Max: 1}, nil, nil, "no flag raises it"},
 		{&qrvt.UnsupportedVersionError{What: "format version", Value: 9}, nil, nil, "newer qrvt"},
 		{qrvt.ErrNotImplemented, nil, nil, "not implemented yet"},
-		{context.Canceled, nil, &qrvt.DecodeOptions{StateDir: "s"}, "run the same command again to resume"},
 		{context.Canceled, nil, nil, "Stopped"},
 	}
 	for _, tc := range tests {
