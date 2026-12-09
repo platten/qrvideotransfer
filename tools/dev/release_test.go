@@ -391,6 +391,14 @@ func TestSigningMode(t *testing.T) {
 	if w, m, err := signingMode(map[string]string{"WINDOWS_SIGN_PFX_BASE64": "", "MACOS_SIGN_P12": ""}); err != nil || w != "off" || m != "off" {
 		t.Errorf("empty values: %q, %q, %v; want off, off", w, m, err)
 	}
+	// The map signingModeTask builds: all seven names present, each empty when its secret is absent.
+	empty := map[string]string{}
+	for _, s := range all {
+		empty[s] = ""
+	}
+	if w, m, err := signingMode(empty); err != nil || w != "off" || m != "off" {
+		t.Errorf("all seven names present and empty: %q, %q, %v; want off, off", w, m, err)
+	}
 }
 
 // TestSigningModeOutput: the signing-mode task prints both modes and appends windows=on|off and
