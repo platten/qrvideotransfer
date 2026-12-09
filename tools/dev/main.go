@@ -5,7 +5,7 @@
 //
 // Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, fuzz-corpus, licenses,
 // vulncheck, changes, changelog, check-workflows, release-snapshot, sign-windows, format-vectors,
-// testvideos and realdevice (the owner's machine only). Run a task with -h for its flags.
+// testvideos, ffmpreg-pins and realdevice (the owner's machine only). Run a task with -h for its flags.
 // Builds and ordinary tests run with CGO_ENABLED=0; the race detector needs cgo.
 package main
 
@@ -61,6 +61,7 @@ var tasks = map[string]func(args []string) error{
 	"format-vectors":   formatVectors,
 	"testvideos":       testVideos,
 	"realdevice":       realdevice,
+	"ffmpreg-pins":     ffmpregPins,
 }
 
 func main() {

@@ -268,6 +268,20 @@ func find(t tool) (string, error) {
 
 // fetchVerified downloads url, retrying transient failures, and checks its SHA-256.
 func fetchVerified(c *http.Client, url, sum string, delay time.Duration) ([]byte, error) {
+	b, got, err := fetchHashed(c, url, delay)
+	if err != nil {
+		return nil, err
+	}
+	if got != sum {
+		return nil, fmt.Errorf("%s: SHA-256 is %s, want %s", url, got, sum)
+	}
+	return b, nil
+}
+
+// fetchHashed downloads url as fetchVerified does, retrying transient failures and reading at most
+// 512 MiB, and returns it with its SHA-256 instead of checking one: for recording a pin first
+// (ffmpreg-pins).
+func fetchHashed(c *http.Client, url string, delay time.Duration) ([]byte, string, error) {
 	var lastErr error
 	for attempt := range 4 {
 		if attempt > 0 {
@@ -288,12 +302,9 @@ func fetchVerified(c *http.Client, url, sum string, delay time.Duration) ([]byte
 			continue
 		}
 		h := sha256.Sum256(b)
-		if got := hex.EncodeToString(h[:]); got != sum {
-			return nil, fmt.Errorf("%s: SHA-256 is %s, want %s", url, got, sum)
-		}
-		return b, nil
+		return b, hex.EncodeToString(h[:]), nil
 	}
-	return nil, lastErr
+	return nil, "", lastErr
 }
 
 // extractBinary writes the archive member whose base name is name to out, executable.

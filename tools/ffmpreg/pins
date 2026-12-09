@@ -3,8 +3,11 @@
 # section 8). fetch-sources.sh downloads each source and checks it against its pin; the Dockerfile
 # names the base image by the digest given here.
 #
-# One input per line, five fields separated by spaces:
-#   <name> <kind> <version> <url> <pin>
+# One input per line, five fields separated by spaces, then an optional note, the rest of the line:
+#   <name> <kind> <version> <url> <pin> [note]
+# Every download (kind file) has a note saying where upstream publishes a checksum or signature
+# for it and whether the pin matched it, or "first fetch, no upstream checksum" where upstream
+# publishes none; tools/dev's TestFfmpregPinNotes requires it.
 # kind image:   a container image; the pin is its sha256 manifest digest (sha256:<64 hex>), which
 #               the Dockerfile's FROM repeats.
 # kind git-tag: a git repository at a tag; the pin is the full commit the tag names (40 hex).
@@ -13,11 +16,12 @@
 # kind file:    a download, stored as <name>.tar.gz; the pin is the file's SHA-256 (64 hex).
 #
 # A pin not yet recorded is the placeholder TO-BE-PINNED: fetch-sources.sh refuses to run, and
-# tools/dev's TestFfmpregPinsComplete lists it, until every one is filled. They were written
-# without network access, so none could be computed. To fill them, on a machine with network:
+# tools/dev's TestFfmpregPinsComplete lists it and skips, until every one is filled. They were
+# written without network access, so none could be computed. To fill them, on a machine with
+# network:
 #   git ls-remote <url> refs/tags/<version> 'refs/tags/<version>^{}'   (git-tag: the peeled commit)
 #   git ls-remote <url> refs/heads/<version>                            (git: the branch head)
-#   curl -fsSL <url> | sha256sum                                         (file)
+#   go run ./tools/dev ffmpreg-pins -dir <folder outside the repository> (file: prints each SHA-256)
 #   the image's digest from its registry, for the tag named              (image)
 #
 # x264: upstream clones master unpinned. The shipped module's x264 revision could not be
@@ -28,13 +32,13 @@
 # probably not linked. LAME's URL is upstream's sourceforge download of version 4.0; that it
 # resolves has not been checked here.
 
-wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED
-binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz TO-BE-PINNED
+wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED waits on the owner's answer about container builds
+binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz TO-BE-PINNED upstream checksum: the release's .sha256 asset beside the archive, if version_132 publishes one; not yet compared
 zlib git-tag v1.3.2 https://github.com/madler/zlib TO-BE-PINNED
 png git-tag v1.6.58 https://github.com/pnggroup/libpng TO-BE-PINNED
 x264 git stable https://code.videolan.org/videolan/x264 TO-BE-PINNED
 webp git-tag v1.6.0 https://chromium.googlesource.com/webm/libwebp TO-BE-PINNED
-lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download TO-BE-PINNED
+lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download TO-BE-PINNED first fetch, no upstream checksum (no SHA-256 or signature known from upstream; compare any sourceforge lists)
 opus git-tag v1.6.1 https://github.com/xiph/opus TO-BE-PINNED
 vpx git-tag v1.16.0 https://chromium.googlesource.com/webm/libvpx TO-BE-PINNED
 aom git-tag v3.14.1 https://aomedia.googlesource.com/aom TO-BE-PINNED

@@ -26,34 +26,55 @@ var ffmpregDir = filepath.Join("..", "ffmpreg")
 var ffmpregInputs = []string{"aom", "binaryen", "ffmpeg", "lame", "opus", "png", "vpx", "wasi-sdk", "webp", "x264", "zlib"}
 
 // pin is one entry of tools/ffmpreg/pins.
-type pin struct {
-	name, kind, version, url, pin string
-	line                          int
-}
+type pin = ffmpregPin
 
-// readPins parses tools/ffmpreg/pins: five fields a line, with # comments and blank lines skipped.
+// readPins parses tools/ffmpreg/pins with parsePins, as the ffmpreg-pins task does.
 func readPins(t *testing.T) []pin {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(ffmpregDir, "pins"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pins []pin
-	for i, l := range lines(b) {
-		if j := strings.Index(l, "#"); j >= 0 {
-			l = l[:j]
-		}
-		f := strings.Fields(l)
-		if len(f) == 0 {
-			continue
-		}
-		if len(f) != 5 {
-			t.Errorf("pins line %d has %d fields, want 5: %q", i+1, len(f), l)
-			continue
-		}
-		pins = append(pins, pin{f[0], f[1], f[2], f[3], f[4], i + 1})
+	pins, err := parsePins(b)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return pins
+}
+
+// TestParsePins: an entry is five fields and an optional note, the rest of the line; # starts a
+// comment; fewer than five fields is an error.
+func TestParsePins(t *testing.T) {
+	got, err := parsePins([]byte("# head\n\na file 1 https://x/a.tgz " + unpinned + " first fetch, no upstream checksum\n" +
+		"b git-tag v1 https://x/b " + unpinned + " # a comment\n"))
+	want := []pin{
+		{name: "a", kind: "file", version: "1", url: "https://x/a.tgz", pin: unpinned, note: "first fetch, no upstream checksum", line: 3},
+		{name: "b", kind: "git-tag", version: "v1", url: "https://x/b", pin: unpinned, line: 4},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("parsePins = %+v, %v; want %+v", got, err, want)
+	}
+	if _, err := parsePins([]byte("a file 1 https://x/a.tgz\n")); err == nil {
+		t.Error("a four-field entry was accepted")
+	}
+}
+
+// TestFfmpregPinNotes: every download pin (kind file) carries a note saying where upstream publishes
+// a checksum or signature and whether it matched, or "first fetch, no upstream checksum"; the base
+// image's note says its digest waits on the owner's answer about container builds.
+func TestFfmpregPinNotes(t *testing.T) {
+	for _, p := range readPins(t) {
+		switch p.kind {
+		case "file":
+			if !strings.Contains(p.note, "upstream") {
+				t.Errorf("pins line %d: %s has no note on upstream's checksum: %q", p.line, p.name, p.note)
+			}
+		case "image":
+			if p.pin == "sha256:"+unpinned && !strings.Contains(p.note, "owner") {
+				t.Errorf("pins line %d: %s's placeholder digest has no note that it waits on the owner: %q", p.line, p.name, p.note)
+			}
+		}
+	}
 }
 
 var (
@@ -275,14 +296,16 @@ func TestFfmpregVendoredUnchanged(t *testing.T) {
 	}
 }
 
-// TestFfmpregPinsComplete fails while any pin of tools/ffmpreg/pins, or the Dockerfile's FROM
-// digest, is still the placeholder TO-BE-PINNED. The pins were written without network access, so
-// it fails on purpose until they are filled (DESIGN.md section 12); fetch-sources.sh refuses to run
-// until then too.
+// TestFfmpregPinsComplete lists every pin of tools/ffmpreg/pins, and the Dockerfile's FROM digest,
+// that is still the placeholder TO-BE-PINNED, and skips while any is (designer's ruling, M8 PR 2c):
+// the pins were written without network access. TestFfmpregPinsWellFormed, always on, refuses a pin
+// that is neither well formed for its kind nor exactly the placeholder, and fetch-sources.sh refuses
+// to run while any placeholder remains.
 func TestFfmpregPinsComplete(t *testing.T) {
+	var open []string
 	for _, p := range readPins(t) {
 		if strings.Contains(p.pin, unpinned) {
-			t.Errorf("pins line %d: %s %s (%s) is %s", p.line, p.name, p.version, p.url, unpinned)
+			open = append(open, fmt.Sprintf("pins line %d: %s %s (%s) is %s", p.line, p.name, p.version, p.url, unpinned))
 		}
 	}
 	for _, f := range dockerfiles(t, ffmpregDir) {
@@ -293,9 +316,15 @@ func TestFfmpregPinsComplete(t *testing.T) {
 		_, images := fromProblems(b)
 		for _, im := range images {
 			if strings.Contains(im, unpinned) {
-				t.Errorf("%s: FROM %s has the placeholder digest", f, im)
+				open = append(open, fmt.Sprintf("%s: FROM %s has the placeholder digest", f, im))
 			}
 		}
+	}
+	for _, o := range open {
+		t.Log(o)
+	}
+	if len(open) > 0 {
+		t.Skipf("%d pins are still %s", len(open), unpinned)
 	}
 }
 

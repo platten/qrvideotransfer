@@ -113,8 +113,8 @@ fetch_file() {
 }
 
 mkdir -p "$out"
-entries | while read -r name kind version url pin extra; do
-    [ -z "${extra:-}" ] || die "$name: more than five fields"
+# The rest of a line after the five fields is a note, for people; it is not read.
+entries | while read -r name kind version url pin _note; do
     case $kind:$url in
     image:* | *:https://*) ;;
     *) die "$name: $url is not https" ;;
