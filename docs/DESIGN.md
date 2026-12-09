@@ -4381,6 +4381,16 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
   `maxComponents`, so a change of the constant would leave the message wrong; the documented
   number is pinned by `TestPathDepthDocumented`, the message is not.
+- **M8 tidy: the guide's "transfer is encrypted" message on the real decode path (from the review
+  of M8's fifth pull request, A2).** On the real path the error line reads `qrvt: payload: reading
+  the passphrase: the transfer is encrypted: …`, with no advice line; troubleshooting.md quotes the
+  message without that prefix and does not say that no advice follows, and the CLI test that pins
+  its text and exit 1 uses a fake API.
+- **M8 tidy: the site task passes an invalid UTF-8 byte through raw (from the same review, A5).**
+  Text is copied a whole rune at a time since that pull request, but an invalid byte in a page is
+  written out as it is; refuse it with file:line, as the other refusals are.
+- **M8 tidy: `TestGuideQuotesTheCode` reads only troubleshooting.md (from the same review).**
+  Quotations on the other guide pages, such as calibrate.md and decode.md, are not tied to the code.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
