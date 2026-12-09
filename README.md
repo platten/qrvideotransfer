@@ -4,8 +4,12 @@ qrvt turns files into a looping video. Play the video full-screen, film the scre
 the recording to another machine, and qrvt turns the recording back into the files. Nothing but light
 crosses between the two machines.
 
-**Status: under construction.** Nothing works end to end yet.
+**Status: under construction.** No release has been published yet.
 
+- [User guide](docs/guide/index.md): installing, encoding, filming, decoding, calibrating and
+  troubleshooting
+- [Limits](docs/guide/limits.md): what has been tested on real footage, the measured decode times,
+  and what rests on the simulator only
 - [Design](docs/DESIGN.md)
 - [On-screen format](docs/FORMAT.md)
 - [Security](docs/SECURITY.md)
