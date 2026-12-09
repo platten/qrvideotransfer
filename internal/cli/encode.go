@@ -13,7 +13,7 @@ import (
 type encodeFlags struct {
 	output, resolution, mode, protection, compress, passFile, signKey string
 	fps, parity, cell                                                 int
-	hdr, encrypt, dryRun                                              bool
+	encrypt, dryRun                                                   bool
 	engine
 }
 
@@ -39,7 +39,6 @@ func (a *app) encodeCmd() *cobra.Command {
 	fs.IntVar(&f.fps, "fps", 12, "Display frame rate, 1 to 240. Your camera should record at least twice this rate.\nExample: --fps 30")
 	fs.StringVar(&f.mode, "mode", "gray4", "How cells carry bits: gray4 (four greys, 2 bits), bw (black and white, 1 bit, the most robust) "+
 		"or color (eight colours, 3 bits).\nExample: --mode bw")
-	fs.BoolVar(&f.hdr, "hdr", false, "Experimental: eight greys in a 10-bit video, 3 bits per cell. Replaces --mode.\nExample: --hdr")
 	fs.StringVar(&f.protection, "protection", "normal", "Error correction inside each frame: fast (LDPC rate 5/6), normal (3/4) "+
 		"or robust (1/2, for poor recordings).\nExample: --protection robust")
 	fs.IntVar(&f.parity, "parity", 20, "Parity shards as a percentage of data shards, 5 to 100. "+
@@ -57,7 +56,7 @@ func (a *app) encodeCmd() *cobra.Command {
 
 // encode validates the flags, builds the options and runs the encode.
 func (a *app) encode(cmd *cobra.Command, args []string, f *encodeFlags) error {
-	o, req, err := a.encodeOptions(cmd, args, f)
+	o, req, err := a.encodeOptions(args, f)
 	if err != nil {
 		return err
 	}
@@ -77,7 +76,7 @@ func (a *app) encode(cmd *cobra.Command, args []string, f *encodeFlags) error {
 }
 
 // encodeOptions turns the flags into options; req is the size asked for, before reduction to the cell.
-func (a *app) encodeOptions(cmd *cobra.Command, args []string, f *encodeFlags) (o qrvt.EncodeOptions, req [2]int, err error) {
+func (a *app) encodeOptions(args []string, f *encodeFlags) (o qrvt.EncodeOptions, req [2]int, err error) {
 	if len(args) == 0 {
 		return o, req, usagef("encode needs at least one file or folder")
 	}
@@ -102,8 +101,6 @@ func (a *app) encodeOptions(cmd *cobra.Command, args []string, f *encodeFlags) (
 		return o, req, usagef("--fps %d: use 1 to 240", f.fps)
 	case f.parity < 5 || f.parity > 100:
 		return o, req, usagef("--parity %d: use 5 to 100", f.parity)
-	case f.hdr && cmd.Flags().Changed("mode"):
-		return o, req, usagef("--hdr selects eight greys; leave out --mode")
 	case f.passFile != "" && !f.encrypt:
 		return o, req, usagef("--passphrase-file needs --encrypt")
 	}
@@ -112,9 +109,6 @@ func (a *app) encodeOptions(cmd *cobra.Command, args []string, f *encodeFlags) (
 	}
 	if p.Modulation, err = choose("mode", f.mode, modes, "gray4, bw or color"); err != nil {
 		return o, req, err
-	}
-	if f.hdr {
-		p.Modulation = qrvt.Gray8
 	}
 	if p.Protection, err = choose("protection", f.protection, protections, "fast, normal or robust"); err != nil {
 		return o, req, err

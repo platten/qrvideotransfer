@@ -163,9 +163,6 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		g = "This part of qrvt is not implemented yet in this build."
 	case errors.Is(err, context.Canceled):
 		g = "Stopped."
-		if o != nil && o.StateDir != "" {
-			g = "Stopped. Progress is kept in --state-dir: run the same command again to resume."
-		}
 	default:
 		return err
 	}
@@ -221,8 +218,6 @@ func shortGuidance(e *qrvt.NotEnoughDataError, last *qrvt.Stats, o *qrvt.DecodeO
 	switch {
 	case inspect:
 		more, again = "Record at least one whole loop in one recording and run qrvt inspect on it.", "qrvt inspect"
-	case o != nil && o.StateDir != "":
-		more = "Record one more loop and decode it with the same --state-dir."
 	case o != nil && len(o.Recordings) == 1:
 		more = "Record one more loop and pass both files to qrvt decode."
 	}
