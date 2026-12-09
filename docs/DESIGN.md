@@ -4341,6 +4341,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   exists, check each library's licence text against the fetched sources, including whether
   libpng is linked, whether any of libc++ is in the module, and whether opus's DNN model is
   linked (build_opus.sh's configure flags enable none of DRED, deep PLC or OSCE; M8's PR 2c).
+- **The source-bundle step in release.yml (designer, M8's PR 2c, option b).** release.yml has no
+  step writing `qrvt_<version>_ffmpreg-source.tar.gz` yet, while `check-dist` requires it: the step
+  lands together with the wasi-sdk digest and the engine swap, and `tools/dev`'s
+  `TestReleaseBundleGuard` fails if the digest is filled without it. Whether a bundle ships with
+  each release, rather than a written offer of the source, is the owner's open question.
 - **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as

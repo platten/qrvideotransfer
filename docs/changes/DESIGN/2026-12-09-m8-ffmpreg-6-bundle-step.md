@@ -1,0 +1,1 @@
+Section 19 (M8's ffmpeg rebuild, PR 2c, the designer's option b): a new M8 item records that release.yml's source-bundle step lands together with the wasi-sdk digest and the engine swap, guarded by `tools/dev`'s `TestReleaseBundleGuard`, and that whether a bundle ships with each release, rather than a written offer of the source, is the owner's open question.

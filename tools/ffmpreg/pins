@@ -76,6 +76,7 @@
 # probably not linked. LAME's URL is upstream's SourceForge download of version 4.0; its SHA-256
 # and size are from a download (no checksum from upstream was compared).
 
+# wasi-sdk: the digest and release.yml's source-bundle step land together (the engine swap); see the guard test (tools/dev TestReleaseBundleGuard).
 wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED waits on the owner's answer about container builds
 binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset, checksum=https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz.sha256 matched upstream's .sha256 on 2026-12-09
 zlib git-tag v1.3.2 https://github.com/madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 tag v1.3.2, peeled commit, ls-remote 2026-12-09; archive=58e51346113cff549bb6ff26b127af4f9419ee4199c28ff48e6f4b4846eb288f git=2.43.0
