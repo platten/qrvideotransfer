@@ -17,7 +17,7 @@ import (
 const verifySHA = "0123456789abcdef0123456789abcdef01234567"
 
 // checkRunsJSON is a REST check-runs response holding the given runs, each
-// "name|head_sha|status|conclusion|started_at|id".
+// "name|head_sha|status|conclusion|started_at|id", optionally "|app slug" (github-actions if not).
 func checkRunsJSON(runs ...string) []byte {
 	var items []string
 	for _, r := range runs {
@@ -26,8 +26,12 @@ func checkRunsJSON(runs ...string) []byte {
 		if f[3] != "" {
 			conclusion = `"` + f[3] + `"`
 		}
-		items = append(items, fmt.Sprintf(`{"id":%s,"name":%q,"head_sha":%q,"status":%q,"conclusion":%s,"started_at":%q}`,
-			f[5], f[0], f[1], f[2], conclusion, f[4]))
+		app := "github-actions"
+		if len(f) > 6 {
+			app = f[6]
+		}
+		items = append(items, fmt.Sprintf(`{"id":%s,"name":%q,"head_sha":%q,"status":%q,"conclusion":%s,"started_at":%q,"app":{"slug":%q}}`,
+			f[5], f[0], f[1], f[2], conclusion, f[4], app))
 	}
 	return []byte(fmt.Sprintf(`{"total_count":%d,"check_runs":[%s]}`, len(runs), strings.Join(items, ",")))
 }
@@ -59,6 +63,17 @@ func TestCIResultParse(t *testing.T) {
 			"ci result|"+verifySHA+"|completed|success|"+t1+"|1",
 			"ci result|"+verifySHA+"|in_progress||"+t2+"|2"), "", "in_progress"},
 		{"not json", []byte("<html>"), "", "check runs"},
+		// L2: only GitHub Actions' own `ci result` counts; another app's run of that name, even a
+		// later one, neither passes nor blocks.
+		{"another app only", checkRunsJSON("ci result|" + verifySHA + "|completed|success|" + t1 + "|1|someone-elses-app"), "", "no ci result check run"},
+		{"another app later", checkRunsJSON(
+			"ci result|"+verifySHA+"|completed|failure|"+t1+"|1",
+			"ci result|"+verifySHA+"|completed|success|"+t2+"|2|someone-elses-app"), "failure", ""},
+		{"another app later, failing", checkRunsJSON(
+			"ci result|"+verifySHA+"|completed|success|"+t1+"|1",
+			"ci result|"+verifySHA+"|completed|failure|"+t2+"|2|someone-elses-app"), "success", ""},
+		{"no app", []byte(`{"check_runs":[{"id":1,"name":"ci result","head_sha":"` + verifySHA +
+			`","status":"completed","conclusion":"success","started_at":"` + t1 + `"}]}`), "", "no ci result check run"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -144,6 +159,45 @@ func TestCIResultMessages(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCIResultSuccessOnly (M1): only the conclusion "success" passes. Every other one GitHub
+// defines, and any it may add, is refused; a skipped required check passes branch protection,
+// so this gate must not treat it so.
+func TestCIResultSuccessOnly(t *testing.T) {
+	const t1 = "2026-12-09T10:00:00Z"
+	for _, c := range []string{"neutral", "skipped", "cancelled", "timed_out", "action_required", "stale", "failure", "startup_failure", "Success", "a-new-conclusion"} {
+		t.Run(c, func(t *testing.T) {
+			body := checkRunsJSON("ci result|" + verifySHA + "|completed|" + c + "|" + t1 + "|1")
+			err := waitCIResult(func() ([]byte, error) { return body, nil }, verifySHA, time.Minute, time.Minute, func(time.Duration) {})
+			if err == nil || !strings.Contains(err.Error(), "concluded "+c) {
+				t.Errorf("conclusion %q gave %v, want a refusal naming it", c, err)
+			}
+		})
+	}
+}
+
+// TestCheckTag (L3): the release refuses a tag that is not v<major>.<minor>.<patch>, with an
+// optional pre-release suffix, naming the tag and the form it wants.
+func TestCheckTag(t *testing.T) {
+	for _, ok := range []string{"v1.2.3", "v0.1.0", "v10.20.30", "v1.2.3-rc.1", "v1.0.0-beta-2"} {
+		if err := checkTag(ok); err != nil {
+			t.Errorf("checkTag(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "1.2.3", "v1.2", "v1", "qrvt-v1.2.3", "v1.2.3/x", "v1.2.3 ", " v1.2.3", "refs/tags/v1.2.3",
+		"v1.2.3+build", "v1.2.3-", "V1.2.3", "v1.2.3\nv1.2.4", "vx.y.z"} {
+		err := checkTag(bad)
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%q", bad)) || !strings.Contains(err.Error(), "v<major>.<minor>.<patch>") {
+			t.Errorf("checkTag(%q) = %v, want a refusal naming the tag and the form", bad, err)
+		}
+	}
+	if err := checkTagTask(nil); err == nil {
+		t.Error("check-tag with no tag gave no error")
+	}
+	if err := checkTagTask([]string{"v1.2.3"}); err != nil {
+		t.Errorf("check-tag v1.2.3: %v", err)
 	}
 }
 
