@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
 
@@ -61,18 +63,8 @@ func TestCandidateEngine(t *testing.T) {
 	emb := engineFor(t)
 
 	t.Run("interface", func(t *testing.T) {
-		for _, c := range []struct {
-			what       string
-			want, have []string
-		}{
-			{"imported functions", funcDefs(emb.cm.ImportedFunctions()), funcDefs(cand.cm.ImportedFunctions())},
-			{"exported functions", funcDefs(mapValues(emb.cm.ExportedFunctions())), funcDefs(mapValues(cand.cm.ExportedFunctions()))},
-			{"imported memories", memDefs(emb.cm.ImportedMemories()), memDefs(cand.cm.ImportedMemories())},
-			{"exported memories", memDefs(mapValues(emb.cm.ExportedMemories())), memDefs(mapValues(cand.cm.ExportedMemories()))},
-		} {
-			if extra, missing := diffSets(c.want, c.have); len(extra)+len(missing) > 0 {
-				t.Errorf("%s differ: the candidate adds %q and lacks %q", c.what, extra, missing)
-			}
+		for _, d := range interfaceDiff(emb.cm, cand.cm) {
+			t.Error(d)
 		}
 	})
 
@@ -80,13 +72,30 @@ func TestCandidateEngine(t *testing.T) {
 		if want, have := engineOutput(t, emb, "-buildconf"), engineOutput(t, cand, "-buildconf"); want != have {
 			t.Errorf("-buildconf differs:\nembedded:\n%s\ncandidate:\n%s", want, have)
 		}
-		if want, have := engineOutput(t, emb, "-version"), engineOutput(t, cand, "-version"); want != have {
-			t.Logf("-version differs (reported only):\nembedded:\n%s\ncandidate:\n%s", want, have)
+		// The version string: a rebuilt module's must name the pinned ffmpeg version (its archive
+		// carries a VERSION file); the embedded module, told apart by its SHA-256, is only reported.
+		want, have := engineOutput(t, emb, "-version"), engineOutput(t, cand, "-version")
+		if fmt.Sprintf("%x", sum) == EngineSHA256 {
+			t.Logf("-version (the embedded module; reported only):\n%s", have)
+		} else {
+			v, err := pinnedFFmpegVersion()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checkCandidateVersion(have, v); err != nil {
+				t.Error(err)
+			}
+			if want != have {
+				t.Logf("-version differs from the embedded module's (a known, intended difference):\nembedded:\n%s\ncandidate:\n%s", want, have)
+			}
 		}
 		for _, list := range []string{"-encoders", "-decoders", "-demuxers", "-muxers"} {
-			extra, missing := diffSets(strings.Split(engineOutput(t, emb, list), "\n"), strings.Split(engineOutput(t, cand, list), "\n"))
-			if len(extra)+len(missing) > 0 {
-				t.Logf("%s differ (reported only): the candidate adds %q and lacks %q", list, extra, missing)
+			embList, candList := strings.Split(engineOutput(t, emb, list), "\n"), strings.Split(engineOutput(t, cand, list), "\n")
+			extra, missing := diffSets(embList, candList)
+			if bad := unlistedDiffs(embList, candList, candidateListAllowed[list]); len(bad) > 0 {
+				t.Errorf("%s differ (the candidate adds %q and lacks %q); not allowed: %q", list, extra, missing, bad)
+			} else if len(extra)+len(missing) > 0 {
+				t.Logf("%s differ, as allowed: the candidate adds %q and lacks %q", list, extra, missing)
 			} else {
 				t.Logf("%s: the same", list)
 			}
@@ -168,6 +177,73 @@ func TestCandidateClipSelection(t *testing.T) {
 		!strings.Contains(excluded["skip.mkv"], "ten minutes") {
 		t.Errorf("all frames: %q, %d frames, excluded %v; want every clip but skip.mkv, all frames, skip.mkv's reason", clips, frames, excluded)
 	}
+}
+
+// candidateListAllowed are the differences between the embedded module's and a candidate's
+// -encoders, -decoders, -demuxers and -muxers lines that TestCandidateEngine accepts, each line
+// with its reason. Any other difference fails: a candidate that adds a decoder or demuxer widens
+// what a recording can reach. Empty: the rebuild keeps upstream's library set.
+var candidateListAllowed = map[string]map[string]string{}
+
+// unlistedDiffs returns the lines in only one of want and have that allow does not name, sorted.
+func unlistedDiffs(want, have []string, allow map[string]string) []string {
+	extra, missing := diffSets(want, have)
+	var bad []string
+	for _, l := range append(extra, missing...) {
+		if _, ok := allow[l]; !ok {
+			bad = append(bad, l)
+		}
+	}
+	slices.Sort(bad)
+	return bad
+}
+
+// interfaceDiff compares two compiled modules' imported and exported functions and memories, as
+// sorted lists (a duplicate counts), and describes each difference.
+func interfaceDiff(a, b wazero.CompiledModule) []string {
+	var out []string
+	for _, c := range []struct {
+		what       string
+		want, have []string
+	}{
+		{"imported functions", funcDefs(a.ImportedFunctions()), funcDefs(b.ImportedFunctions())},
+		{"exported functions", funcDefs(mapValues(a.ExportedFunctions())), funcDefs(mapValues(b.ExportedFunctions()))},
+		{"imported memories", memDefs(a.ImportedMemories()), memDefs(b.ImportedMemories())},
+		{"exported memories", memDefs(mapValues(a.ExportedMemories())), memDefs(mapValues(b.ExportedMemories()))},
+	} {
+		slices.Sort(c.want)
+		slices.Sort(c.have)
+		if !slices.Equal(c.want, c.have) {
+			extra, missing := diffSets(c.want, c.have)
+			out = append(out, fmt.Sprintf("%s differ: %d against %d; the candidate adds %q and lacks %q",
+				c.what, len(c.want), len(c.have), extra, missing))
+		}
+	}
+	return out
+}
+
+// pinnedFFmpegVersion reads ffmpeg's pinned version (its tag) from tools/ffmpreg/pins.
+func pinnedFFmpegVersion() (string, error) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "tools", "ffmpreg", "pins"))
+	if err != nil {
+		return "", err
+	}
+	for l := range strings.Lines(string(b)) {
+		if f := strings.Fields(l); len(f) >= 3 && f[0] == "ffmpeg" {
+			return f[2], nil
+		}
+	}
+	return "", errors.New("tools/ffmpreg/pins has no ffmpeg entry")
+}
+
+// checkCandidateVersion requires a rebuilt module's -version output to name the pinned version:
+// "ffmpeg version <pinned> " at its start.
+func checkCandidateVersion(out, pinned string) error {
+	if !strings.HasPrefix(out, "ffmpeg version "+pinned+" ") {
+		first, _, _ := strings.Cut(out, "\n")
+		return fmt.Errorf("the candidate's -version reads %q, want ffmpeg version %s", first, pinned)
+	}
+	return nil
 }
 
 // gunzip decompresses a gzipped module.
