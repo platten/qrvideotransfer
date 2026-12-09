@@ -2835,8 +2835,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   comment's tag against the pinned commit. Since M7's security review of CI and release the same
   policy (`tools/dev` `workflows.go`, SECURITY.md section 8) also requires a sha256 digest on every
   job container and service image and an exact `version` for goreleaser-action (which no workflow
-  uses since M8), and refuses an apt
-  install without an exact version, a job-level `read-all` or `write-all`, and the triggers that
+  uses since M8), and refuses an apt install without an exact version, a job-level `read-all` or
+  `write-all`, and the triggers that
   run with the repository's secrets on an event any user or fork can cause (`workflow_run`,
   `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
   command split by a line continuation or a folded run scalar before checking it, reads a quoted
@@ -2845,7 +2845,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
   that reads `env.X` (or `env['X']`) where only that step's own `env` defines X: GitHub evaluates
   the `if` before the step's env exists, so it always reads empty there. release.yml's
   osslsigncode step read one, and would, as far as GitHub documents the evaluation order, have
-  seen it empty; not observed. release.yml installs osslsigncode, which signs with the
+  seen it empty; not observed. Since M8's release PR 2b it refuses a `${{ }}` expression in a run
+  script, its comment lines included: GitHub writes the value into the script's text before the
+  shell reads it, so values reach scripts through `env`; no workflow held one when the rule was
+  added. release.yml installs osslsigncode, which signs with the
   Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
@@ -2880,22 +2883,28 @@ linux/amd64. darwin/arm64 and Windows were not run.
   names. `release-snapshot` sets both empty, so a snapshot never signs. The release
   build's Go build tags are defined once, as `RELEASE_TAGS` in `.goreleaser.yaml` (`noasm,nounsafe`),
   and `tools/dev build` uses the same set.
-  **How release.yml starts (M8, R6 F11, designer's option (b)).** release-please's token is
-  `RELEASE_PLEASE_TOKEN` alone, with no fallback to the default token, and no secret was added.
-  When its step reports `release_created == 'true'`, a second job of release-please.yml calls
-  release.yml as a reusable workflow (`uses: ./.github/workflows/release.yml`, `with: tag:` the
-  tag it created), granting contents, id-token and attestations write and checks read, which is
-  all a called workflow's jobs can then have. It passes, by name, exactly the ten secrets
-  release.yml reads (the tap, scoop and winget tokens, two Windows and five macOS signing
-  secrets), never `secrets: inherit`, which would also hand release.yml RELEASE_PLEASE_TOKEN;
-  release.yml's `workflow_call` declares each with `required: false` (designer's ruling;
-  `TestReleaseCallSecretsNamed` keeps the lists equal). release.yml keeps `push: tags`
-  for a tag pushed by hand. In a called workflow GitHub's ref and SHA are main's, so every job
-  checks out `refs/tags/<tag>` explicitly (the input, or the pushed tag's name), the on-main check
-  reads that tag's commit, and the concurrency group and `GORELEASER_CURRENT_TAG` follow the tag.
-  `RELEASE_PLEASE_ENABLED` still decides whether release-please runs at all; enabling it, the
-  `release` environment's protection and the `v*` tag ruleset are the owner's decisions, and M8
-  changes none of them.
+  **How release.yml starts (M8, R6 F11, designer's option (a)).** One path: a pushed `v*` tag.
+  release-please's token is exactly `${{ secrets.RELEASE_PLEASE_TOKEN }}`, with no fallback to
+  the default token, whose tag would start no workflow, and no secret was added; the job's first
+  step fails with "RELEASE_PLEASE_TOKEN is not set; release-please would create a release that
+  starts no workflow" when it is absent, reading the token through its env in the script. The tag
+  release-please pushes with that token starts release.yml, as a tag pushed by hand does.
+  release.yml's triggers are that push alone (`TestReleaseTriggers` pins both workflows' `on`
+  blocks). M8's release PR 2b first had release-please call release.yml as a reusable workflow
+  as well; the independent review found that every release-please release then ran release.yml
+  twice, once by the call and once by the tag's push, and the designer reversed that ruling as
+  their own error: the call, its tag input, its named secrets and the checks grant are gone. Every
+  job checks out `refs/tags/${{ github.ref_name }}`, the full ref, so that a branch of the same name
+  is never checked out; the on-main check reads that tag's commit; the concurrency group is one
+  per tag and `GORELEASER_CURRENT_TAG` is the tag. release-please tags `v<version>` without a
+  component prefix: `include-component-in-tag: false` in `release-please-config.json`, which had
+  no such setting, so its default would have tagged `qrvt-v<version>`, which the `v*` trigger does
+  not match (`TestReleasePleaseTagFormat`). `RELEASE_PLEASE_ENABLED` still decides whether
+  release-please runs at all; enabling it, the `release` environment's protection and the `v*` tag
+  ruleset are the owner's decisions, and M8 changes none of them. For the owner, the `release`
+  environment should require a reviewer's approval before the goreleaser job runs, hold the
+  signing and publishing secrets as environment secrets rather than repository ones, and limit
+  its deployments to `v*` tags.
   **The release tools (M8, R6 F12).** release.yml uses no tool-installing action: one step runs
   `go run ./tools/dev install-tools -only goreleaser,syft,cosign`, each release asset checked
   against its pinned SHA-256 and stamped, and the GoReleaser step runs `go run ./tools/dev
@@ -2916,10 +2925,15 @@ linux/amd64. darwin/arm64 and Windows were not run.
   (`<asset> upstream=<hex> match|MISMATCH|absent`); a download is capped at 512 MiB and a
   checksums file at 1 MiB, refused beyond.
   **The verify job (M8, RA).** The goreleaser job `needs: verify`. verify runs on ubuntu-24.04
-  with contents and checks read, no secret and no environment. It checks out the tag; requires the
-  latest attempt of the tag's commit's `ci result` check run (ci.yml's one required check) to be
-  `success`, read through the REST API with the job's token (`go run ./tools/dev ci-result -sha
-  <commit> -wait 120m`; ci runs on the same push to main as release-please, so the task waits
+  with contents and checks read, no secret and no environment. It checks out the tag; refuses a tag
+  that is not `v<major>.<minor>.<patch>` with an optional pre-release suffix (`go run ./tools/dev
+  check-tag`, L3); requires the latest attempt of the tag's commit's `ci result` check run
+  (ci.yml's one required check), among those GitHub Actions made (app `github-actions`; another
+  app's run of that name neither passes nor blocks, L2), to have concluded `success`, nothing else
+  passing, not `neutral` or `skipped` (M1), read through the REST API with the job's token (`go
+  run ./tools/dev ci-result -sha <commit> -wait 120m`; a refusal names the commit, the conclusion
+  or that none came within the wait, and what to do next; ci runs on the same push to main as
+  release-please's tag, so the task waits
   while the check run is missing or running, up to ci's longest job limit, 110 minutes, plus the
   result job's 5 and a margin, and stops at once on any other conclusion; the step's limit is 125
   minutes); refuses while any pin is `TO-BE-PINNED` (`check-pins`: the tool checksums, and every
@@ -2929,8 +2943,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
   first releases' timings. After GoReleaser, `go run ./tools/dev check-dist dist` runs
   release-snapshot's `checkDist` over the real release's files. **The identity that signs**
   (R6 F13) is stated in SECURITY.md section 8: the keyless cosign certificate names release.yml at
-  `refs/heads/main` when release-please calls it, and at `refs/tags/<tag>` for a tag pushed by
-  hand.
+  `refs/tags/<tag>`, the one form now that a tag push is the one path, expected until the first
+  release's or dry run's certificate confirms it. A request that fails, a 5xx among them, ends
+  ci-result at once rather than being retried (review N2): it fails closed, and the release is
+  re-run.
 - **Change logs**: every change to DESIGN, FORMAT, SECURITY or IMPLEMENTATION_PROMPT is recorded in
   a file of its own, `docs/changes/<document>/YYYY-MM-DD-<topic>.md` (`go run ./tools/dev changelog
   add <document> <topic> "<text>"`), so two branches never edit the same lines and no change-log
@@ -4417,9 +4433,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   and `TestFoldersWorstCaseLong` is Linux-only by its build constraint.
 - **M8 exit checklist: confirm the release certificate's identity against the first release or dry
   run (from M8's release PR 2b, designer's ruling).** SECURITY.md section 8 names the keyless cosign
-  identity of a release that release-please calls as release.yml at `refs/heads/main`, which
-  follows GitHub's `job_workflow_ref` for a called workflow and has not yet been seen on a
-  certificate of this repository; it is marked expected until then. Read the certificate in the
+  identity of a release as release.yml at `refs/tags/v<version>`, the one form since a tag push is
+  the one path to a release; it has not yet been seen on a certificate of this repository and is
+  marked expected until then. Read the certificate in the
   first release's (or dry run's) `checksums.txt.sigstore.json`, check its identity and issuer
   against section 8's `cosign verify-blob` command, and correct section 8 if they differ.
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
