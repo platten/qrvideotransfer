@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -282,6 +283,33 @@ func TestFetchCaps(t *testing.T) {
 	size = maxChecksums + 1
 	if _, err := upstreamSHA256(srv.Client(), srv.URL+"/x.sha256", "x", 0); err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("an oversize checksum file gave %v", err)
+	}
+}
+
+// TestFetchCappedStopsReading: a body far over the cap is refused without being read whole (review
+// addendum g2): the server counts the bytes the client took, which stay far under the body's size.
+// fetchHashed's own cap is fetchHashedCap, pinned to maxAsset by TestFetchCaps (g1).
+func TestFetchCappedStopsReading(t *testing.T) {
+	const body = 256 << 20
+	var sent atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(body))
+		chunk := bytes.Repeat([]byte("a"), 64<<10)
+		for sent.Load() < body {
+			n, err := w.Write(chunk)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	if _, err := fetchCapped(srv.Client(), srv.URL, 16, 0); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("a %d-byte body under a 16-byte cap gave %v", body, err)
+	}
+	srv.CloseClientConnections()
+	if n := sent.Load(); n >= body/2 {
+		t.Errorf("the client read %d of the body's %d bytes before refusing it", n, body)
 	}
 }
 
