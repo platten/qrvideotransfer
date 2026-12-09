@@ -2969,7 +2969,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
     Windows. The task prints this list.
 - **Docs**: a website built from the user guide (`docs/guide/`) and a landing page (`docs/site/`)
   by `go run ./tools/dev site`, linking to this design, the format specification and the security
-  document on GitHub. Publication to GitHub Pages (`pages.yml`) is off until the owner enables it.
+  document on GitHub. `site.yml` builds the site on manual dispatch only, with read-only
+  permissions, and publishes nothing. Publication to GitHub Pages (`pages.yml`) is off until the
+  owner enables it.
 
 GoReleaser was chosen because it covers every channel above in one configuration; the alternative is
 writing each package format by hand.
