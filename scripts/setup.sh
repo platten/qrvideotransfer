@@ -142,8 +142,9 @@ bounded() {
 	wait "$b_pid" || b_status=$?
 	trap - INT TERM
 	# The watchdog's sleep first, by its parent, then the watchdog, whose trap also covers a sleep
-	# not yet forked, or one this TERM missed before its exec. These pkills stay TERM: the watchdog
-	# may also be running pkill on the command's children, which must not be cut short.
+	# not yet forked, or one this TERM missed before its exec. These pkills can stay TERM: a sleep
+	# that a TERM misses is still ended by the watchdog's own trap, which uses kill -KILL and which
+	# the kill of the watchdog below reaches.
 	if command -v pkill >/dev/null 2>&1; then pkill -P "$b_dog" 2>/dev/null || true; fi
 	kill "$b_dog" 2>/dev/null || true
 	wait "$b_dog" 2>/dev/null || true

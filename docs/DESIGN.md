@@ -4261,22 +4261,21 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   The release's assets name the architecture x86_64 or aarch64 for Linux and macOS; its one
   Windows zip is x86_64, so windows/arm64 runs that binary under emulation. check-workflows runs
   in CI on Linux only (the repo-checks job, ubuntu-24.04); on the other platforms the pin serves
-  a developer's local check-workflows and `check-tools`, which the setup-scripts jobs run. The
-  linux/amd64 hash was confirmed by `install-tools -only shellcheck` itself; the other assets
-  are checked, without being extracted or run, by `TestPinnedAssetHashes` with
-  `QRVT_FETCH_PINNED_ASSETS=shellcheck` (skipped unless that is set, so CI never downloads).
+  a developer's local check-workflows and `check-tools`, which the setup-scripts jobs run. All
+  four pinned assets (linux/amd64, linux/arm64, darwin/arm64 and the Windows zip) were confirmed
+  on 2026-12-08 by `TestPinnedAssetHashes` with `QRVT_FETCH_PINNED_ASSETS=shellcheck`, which
+  downloads each and checks its SHA-256 without extracting or running it (skipped unless that is
+  set, so CI never downloads); linux/amd64 was also confirmed by `install-tools -only shellcheck`
+  itself.
 - **Enable shellcheck's optional SC2312 in the workflow check? (from M7's CI review.)** It would
   flag a command substitution whose failure is masked, such as an inline `<<< "$(cmd)"`, which
   today only review keeps out of ci.yml (M7, "check-workflows red from a shellcheck upgrade").
-  **Not enabled (M8's CI hygiene, designer's ruling: only if the current workflows pass with
-  it).** Tried with the pinned actionlint 1.7.12 and shellcheck 0.12.0
-  (`SHELLCHECK_OPTS=--enable=check-extra-masked-returns`), it flags three lines that pass
-  without it: in ci.yml's "Check the installed versions (Unix)" step, `test "$(go env
-  GOVERSION)" = go1.27.4` and `test "$(zig version)" = 0.17.1`, and in nightly.yml's "Locate the
-  fuzz cache", `echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"`. Still open: rewrite those
-  lines (assign first, then test) and turn it on, or leave it to review.
-  **Done in M8's CI hygiene (designer's ruling).** The three lines assign the output first, then
-  run test or echo on it, with the same checks. check-workflows runs actionlint with
+  **Done in M8's CI hygiene (designer's ruling).** A first try with the pinned actionlint 1.7.12
+  and shellcheck 0.12.0 (`SHELLCHECK_OPTS=--enable=check-extra-masked-returns`) flagged three
+  lines that pass without it: in ci.yml's "Check the installed versions (Unix)" step, `test "$(go
+  env GOVERSION)" = go1.27.4` and `test "$(zig version)" = 0.17.1`, and in nightly.yml's "Locate
+  the fuzz cache", `echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"`. Those three lines now
+  assign the output first, then run test or echo on it, with the same checks. check-workflows runs actionlint with
   `SHELLCHECK_OPTS=--enable=check-extra-masked-returns`, which the pinned shellcheck reads from
   the environment actionlint passes on, and passes with it on. `TestShellcheckMaskedReturns` runs
   the pinned actionlint as check-workflows does over two fixtures in
@@ -4318,6 +4317,17 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
   review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
   fix PR left it uncovered and explained.
+- **M8 tidy: the long-security step keeps only filtered lines of a failing log (from M8's CI
+  hygiene review, N2).** The nightly's "Long-only security tests" step prints only the lines its
+  grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
+  log in the runner's temporary directory is gone when the job ends. Print the whole log, or
+  upload it, when the step fails; ci.yml's "Hostile-cost ratios" step has the same pattern.
+- **M8 tidy: SC2312 cannot see inside the container job's `sh -euc` strings (from M8's CI hygiene
+  review, N4).** ci.yml's setup-scripts-container job runs its checks in one quoted
+  `sh -euc '...'` string, which shellcheck does not read, so its `test "$(go env GOVERSION)"`,
+  `export PATH="$(go env GOPATH)/bin:$PATH"` and `test "$(zig version)"` are not checked. They
+  cannot pass a wrong version, but SC2312 does not cover every workflow line as long as they stay
+  in that string.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -4390,10 +4400,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   sleeps survived; with no trap 0 of 50, with the TERM 0.2 s later 0 of 50, with SIGKILL 0 of
   200, and under bash 0 of 50. **The fix:** the watchdog ends its own sleep with SIGKILL, in its
   trap and in both stop checks, which no copy of a trap can catch. bounded's `pkill -P` of the
-  watchdog's children (on an interrupt, and after the command ends) stays SIGTERM: the watchdog's
-  children are its sleeps and, in its last phase, the `pkill -KILL -P` it runs on the command's
-  children, which must not be cut short; a sleep that bounded's TERM misses before its exec is
-  still ended by the watchdog's trap, now with SIGKILL. The command itself still gets SIGTERM
+  watchdog's children (on an interrupt, and after the command ends) can stay SIGTERM: a sleep
+  that bounded's TERM misses before its exec is still ended by the watchdog's own trap, which now
+  uses SIGKILL and which the `kill "$b_dog"` that follows reaches. The command itself still gets SIGTERM
   first, as before. **Test first:** `tools/dev`'s `TestSetupShWatchdogEndsItsSleep` runs the
   watchdog's own trap and stop check, read from `setup.sh`, through
   `tools/dev/testdata/watchdog_round.sh`, which puts the stop at the exact point, just after the
