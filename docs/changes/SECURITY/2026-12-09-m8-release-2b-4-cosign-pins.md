@@ -1,0 +1,1 @@
+Section 8 (M8): cosign 3.1.4's five checksums are filled, each matching cosign's published cosign_checksums.txt, fetched and compared on 2026-12-09; windows/arm64 uses the amd64 .exe, and whether a windows-arm64 binary exists was not checked.

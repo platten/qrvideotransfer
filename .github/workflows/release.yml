@@ -1,7 +1,9 @@
-# Release (DESIGN.md section 17): runs GoReleaser on a pushed `v*` tag and nothing else. It never
-# runs on pull requests. The release-please workflow creates the tag and the GitHub release with
+# Release (DESIGN.md section 17): runs GoReleaser for a pushed `v*` tag and nothing else, the one
+# path to a release (M8). It never runs on pull requests. The release-please workflow creates the
+# tag, with RELEASE_PLEASE_TOKEN so that its push starts this workflow, and the GitHub release with
 # its notes; this workflow builds, signs and uploads the files into that release and publishes the
-# Homebrew cask, Scoop manifest and winget pull request.
+# Homebrew cask, Scoop manifest and winget pull request. Every job checks out the tag by its full
+# ref, so that a branch of the same name is never checked out.
 #
 # Every secret is optional: a step whose secret is absent is skipped (see .goreleaser.yaml), so the
 # archives, packages, checksums, SBOMs, keyless cosign signature and provenance are produced even
@@ -16,12 +18,70 @@ on:
 permissions:
   contents: read
 
+# One run per tag.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  # Nothing is built or published until the tag's commit has passed CI and a test run here (RA,
+  # M8). No secret, no environment and read-only permissions: checks read for the check runs.
+  verify:
+    if: github.repository == 'platten/qrvideotransfer'
+    runs-on: ubuntu-24.04
+    # The steps' limits, 5 + 125 + 5 + 20, and 10 for the checkout and Go setup.
+    timeout-minutes: 165
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: false # a release builds from a clean cache
+
+      # The trigger's v* admits any tag starting with v; a release tag is v<major>.<minor>.<patch>,
+      # with an optional pre-release suffix, as release-please makes them (L3).
+      - name: Require a release tag
+        timeout-minutes: 5
+        run: go run ./tools/dev check-tag "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+
+      # The tag's commit's `ci result`, ci.yml's one required check, must have succeeded (its
+      # latest attempt, made by GitHub Actions). release-please's tag is pushed with the merge to
+      # main that starts ci, so the task waits while that check run is missing or running: up to
+      # 120 minutes, ci's longest job's limit (110) and the result job's (5) with a margin; any
+      # conclusion but success ends it at once.
+      - name: Require the tag's ci result to have succeeded
+        timeout-minutes: 125
+        run: |
+          commit=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          go run ./tools/dev ci-result -sha "$commit" -wait 120m
+        env:
+          TAG: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # No pin may still be TO-BE-PINNED: the tool checksums in tools/dev, and the embedded
+      # ffmpeg's source pins in tools/ffmpreg/pins once that file exists.
+      - name: Refuse placeholder pins
+        timeout-minutes: 5
+        run: go run ./tools/dev check-pins
+
+      # A smoke run of the tests with the release build's tags (-short), on the tagged commit
+      # itself. 20 minutes, the size of CI's coverage steps on this runner (17 + 7 for the whole
+      # module with coverage), to be re-derived from the first releases' timings.
+      - name: Tests with the release tags (smoke run)
+        timeout-minutes: 20
+        run: go run ./tools/dev test -short
+
   goreleaser:
+    needs: verify
     # Forks and copies never publish.
     if: github.repository == 'platten/qrvideotransfer'
     runs-on: ubuntu-24.04
@@ -34,19 +94,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ github.ref_name }}
           persist-credentials: false
           fetch-depth: 0
 
       # Defence in depth: the control is the `v*` tag ruleset that limits who may create release
-      # tags. This step only refuses a tag whose commit is not already on main.
+      # tags. This step only refuses a tag whose commit is not already on main. It reads the tag's
+      # commit from the tag itself.
       - name: Check that the tagged commit is on main
         timeout-minutes: 5
         run: |
           git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not an ancestor of origin/main; refusing to release"
+          commit=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$TAG ($commit) is not an ancestor of origin/main; refusing to release"
             exit 1
           fi
+        env:
+          TAG: ${{ github.ref_name }}
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -70,13 +135,12 @@ jobs:
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
 
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-        with:
-          cosign-release: v3.1.4
-
-      - name: Install syft
+      # GoReleaser, syft and cosign as pinned in tools/dev: each release asset checked against its
+      # pinned SHA-256 and stamped, then used only as installed (R6 F12, M8). No action downloads
+      # them: goreleaser-action and cosign-installer checked nothing this workflow could pin.
+      - name: Install GoReleaser, syft and cosign
         timeout-minutes: 5
-        run: go run ./tools/dev install-tools -only syft
+        run: go run ./tools/dev install-tools -only goreleaser,syft,cosign
 
       # osslsigncode receives the Authenticode certificate, so it is pinned like the other tools:
       # Ubuntu 24.04's package (universe, the Release pocket's only build), downloaded from
@@ -97,13 +161,14 @@ jobs:
           OSSLSIGNCODE_URL: https://launchpad.net/ubuntu/+archive/primary/+files/osslsigncode_2.8-2_amd64.deb
           OSSLSIGNCODE_SHA256: 1aee7be603102633e80b4c67cd939bba2e16a62813e4a3035696727783f632b0
 
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      # goreleaser release --clean with the installed copies (go run ./tools/dev release refuses a
+      # GoReleaser, syft or cosign that install-tools did not install, or that changed since).
+      - name: Release
         timeout-minutes: 45
-        with:
-          distribution: goreleaser
-          version: v2.20.2
-          args: release --clean
+        run: go run ./tools/dev release
         env:
+          # The tag released, stated rather than left to GoReleaser's git describe.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
@@ -119,6 +184,12 @@ jobs:
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
           WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
           WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+
+      # The real release's dist checked as release-snapshot checks its own: every target and
+      # package format, static binaries, archive contents and the checksum file.
+      - name: Check the release's files
+        timeout-minutes: 5
+        run: go run ./tools/dev check-dist dist
 
       # SLSA build provenance for every file listed in the checksum file (archives, packages and
       # SBOMs), stored by GitHub and checkable with `gh attestation verify`.

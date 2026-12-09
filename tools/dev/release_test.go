@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -525,6 +526,106 @@ func TestNoticeNamesFfmpegLibraries(t *testing.T) {
 	}
 	if !strings.Contains(string(b), path+" "+version) && !strings.Contains(string(b), path+"\n"+version) {
 		t.Errorf("NOTICE does not name %s %s, the version go.mod requires", path, version)
+	}
+}
+
+// TestReleaseTaskChecksTheStamp: the release task runs only the GoReleaser that install-tools
+// verified (R6 F12), found as check-workflows finds actionlint: it refuses a GOBIN copy that
+// prints the pinned version but has no stamp, or was rewritten after it, and then runs nothing;
+// with a correctly stamped copy it runs `goreleaser release --clean` with syft's and cosign's
+// folders first on PATH.
+func TestReleaseTaskChecksTheStamp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as the fake tools")
+	}
+	dir := t.TempDir()
+	t.Setenv("GOBIN", dir)
+	fake := func(name, version string) string {
+		bin := filepath.Join(dir, exe(name))
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'GitVersion: v"+version+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return bin
+	}
+	gr := fake("goreleaser", toolNamed("goreleaser").version)
+	fake("syft", toolNamed("syft").version)
+	if err := writeStamp(toolNamed("syft"), dir); err != nil {
+		t.Fatal(err)
+	}
+	// cosign's pins may still be placeholders, which find refuses; the test stands in for it.
+	cosignDir := t.TempDir()
+	findWithCosign := func(tl tool) (string, error) {
+		if tl.name == "cosign" {
+			return filepath.Join(cosignDir, exe("cosign")), nil
+		}
+		return find(tl)
+	}
+	var ran [][]string
+	record := func(env []string, name string, args ...string) error {
+		ran = append(ran, append(append([]string{name}, args...), env...))
+		return nil
+	}
+	if err := runRelease(findWithCosign, record); err == nil {
+		t.Error("the release task accepted a GoReleaser with no stamp")
+	}
+	if err := writeStamp(toolNamed("goreleaser"), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRelease(findWithCosign, record); err != nil {
+		t.Fatalf("with a stamped GoReleaser: %v", err)
+	}
+	if len(ran) != 1 || ran[0][0] != gr || !slices.Equal(ran[0][1:3], []string{"release", "--clean"}) {
+		t.Fatalf("ran %q, want %s release --clean", ran, gr)
+	}
+	path := ""
+	for _, e := range ran[0][3:] {
+		if p, ok := strings.CutPrefix(e, "PATH="); ok {
+			path = p
+		}
+	}
+	if want := dir + string(os.PathListSeparator) + cosignDir + string(os.PathListSeparator); !strings.HasPrefix(path, want) {
+		t.Errorf("PATH %q does not start with syft's and cosign's folders %q", path, want)
+	}
+	if err := os.WriteFile(gr, []byte("#!/bin/sh\necho 'GitVersion: v2.20.2'\n# rewritten\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ran = nil
+	if err := runRelease(findWithCosign, record); err == nil || len(ran) != 0 {
+		t.Errorf("a GoReleaser rewritten after its stamp: %v, ran %q", err, ran)
+	}
+	// And the real task finds cosign itself: with GoReleaser stamped again but no stamped cosign,
+	// it refuses.
+	if err := writeStamp(toolNamed("goreleaser"), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRelease(find, record); err == nil || !strings.Contains(err.Error(), "cosign") || len(ran) != 0 {
+		t.Errorf("with no installed cosign the release task gave %v", err)
+	}
+}
+
+// TestReleaseTaskUsesFind (N1): the release task itself, not only runRelease, uses the verifying
+// find: with unstamped GoReleaser, syft and cosign in GOBIN, each printing its pinned version, it
+// refuses and runs none of them (a find that skipped the stamp would run the fake GoReleaser,
+// which exits 0).
+func TestReleaseTaskUsesFind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as the fake tools")
+	}
+	dir := t.TempDir()
+	t.Setenv("GOBIN", dir)
+	ran := filepath.Join(t.TempDir(), "ran")
+	for _, name := range []string{"goreleaser", "syft", "cosign"} {
+		script := "#!/bin/sh\necho 'GitVersion: v" + toolNamed(name).version + "'\ntouch '" + ran + "'\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := releaseTask(nil)
+	if err == nil || !strings.Contains(err.Error(), "not installed by install-tools") {
+		t.Errorf("the release task with unstamped tools gave %v", err)
+	}
+	if _, serr := os.Stat(ran); serr == nil {
+		t.Error("the release task ran an unstamped tool")
 	}
 }
 

@@ -212,34 +212,89 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   licence-compatibility check.
 - CI actions are pinned by commit hash, and job container and service images by sha256 digest.
   No workflow installs a tool at @latest, by a run line or by an action known to do so
-  (goreleaser-action only with an exact `version`); no run line uses `go install`, `go run` or
-  `go get` at anything other than an exact vX.Y.Z or a pseudo-version, nor installs a package by
-  apt without an exact version, also when a line continuation or a folded scalar splits the
-  command. Workflows declare the least token permissions they need, with no blanket `read-all` or
-  `write-all` at the top or in a job; never run on `pull_request_target`; and never expose
-  secrets to pull requests from forks: no workflow runs on `workflow_run`, `issue_comment`,
-  `issues`, `discussion`, `discussion_comment`, `fork` or `watch`, which run with the
-  repository's secrets on an event any user, or a fork's pull request run, can cause. No step's
-  `if` reads an env variable that only the step's own env defines, which it would always see
-  empty (M8: release.yml's osslsigncode step read one, and would, as far as GitHub documents the
-  evaluation order, have seen it empty; not observed). All of this
-  is checked by the workflow policy (`go run ./tools/dev check-workflows`, and in every
-  `go test ./...`). It is a line-based check of workflows written by hand in this repository's
-  style, not a YAML parser.
+  (goreleaser-action only with an exact `version`, though no workflow uses it since M8); no run
+  line uses `go install`, `go run` or `go get` at anything other than an exact vX.Y.Z or a
+  pseudo-version, nor installs a package by apt without an exact version, also when a line
+  continuation or a folded scalar splits the command. Workflows declare the least token
+  permissions they need, with no blanket `read-all` or `write-all` at the top or in a job; never
+  run on `pull_request_target`; and never expose secrets to pull requests from forks: no workflow
+  runs on `workflow_run`, `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork` or
+  `watch`, which run with the repository's secrets on an event any user, or a fork's pull request
+  run, can cause. No step's `if` reads an env variable that only the step's own env defines,
+  which it would always see empty (M8: release.yml's osslsigncode step read one, and would, as
+  far as GitHub documents the evaluation order, have seen it empty; not observed). No run script
+  holds a `${{ }}` expression, which GitHub writes into the script's text before the shell reads
+  it, a comment line included; values such as a tag name reach scripts through `env` (M8; no
+  workflow held one when the rule was added). All of this is checked by the workflow policy
+  (`go run ./tools/dev check-workflows`, and in every `go test ./...`). It is a line-based check
+  of workflows written by hand in this repository's style, not a YAML parser.
 - The release job installs osslsigncode, which signs with the Authenticode certificate, from a
   pinned Ubuntu package downloaded and checked against its SHA-256, not from the runner's apt,
   and only when Windows signing is on; the install step itself receives no secret.
-- The developer tools pinned in `tools/dev` (golangci-lint, GoReleaser, syft, actionlint,
-  go-licenses, govulncheck) are used only as installed by `install-tools`: a release archive
-  checked against its pinned SHA-256, or a `go install` at the pinned version, with the installed
-  binary's SHA-256 recorded beside it and checked at each use. A binary on PATH that merely
-  reports the pinned version is not used.
+- The developer tools pinned in `tools/dev` (golangci-lint, GoReleaser, syft, cosign, actionlint,
+  shellcheck, go-licenses, govulncheck) are used only as installed by `install-tools`: a release
+  archive or binary checked against its pinned SHA-256, or a `go install` at the pinned version,
+  with the installed binary's SHA-256 recorded beside it and checked at each use. A binary on
+  PATH that merely reports the pinned version is not used. cosign is a release tool, installed
+  only when `-only` names it; its 3.1.4 pins match cosign's published `cosign_checksums.txt`,
+  fetched and compared on 2026-12-09, and windows/arm64 uses the amd64 `.exe` (whether a
+  windows-arm64 binary exists was not checked). A checksum not yet recorded is the placeholder
+  `TO-BE-PINNED`: `install-tools` will not download under it, and the release refuses to run
+  while one remains.
+- The release workflow installs GoReleaser, syft and cosign that way (M8, R6 F12): no action
+  downloads them (it used goreleaser-action and cosign-installer, whose downloads nothing in the
+  workflow checked), and `go run ./tools/dev release` runs GoReleaser only from the stamped copy,
+  with the stamped syft and cosign first on PATH.
+- release-please's token is exactly `${{ secrets.RELEASE_PLEASE_TOKEN }}` (M8, R6 F11); it no
+  longer falls back to the workflow's default token, whose tag would start no workflow, and its
+  job's first step fails with an `::error::` when the token is not set. One path starts a
+  release: a pushed `v*` tag, whether release-please pushed it with that token or someone pushed
+  it by hand. release.yml runs on that push and on nothing else; each job checks out the tag by its
+  full `refs/tags/` ref, and the check that the tag is on main reads the tag's commit.
+  release-please tags `v<version>` with no component prefix (`include-component-in-tag: false`).
+  Whether release-please runs at all is still the owner's `RELEASE_PLEASE_ENABLED` variable; the
+  `release` environment's protection and the `v*` tag ruleset are the owner's too, and this
+  change makes neither.
+- Nothing is released until the tag's commit has passed CI (M8, RA): release.yml's `verify` job,
+  which the publishing job needs, has read-only permissions and no secret. It refuses a tag that
+  is not `v<major>.<minor>.<patch>` with an optional pre-release suffix (`go run ./tools/dev
+  check-tag`); requires the latest attempt of the commit's `ci result` check run, as made by
+  GitHub Actions (app `github-actions`), to have concluded `success`, and nothing else, neither
+  `neutral` nor `skipped` (`ci-result`, waiting while CI on the same push is still running);
+  refuses while any pin is still `TO-BE-PINNED` (`check-pins`, over the tool checksums and the
+  embedded ffmpeg's source pins once they exist); and runs the tests with the release build's
+  tags. After GoReleaser, `go run ./tools/dev check-dist dist` checks the release's own files as
+  the snapshot's are.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured. Each channel's
   secrets are all or none (M8): the release workflow's first signing step, `go run ./tools/dev
   signing-mode`, turns Windows signing on only with both of its secrets and macOS signing only
   with all five of its, and fails the release on a partial set, naming the missing secrets and
   never a value; later steps and GoReleaser (`SIGN_WINDOWS`, `SIGN_MACOS`) read its outputs.
+- **Who signs a release** (M8, R6 F13). The cosign signature is keyless: its certificate names
+  the workflow that signed and the ref it ran from, issued to GitHub Actions' OIDC identity. Only
+  release.yml signs, and only for a pushed tag, so the identity has one form, release.yml at that
+  tag: `https://github.com/platten/qrvideotransfer/.github/workflows/release.yml@refs/tags/v1.2.3`
+  for `v1.2.3`. This identity is expected; to be confirmed against the certificate of the first
+  release or dry run (not yet seen on a certificate of this repository).
+
+  Check the checksum file's signature, then the files against the checksum file:
+
+  ```
+  cosign verify-blob --bundle checksums.txt.sigstore.json --certificate-identity-regexp '^https://github\.com/platten/qrvideotransfer/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]*[0-9A-Za-z])?$' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+  sha256sum --ignore-missing -c checksums.txt
+  ```
+
+  The build provenance of any file listed in the checksum file is checked with
+  `gh attestation verify <file> --repo platten/qrvideotransfer`.
+
+  The Apple Developer ID that signs and notarises the macOS binaries, and the Authenticode
+  certificate that signs the Windows binaries, are to be named by the owner. Until their
+  certificates are configured, those binaries are unsigned, and only the cosign signature and
+  the provenance above cover them.
+  <!-- OWNER: name the Apple Developer ID Application identity (team name and team ID) here. -->
+  <!-- OWNER: name the Authenticode certificate's subject and issuer here. -->
+  <!-- OWNER: name the release environment's protection and the v* tag ruleset here once set. -->
 - The script that rebuilds the embedded ffmpeg from source is not yet in the repository; NOTICE
   defers it, with the corresponding source and the licence notices its GPL terms require. It is a
   release prerequisite: no `v*` tag is made before it exists (milestone M8).
