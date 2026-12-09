@@ -18,7 +18,8 @@ import (
 // secrets on an event any user or fork can cause (privilegedTriggers); in-progress runs are
 // cancelled only for pull requests; and no tool is installed at @latest, by a run line or by an
 // action known to do so, nor by go install, run or get at any version query but an exact one, nor
-// by apt without an exact version (DESIGN.md section 17). Nothing names QRVT_RECORDINGS outside a
+// by apt without an exact version (DESIGN.md section 17); and no step's if reads an env variable
+// that only the step's own env defines, which it would always see empty (M8). Nothing names QRVT_RECORDINGS outside a
 // comment, so CI never runs the real-device harness. YAML is checked line by line, with a shell
 // line continuation or a folded run scalar joined into one command first, which is enough for
 // workflows written by hand in this repository's style.
@@ -211,6 +212,98 @@ func stepInput(ls []string, i int, input string) (string, bool) {
 	return "", false
 }
 
+// The keys of a step that stepIfOwnEnv reads, and the env names it finds.
+var (
+	stepsKey    = regexp.MustCompile(`^\s*['"]?steps['"]?\s*:\s*$`)
+	stepIfKey   = regexp.MustCompile(`^['"]?if['"]?\s*:\s*(.*)$`)
+	stepEnvKey  = regexp.MustCompile(`^['"]?env['"]?\s*:\s*(.*)$`)
+	envName     = regexp.MustCompile(`^\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?\s*:`)
+	flowEnvName = regexp.MustCompile(`(?:^|[{,])\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?\s*:`)
+	// envRead is a read of the env context in an expression, env.X or env['X'].
+	envRead = regexp.MustCompile(`\benv\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\])`)
+)
+
+// workflowSteps returns the steps of every steps: list in a workflow or action file, each as the
+// indices of its non-blank, non-comment lines, the first being the line of its dash.
+func workflowSteps(ls []string) [][]int {
+	var steps [][]int
+	in, base, item := false, 0, -1 // inside a steps list, the steps key's column, the dashes' column
+	for i, l := range ls {
+		code := stripComment(l)
+		if strings.TrimSpace(code) == "" {
+			continue
+		}
+		ind := indentOf(code)
+		// YAML allows a list's dashes at its key's column; a line there that is not one ends it.
+		sameColumnItem := ind == base && dashItem.MatchString(code) && (item < 0 || item == base)
+		if in && ind <= base && !sameColumnItem {
+			in = false
+		}
+		if !in {
+			if stepsKey.MatchString(code) {
+				in, base, item = true, ind, -1
+			}
+			continue
+		}
+		if dashItem.MatchString(code) && (item < 0 || ind == item) {
+			item = ind
+			steps = append(steps, []int{i})
+			continue
+		}
+		if len(steps) > 0 {
+			steps[len(steps)-1] = append(steps[len(steps)-1], i)
+		}
+	}
+	return steps
+}
+
+// stepIfOwnEnv returns, for one step of workflowSteps, the index of its if line and the env names
+// its if reads that the step's own env defines. GitHub evaluates a step's if before the step's env
+// exists, so such a read is always empty.
+func stepIfOwnEnv(ls []string, step []int) (int, []string) {
+	k := keyColumn(stripComment(ls[step[0]]))
+	defined := map[string]bool{}
+	ifLine, ifText := -1, ""
+	block, envIndent := "", -1 // the step key whose nested lines are being read
+	for n, i := range step {
+		code := stripComment(ls[i])
+		if n == 0 || indentOf(code) == k {
+			block = ""
+			rest := code[min(k, len(code)):]
+			if m := stepIfKey.FindStringSubmatch(rest); m != nil {
+				ifLine, ifText, block = i, m[1], "if"
+			} else if m := stepEnvKey.FindStringSubmatch(rest); m != nil {
+				if v := strings.TrimSpace(m[1]); strings.HasPrefix(v, "{") {
+					for _, f := range flowEnvName.FindAllStringSubmatch(v, -1) {
+						defined[f[1]] = true
+					}
+				} else {
+					block, envIndent = "env", -1
+				}
+			}
+			continue
+		}
+		switch block {
+		case "if":
+			ifText += " " + strings.TrimSpace(code)
+		case "env":
+			if envIndent < 0 {
+				envIndent = indentOf(code)
+			}
+			if m := envName.FindStringSubmatch(code); m != nil && indentOf(code) == envIndent {
+				defined[m[1]] = true
+			}
+		}
+	}
+	var own []string
+	for _, m := range envRead.FindAllStringSubmatch(ifText, -1) {
+		if name := m[1] + m[2]; defined[name] {
+			own = append(own, name)
+		}
+	}
+	return ifLine, own
+}
+
 // workflowProblems returns the policy violations in one file. workflow is false for action
 // metadata files, which need pinned uses but have no permissions.
 func workflowProblems(name string, data []byte, workflow bool) []string {
@@ -381,6 +474,13 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 	}
 	if workflow && !perms {
 		add(0, "no top-level permissions")
+	}
+	for _, step := range workflowSteps(ls) {
+		line, own := stepIfOwnEnv(ls, step)
+		for _, name := range own {
+			add(line+1, "a step's if reads env.%s, which only the step's own env defines; the if is evaluated before that env "+
+				"exists, so it is always empty there: decide in an earlier step and read its output", name)
+		}
 	}
 	return probs
 }
