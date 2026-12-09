@@ -55,4 +55,10 @@ notice below.
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
+The build script of the ffmpeg module is in tools/ffmpreg (build.sh, with go-ffmpreg's licence and
+every source pinned in tools/ffmpreg/pins); each release that embeds a module built by it will carry
+its corresponding source as qrvt_<version>_ffmpreg-source.tar.gz, written by
+tools/ffmpreg/fetch-sources.sh. The x264 revision of the module embedded now, go-ffmpreg's own
+build, could not be determined.
+
 Go module dependencies keep their own licences; see go.mod for the list.

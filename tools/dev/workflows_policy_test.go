@@ -245,9 +245,10 @@ scan:
 }
 
 // SECURITY.md section 8 once said the repository contains the script that rebuilds the embedded
-// ffmpeg from source; it does not (M8 writes it, and NOTICE defers it). The section says so and makes
-// the script a release prerequisite: no v* tag before it exists.
-func TestSecurityFfmpegScriptNotClaimed(t *testing.T) {
+// ffmpeg from source, before it did (M7's review); M8 wrote it, in tools/ffmpreg. The section now
+// says the script exists, what it pins and how a candidate module is compared, that it has not yet
+// been run, and keeps the release prerequisite; it no longer says the script is missing.
+func TestSecurityFfmpegScript(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "SECURITY.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -258,10 +259,13 @@ func TestSecurityFfmpegScriptNotClaimed(t *testing.T) {
 		t.Fatal("SECURITY.md has no section 8 before section 9")
 	}
 	sec := strings.Join(strings.Fields(s[i:j]), " ")
-	if strings.Contains(sec, "The repository contains the script that rebuilds") {
-		t.Error("SECURITY.md section 8 claims the ffmpeg rebuild script is in the repository")
+	if strings.Contains(sec, "is not yet in the repository") {
+		t.Error("SECURITY.md section 8 still says the ffmpeg rebuild script is not in the repository")
 	}
-	for _, want := range []string{"is not yet in the repository", "no `v*` tag is made before it exists"} {
+	for _, want := range []string{
+		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
+		"`ffmpreg-rebuild.yml`", "not yet run", "no `v*` tag is made before",
+	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)
 		}

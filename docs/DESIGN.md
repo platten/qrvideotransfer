@@ -1299,6 +1299,24 @@ budget-class camera were not filmed and are not verified on real footage.
   (`357dd97d…bc766`, `video.EngineSHA256`) before compiling it, and keeps one compiled module per
   process. A test compares the copy with the module cache's file. The compilation cache is
   `qrvt/wazero` under `os.UserCacheDir()`.
+- **Rebuild (M8).** `tools/ffmpreg` rebuilds the module from source with the same library set as
+  go-ffmpreg v0.6.22: its build scripts, vendored and changed only where a pin replaces a clone or an
+  unchecked download, its `ffmpeg.patch` unchanged, and its LICENSE. `tools/ffmpreg/pins` pins every
+  input: the `wasi-sdk-33` base image by digest, binaryen and LAME by SHA-256, and ffmpeg, x264,
+  zlib, libpng, libwebp, opus, libvpx and aom by commit (x264 at the head of its stable branch:
+  upstream clones master unpinned, and the shipped module's revision cannot be read from it).
+  `fetch-sources.sh` downloads and checks every source and builds nothing; it also writes the
+  per-release source bundle `qrvt_<version>_ffmpreg-source.tar.gz`. `build.sh [-o dir]` fetches,
+  then builds in a container whose steps after the package install have no network, and never
+  writes into `internal/video`. The digests and commits are `TO-BE-PINNED` (written without network
+  access; `tools/dev`'s `TestFfmpregPinsComplete` fails until they are filled). The
+  `ffmpreg-rebuild` workflow, started by hand only, builds and runs `TestCandidateEngine` against the
+  result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and `-buildconf`, runs the
+  behaviour and sandbox tests on the candidate, requires every committed test video to decode to the
+  same frames at the same timestamps, and reports sizes, codec and format lists and x264 output. Not
+  yet run: no container build has been allowed. The engine swap (the rebuilt module replacing the
+  embedded one, `EngineSHA256` updated, spike S1 re-measured) is the planned last commit pair of
+  M8's PR 2c, waiting on the owner's answer and a build.
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double

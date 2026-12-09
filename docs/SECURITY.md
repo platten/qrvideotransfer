@@ -225,9 +225,25 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   reports the pinned version is not used.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured.
-- The script that rebuilds the embedded ffmpeg from source is not yet in the repository; NOTICE
-  defers it, with the corresponding source and the licence notices its GPL terms require. It is a
-  release prerequisite: no `v*` tag is made before it exists (milestone M8).
+- The script that rebuilds the embedded ffmpeg from source is `tools/ffmpreg/build.sh` (milestone
+  M8). It builds go-ffmpreg v0.6.22's library set with its vendored build scripts and unchanged
+  `ffmpeg.patch`, changed only where a pin replaces an unpinned input: `tools/ffmpreg/pins` names
+  the `wasi-sdk-33` base image by digest, the binaryen and LAME downloads by SHA-256, and ffmpeg
+  n5.1.10, x264 (upstream clones master unpinned; the pin is the head of its stable branch, since
+  the shipped module's x264 revision could not be determined), zlib, libpng, libwebp, opus, libvpx
+  and aom by commit. `fetch-sources.sh` downloads every source, checks it against its pin and
+  builds nothing; it also writes the per-release source bundle. The build runs in a container whose
+  steps after the package install have no network, and never writes into `internal/video`; the
+  build tools the container installs by apt are not pinned. Every digest and commit is still
+  `TO-BE-PINNED` (written without network access), and `fetch-sources.sh` refuses to run until they
+  are filled. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
+  (`QRVT_ENGINE_CANDIDATE`, run by the hand-started `ffmpreg-rebuild.yml` workflow, which only
+  uploads an artifact): the same imports, exports and `-buildconf`, the behaviour and sandbox tests
+  passing on it, and the same frames at the same timestamps for every committed test video, with
+  sizes, codec and format lists and x264 output reported. The script has not yet run: no container
+  build has been allowed, and the embedded module is still go-ffmpreg's own build. Replacing it,
+  with `EngineSHA256` updated, is a reviewed commit after a passing comparison. It is a release
+  prerequisite: no `v*` tag is made before the script has run and its module has been compared.
 
 ## 9. Security test plan
 
