@@ -125,7 +125,7 @@ so an "RGB or CMYK" code is an 8-colour cell carrying 3 bits. That is the `color
 | Four greys | `--mode gray4` | 2 | 3.5 (section 4; `normal` re-checked at 3.6, 99.7%; `fast` and `robust` not re-derived) / 6 (`normal`; 4.8 `robust`; `fast` not established, 10 provisionally) | 8.4 | Provisional default |
 | Black and white | `--mode bw` | 1 | 2.6 / 4.8 (`normal`; 4.0 `robust`; `fast` not established; not settled by G1's one phone) | 7.3 | Most robust |
 | Eight colours | `--mode color` | 3 | 4.3 / 5.5-6 | 28 | Best when the recording bitrate is generous |
-| Eight greys, 10-bit | `--hdr` | 3 | not simulated | not simulated | Experimental; outside v1, not built |
+| Eight greys, 10-bit | `--hdr` (not in version 1; no such flag) | 3 | not simulated | not simulated | Experimental; outside v1, not built |
 
 The handheld figures for four greys were re-derived on 2026-11-18 and those for black and white
 on 2026-11-28 (section 11, condition 2). The other figures are those of the simulation of
@@ -932,8 +932,9 @@ must hold the store and the stream, and the stream again before it is written (S
 section 5 and T3; otherwise a `LimitError`). Reading stops as soon as
 every block holds K shards. Beyond `MaxSoftBytes` (256 MB) the frame with the least mean confidence
 loses its soft bits first. The stream is then reconstructed block by block, its hash checked, and
-`internal/payload` verifies and unpacks it. `--state-dir` is not built (`ErrNotImplemented`;
-outside version 1, and M8 settles how the release reports it, section 19). The encoder renders
+`internal/payload` verifies and unpacks it. A state folder is not in version 1: since M8 the
+`--state-dir` flag is removed (an unknown flag, exit 2; section 13), and the API refuses
+`DecodeOptions.StateDir` with `ErrNotImplemented`. The encoder renders
 runs of an even number of frames on one worker each, every run to its own H.264 elementary stream,
 joined by `Concat`; parity shards are kept in a file of their own beside the spooled stream.
 
@@ -1162,8 +1163,7 @@ budget-class camera were not filmed and are not verified on real footage.
   `internal/video` an encoder writes an MP4 (`-use_editlist 0`) or, for a run, an H.264 elementary
   stream (`.h264`) whose `Close` refuses an odd frame count (`ErrOddRun`); `Concat` wraps the runs
   into the MP4 with `-c copy`. The caller builds the `yuv420p` planes; input and output are tagged
-  BT.709 limited range, so ffmpeg converts nothing. `--hdr` (outside version 1, not built) would
-  use 10-bit input, encoded as High 10.
+  BT.709 limited range, so ffmpeg converts nothing.
 - **Reading.** Each worker decodes its own time slice to raw frames, without auto-rotation, brightness
   only for grey modes. Captures identify themselves, so slices overlap freely and order does not matter.
   Every codec, HEVC included, is decoded by the embedded engine inside the sandbox. That is the
@@ -1490,7 +1490,6 @@ qrvt profiles | version | completion | man
 | `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids") |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
-| `--hdr` | encode | off | Experimental 10-bit output; replaces `--mode`, and giving both is an error. Not built (`ErrNotImplemented`), outside v1 |
 | `--protection` | encode | `normal` | `fast`, `normal` or `robust` |
 | `--parity` | encode | `20` | Parity shards as a percentage of data shards, 5-100 |
 | `--cell` | encode | `4` | Cell size in pixels: 4, 8, 12 or 16. The video size is reduced to a multiple of it, and the size used is reported |
@@ -1503,13 +1502,17 @@ qrvt profiles | version | completion | man
 | `--max-size` | decode | 16 GiB | Largest total size that may be unpacked, with a unit: `B`, `K`/`KiB`, `M`/`MiB`, `G`/`GiB`, `T`/`TiB` (binary) or `kB`, `MB`, `GB`, `TB` (decimal) |
 | `--max-entries` | decode | 100,000 (`DefaultMaxEntries`), with a manifest of at most 6,710,886 bytes (`DefaultMaxManifestBytes`, 64 MiB / 10) | Largest number of manifest entries that may be unpacked, 1-1,000,000; the manifest may then hold N x 64 MiB / 1,000,000 bytes, rounded down, at most 64 MiB. A manifest over either limit fails with guidance naming this flag, unless the limits are already the format limits, which nothing raises. The size limit usually binds before the entry limit: a manifest entry takes about 150 bytes plus its path, so about 40,000 typical entries fit at the defaults (the widest manifest measured at them, empty files with names of one to four characters, held 43,026). The flag reaches extraction in M3, through the pipeline, which passes it to `internal/payload` as `UnpackOptions.MaxEntries` |
 | `--overwrite` | decode | off | Allow existing files in the output folder to be replaced |
-| `--state-dir` | decode | none | Keep progress for resuming and merging. Not built (`ErrNotImplemented`), outside v1 |
 | `--report` | decode | none | Write a JSON report of the decode |
 | `--ffmpeg` | all | `embedded` | `embedded`, `system` (`ffmpeg` and `ffprobe` from `PATH`) or the path of an `ffmpeg` (its `ffprobe` beside it, else from `PATH`). `system` and a path run outside the sandbox: for recordings the user made themselves. The help text says both |
 | HEVC fast-path flag `--unsandboxed-hevc` | decode, inspect, calibrate read | off | Decode HEVC with the pure-Go `gen2brain/h265` (section 12). For recordings the user made themselves; it runs outside the sandbox, and its memory is not bounded against a crafted stream. The help text says all three. Present only in builds with the `unsandboxedhevc` tag until the decoder's assembly can be excluded; other builds refuse it |
 | `--jobs` | all | CPU count | Worker count, 0-1024; 0 is the CPU count, reduced to fit memory |
 | `--json`, `--plain`, `--quiet`, `--verbose` | all | | Output style. `--json` excludes `--plain` and `--quiet`; `--quiet` excludes `--verbose` |
 
+- **Not in version 1 (M8).** Eight greys in a 10-bit video and a decode's state folder for
+  resuming are not built. The command line no longer offers them: `encode --hdr` and
+  `decode --state-dir` are unknown flags (exit 2), in no help text, man page or `qrvt profiles`.
+  The root API keeps `Gray8` and `DecodeOptions.StateDir`, which it refuses with
+  `ErrNotImplemented`.
 - **Dashboard.** Built with Charm v2 (bubbletea, bubbles, lipgloss): source, video and signal panels, one
   bar per stage, rate and time remaining, and on decode a block map that fills in. When output is not a
   terminal it prints plain lines; `--json` prints one JSON event per line. Plain progress lines and
@@ -1836,7 +1839,7 @@ type Profile struct {
     Width, Height int        // video pixels
     Cell          int        // 4, 8, 12 or 16
     FPS           int
-    Modulation    Modulation // Gray4, Gray2, RGB8, Gray8
+    Modulation    Modulation // Gray4, Gray2, RGB8; Gray8 is not in version 1: refused with ErrNotImplemented
     Protection    Protection // Fast, Normal, Robust
     ParityPercent int        // 5..100
 }
@@ -1858,7 +1861,7 @@ type EncodeOptions struct {
 type DecodeOptions struct {
     Recordings       []string
     OutputDir        string
-    StateDir         string
+    StateDir         string   // not in version 1: refused with ErrNotImplemented unless ""
     Passphrase       func() (string, error)
     VerifyKeys       [][]byte // non-empty: the transfer must be signed by one of these
     MaxSize          int64
@@ -1889,7 +1892,9 @@ passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupporte
 (SECURITY.md section 5) is a `*LimitError` too: its name, the value rounded up and the limit rounded
 down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
 message it keeps; before, it was returned as the engine's own error. The new sentinel
-`ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
+`ErrReportPath` is wrapped by the refusal of a report path; since M8 the refusal of a path that names
+no file also wraps the internal resolver's `payload.ErrNotAFileName`, its text unchanged (additive,
+designer's ruling). **Behaviour change, ruled by the
 designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the kernel resolves it,
 symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
 existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
@@ -2381,7 +2386,7 @@ takes seconds. Other `tools/dev` tasks: `licenses` (licence compatibility), `vul
 over the release build), `check-workflows` (the
 action-pinning and permissions policy, then actionlint), `release-snapshot` (the whole release without
 publishing, then a check that every target and package format was produced), `sign-windows` (called
-by GoReleaser), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
+by GoReleaser), `signing-mode` (the release workflow's signing modes, section 17), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
 section 13), `fuzz-corpus` (builds the committed fuzz corpora, SECURITY.md section 9.1) and
 `testvideos` (regenerates the committed synthetic "as filmed" clips and their
 manifest, or with `-o` writes every clip to a folder; section 15, test videos). Only the long
@@ -2686,10 +2691,16 @@ linux/amd64. darwin/arm64 and Windows were not run.
   were CPU-bound and parallel, at most four times that, about 2 hours; the eight are a part of
   those packages, so the expected figure is well under that, about 30 to 60 minutes. The job's
   limit, 120 minutes (the step 110, `go test` 105), caps it at the two hours allowed. The fuzz job,
-  in parallel, takes 5 minutes for each of the 13 targets, about 65 to 70 minutes with its builds
-  (300-minute limit, unchanged). So the nightly should end within about 70 minutes, and never
+  in parallel, takes 5 minutes for each of the 14 targets, about 70 to 75 minutes with its builds
+  (300-minute limit, unchanged). So the nightly should end within about 75 minutes, and never
   run past two hours on the long-only job's account; the first nightly run's real figures replace
-  this estimate.
+  this estimate. The fuzz job's 70 to 75 minutes and the nightly's about 75 are estimates too,
+  until the first nightly on main with the fourteenth target gives a measured time. The limits
+  keep ample room for that target, and neither changes: the nightly's fuzz step, 5 minutes for
+  each of the 14 targets, about 70 minutes plus builds, is about a quarter of its 280-minute limit
+  (the job 300); the pull request's short fuzz step, 10 s each, about 2.3 minutes, is far within
+  its 25-minute limit (the job 30), and the whole fuzz (short) job took 3 min 35 s with 13 targets
+  in PR #93's CI run.
   Every test that reads
   `QRVT_LONG_TESTS` (directly, or through `geomLong`, `geomLongSize`, `longTests`, `rateLong` or LDPC's `long`),
   with what only its long version asserts:
@@ -2825,7 +2836,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `BenchmarkExtractWorstCase` once on each of the five runners (SECURITY.md section 5, "Extraction
   work").
 - **Fuzz corpora** (M7's first pull request): every Fuzz target has a committed corpus, within 64
-  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 13 corpora, 37,004 bytes. They are
+  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 14 corpora, 37,300 bytes, since M8
+  added `FuzzViterbi`'s 296 (13 and 37,004 at M7). They are
   built and rebuilt with `tools/dev fuzz-corpus` (SECURITY.md section 9.1). They run as seeds in
   every test step: measured locally, pinned to 4 CPUs, they add about 5.3 s to `internal/pipeline`
   (17 entries of `FuzzDecode`, a whole decode each, about 0.3 s; skipped under race as before), and
@@ -2854,8 +2866,12 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
   command split by a line continuation or a folded run scalar before checking it, reads a quoted
   `uses` key, and sees `pull_request_target` in a flow mapping. It stays a line-based check of
-  workflows in this repository's style, not a YAML parser. release.yml installs osslsigncode, which
-  receives the Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
+  workflows in this repository's style, not a YAML parser. Since M8 it also refuses a step's `if`
+  that reads `env.X` (or `env['X']`) where only that step's own `env` defines X: GitHub evaluates
+  the `if` before the step's env exists, so it always reads empty there. release.yml's
+  osslsigncode step read one, and would, as far as GitHub documents the evaluation order, have
+  seen it empty; not observed. release.yml installs osslsigncode, which signs with the
+  Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
   tool in GOBIN the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and every task
@@ -2876,7 +2892,17 @@ linux/amd64. darwin/arm64 and Windows were not run.
   on Windows) holding the binary, LICENSE, NOTICE and README; checksums; a keyless cosign signature of
   the checksum file; an SPDX SBOM per archive; build provenance (`actions/attest`) for every file in
   the checksum file; Homebrew cask, Scoop manifest and winget pull request; deb, rpm and apk packages;
-  macOS notarisation and Windows signing. Steps whose secrets are absent are skipped. The release
+  macOS notarisation and Windows signing. Steps whose secrets are absent are skipped. **Signing
+  modes (M8, designer's ruling).** Each signing channel is all or none: release.yml's step
+  "Signing mode" (`id: signing`, no `if`, every signing secret in its env) runs `go run
+  ./tools/dev signing-mode`, which turns Windows on only when `WINDOWS_SIGN_PFX_BASE64` and
+  `WINDOWS_SIGN_PASSWORD` are both set and macOS only when all five `MACOS_*` secrets are, prints
+  both modes, and writes `windows=on|off` and `macos=on|off` to `$GITHUB_OUTPUT`; a partial set
+  is a `::error::` naming the missing secrets, never a value, and fails the release before
+  anything is built. The osslsigncode install runs on `steps.signing.outputs.windows == 'on'`
+  and receives no secret; GoReleaser gets `SIGN_WINDOWS=1` and `SIGN_MACOS=1` only when on, and
+  `.goreleaser.yaml`'s Windows post-hook and macOS notarisation test those, not the secrets'
+  names. `release-snapshot` sets both empty, so a snapshot never signs. The release
   build's Go build tags are defined once, as `RELEASE_TAGS` in `.goreleaser.yaml` (`noasm,nounsafe`),
   and `tools/dev build` uses the same set.
 - **Change logs**: every change to DESIGN, FORMAT, SECURITY or IMPLEMENTATION_PROMPT is recorded in
@@ -4088,9 +4114,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
   true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
   warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
-  output, so it stays (designer's ruling). No FORMAT change; no golden changed. **The refused
-  codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix merged):**
-  the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
+  output, so it stays (designer's ruling). **Done in M8:** payload's internal code became
+  `ReadableKey` too (M8, "Done: M8's code tidies"). No FORMAT change; no golden changed. **The
+  refused codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix
+  merged):** the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
   naming the codec, which wraps it, and the command line refuses it as input it does not read, exit
   5, as an unsupported version is, with guidance that names the codec found (quoted, cut to 32
   bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
@@ -4220,10 +4247,53 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
 M8 also takes, from M6 (owner's decision, 2026-11-30): the nightly long-test job, as CI plumbing
 (the long suite and the calibration and simulator matrices); the release surface, where the flags
 and API entry points that return `ErrNotImplemented` (`--hdr`, `--state-dir` and any others) are
-removed from help or reported as not available, whichever is additive and safe; an honest
+removed from help or reported as not available, whichever is additive and safe (done in M8's
+PR 2a: removed from the CLI); an honest
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
+- **Check NOTICE's licences against the fetched sources (designer, M8's PR 2a).** NOTICE's
+  library list (go-ffmpreg's codec libraries and the wasi-sdk-33 runtime) states each project's
+  published licence, not one read from the source built into the module. When the source bundle
+  exists, check each library's licence text against the fetched sources, including whether
+  libpng is linked and whether any of libc++ is in the module.
+- **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
+  test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
+  (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as
+  `TestLimitsDocumented` reads the exported ones (0444d41): `TestPathDepthDocumented`
+  (`internal/payload`, the 64-component path depth in its row and in "Extraction work");
+  `TestMemoryModelDocumented` (`internal/pipeline`: the vision workers' half of 640 MiB at 6 x
+  width x height bytes and 4 MiB each, the 6 workers at 3840 x 2160 and 1 at 7680 x 4320, and the
+  grid stage's 640 MiB, 600 bytes a data cell and 16 MiB); `TestFastPathLimitsDocumented`
+  (`internal/video` under the `unsandboxedhevc` tag: `fastMaxPixels`, 7680 x 4320, `fastMaxDPB`,
+  6, `video.FastPathCopySize`, 64 MiB, and `video.FastPathPictureTime`, 10 s). Each failed with
+  its documented number changed. (2) **The figures derived from the vision workers' 96 MiB cache
+  are checked** (673cee2): `TestWorkerCacheDocumented` checks section 5's 576 MiB (the 4K
+  decode's workers times the 96), 480 MiB (those workers times the 79.6 MiB measured, to 10 MiB)
+  and 560 MiB (16 workers, which `decodeWorkers` allows at 1920 x 1080, times the 35 MiB
+  measured), and section 9.5's 40 MiB (half the 79.6, to 10 MiB), 240 MiB (the 4K workers times
+  40) and about 2.1 GiB (the 1,917 MiB measured with a full store at the grid-cell limit plus the
+  240, to a tenth of a GiB, the same figure in sections 5 and 9.5). The 79.6 and 35 MiB and the
+  1,917 MiB are measurements, not derivable from the 96 MiB: the test reads them as stated, holds
+  each worker figure within the 96 and checks what is derived from them. (3) **`FuzzViterbi`**
+  (`internal/fec/conv`, 7653e32): arbitrary soft bits, odd lengths included; no panic, len/2
+  output bits, each 0 or 1, the last 6 zero, and the decoded message's clean code decodes back to
+  it; a committed seed corpus of 4 entries, 296 bytes, within the budget of section 9.1 (no budget
+  change). It failed on every seed of two soft bits or more with the traceback started from a state
+  other than 0. (4) **`checkReport`'s unreachable case is gone** (ab14ce5, c909d38):
+  `payload.ResolveBeside` returns `ErrInsideFolder` or `ErrNotAFileName` only, so every error but
+  the first is now refused
+  as naming no file, with the same text, wrapping the resolver's error (additive: `errors.Is`
+  now also finds `payload.ErrNotAFileName`); the third case, which returned any other resolver
+  error unwrapped, is gone, and a new resolver error is still refused
+  (`TestCheckReportResolveErrors`). (5) **One rune-boundary cut** (4540926, 35e572a):
+  `video.QuoteCodec` quotes a codec name cut to 32 bytes on a character boundary, used by the
+  root's `quoteCodec` and the command line's `codecGuidance` (`TestQuoteCodec`; the codec tests
+  unchanged). (6) **One readable-key warning code** (6ba853a, 5f051f7; designer's ruling, option
+  (ii)): payload's internal `WarnKeyReadable`, `KeyReadable`, became `WarnReadableKey`,
+  `ReadableKey`, the code the command line makes public in `--json` (M7's CLI fix review left them
+  different). Only payload's own tests call `ReadPrivateKeyFile`, so no output changed, and the
+  public code is unchanged (`TestKeyFilePermissions`).
 - **Performance, noted and not tuned (from M7's measurements, designer's ruling).** An ordinary
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
@@ -4269,9 +4339,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   which process the sampler read in a failing run (for example by logging the sampled pid's
   executable and parent beside the figure), then fix the sampler and assert the bound under race
   again.
-- **M8 tidy: the rune-boundary cut is written twice (from the CLI fix pull request's review, L4).**
-  Cutting a codec name to 32 bytes on a character boundary is written in the root's `errors.go`
-  (`quoteCodec`) and again in `internal/cli/errors.go` (`codecGuidance`); one shared helper would do.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
@@ -4324,15 +4391,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   nightly job on ubuntu-24.04 alone (section 17): macOS and Windows run the always-on set, which
   holds the same bounds at the smaller sizes; the long sizes' memory and time are Linux figures
   and `TestFoldersWorstCaseLong` is Linux-only by its build constraint.
-- **M8 tidy: pin the unpinned limits of SECURITY.md section 5 (from M7's exit).**
-  `TestLimitsDocumented` reads back the exported limits the root package can reach; these are
-  stated but not read back against the code: the unexported path depth (64 components); the grid
-  stage's 600 bytes a data cell and 16 MiB; `fastMaxPixels` and `fastMaxDPB` (7680 x 4320 and 6
-  pictures, under the `unsandboxedhevc` tag); the vision workers' sentence (640 MiB, about 6 x
-  width x height and 4 MiB a worker); and the exported `video.FastPathCopySize` (twice the input
-  plus 64 MiB) and `video.FastPathPictureTime` (10 s), which exist only under the
-  `unsandboxedhevc` tag, so the root test cannot reach them (a tagged test in `internal/video`
-  could).
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
   brand in the instructions for what to record.
@@ -4341,12 +4399,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
-- **M8 tidy: Viterbi has no fuzz target of its own (from M7's exit).** It is exercised only
-  through `FuzzDecodeHeader`, while SECURITY.md section 9.1's row names Viterbi and LDPC decoding
-  from arbitrary soft bits.
-- **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
-  review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
-  fix PR left it uncovered and explained.
 - **M8 tidy: the long-security step keeps only filtered lines of a failing log (from M8's CI
   hygiene review, N2).** The nightly's "Long-only security tests" step prints only the lines its
   grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
@@ -4363,6 +4415,21 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
   Windows race step failed before any test"). So far it has happened once, in one `-full` pass,
   and the rerun passed. Record further occurrences here.
+- **M8 tidy: run `TestNightlyLongSecurityStepRuns`' script under a minimal, explicit environment
+  (from the review of M8's first pull request).** The test passes the developer's whole
+  environment through (`os.Environ()`), so an exported `status` variable in a developer's shell
+  would change the script's `${status:-0}` and could fail the clean case; it can never make a bad
+  case pass. Run the script under a minimal, explicit environment instead. No change in that pull
+  request (designer's ruling).
+- **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
+  request).** Its round trip checks the decoder against its own output, so a traceback fault the
+  decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
+  today). A check that holds for any maximum-likelihood decoder: the re-encoded output must
+  correlate with the input soft bits at least as well as the all-zero message's codeword does.
+- **M8 tidy: the path-depth refusal's text names 64 as a literal (from the same review).**
+  `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
+  `maxComponents`, so a change of the constant would leave the message wrong; the documented
+  number is pinned by `TestPathDepthDocumented`, the message is not.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -4374,10 +4441,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   bumped (M7's review fixes).** `allocBytes` and `allocPtrBytes` copy the runtime's size classes
   and its 8-byte malloc header for pointer-holding objects over 512 bytes; a toolchain that changes
   either changes what the soft-bit store's records and soft bits really hold.
-- **M8 tidy: the figures derived from the vision workers' 96 MiB cache are not pinned (M7's review
-  fixes).** `TestWorkerCacheDocumented` pins the 96 MiB of SECURITY.md section 5, but not what is
-  derived from it there (576, 480 and 560 MiB) or in section 9.5 (40 and 240 MiB, and the process
-  figure of about 2.1 GiB); a change to the cache figure must update them by hand.
 - **Main red at a61ce43 (2026-12-02): a setup-script test, not the product.** Main's push run
   46871795577 failed in the race step of the other packages on ubuntu-24.04-arm:
   `TestSetupShBoundedCleansUp/dash` (`tools/dev`) found a `tmp.*` folder where it expected the

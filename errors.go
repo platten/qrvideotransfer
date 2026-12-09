@@ -3,13 +3,15 @@ package qrvt
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/platten/qrvideotransfer/internal/video"
 )
 
 // Sentinel errors. Test with errors.Is.
 var (
+	// ErrNotImplemented: the options ask for a feature not in version 1, such as Profile.Modulation
+	// Gray8 or a non-empty DecodeOptions.StateDir; the command line offers neither (M8).
 	ErrNotImplemented = errors.New("qrvt: not implemented yet")
 	// ErrNoCalibrationPlan: no step of the calibration video fits the monitor resolution given
 	// (DESIGN.md section 13: no cell of 4, 8, 12 or 16 pixels divides it into a grid of at least
@@ -140,17 +142,9 @@ func (e *UnsupportedCodecError) Error() string {
 func (e *UnsupportedCodecError) Unwrap() error { return e.cause }
 
 // quoteCodec quotes a codec name taken from a recording for a message: Go-quoted, so control
-// characters are escaped, and cut to 32 bytes on a character boundary.
-func quoteCodec(codec string) string {
-	if len(codec) > 32 {
-		i := 32
-		for i > 0 && !utf8.RuneStart(codec[i]) {
-			i--
-		}
-		codec = codec[:i]
-	}
-	return strconv.Quote(codec)
-}
+// characters are escaped, and cut to 32 bytes on a character boundary (video.QuoteCodec, which the
+// command line's guidance uses too).
+func quoteCodec(codec string) string { return video.QuoteCodec(codec) }
 
 // CalibrationReason says why [AnalyzeCalibration] found no calibration video it could measure.
 type CalibrationReason uint8

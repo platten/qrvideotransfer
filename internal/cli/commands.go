@@ -305,7 +305,7 @@ func profilesText() string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\nModes (--mode): gray4 (default; four greys, 2 bits per cell), bw (black and white, 1 bit, half of gray4), " +
-		"color (eight colours, 3 bits, one and a half times gray4); --hdr: eight greys in a 10-bit video (experimental)\n")
+		"color (eight colours, 3 bits, one and a half times gray4)\n")
 	b.WriteString("Protection (--protection): fast (LDPC rate 5/6, 192-byte shards), normal (default; 3/4, 128-byte shards), " +
 		"robust (1/2, 64-byte shards)\n")
 	b.WriteString("Frame rates (--fps): 12 (default), 30 or 60, or any rate from 1 to 240\n")

@@ -129,6 +129,13 @@ Implementation defaults, each a named constant with a test that exceeds it:
 | HEVC fast path (opt-in only): copy size | Twice the input file's size plus 64 MiB for the copy instance's temporary directory (`video.FastPathCopySize`), checked once a second; beyond it the copy is cancelled and the decode stops with an error naming the limit. A legitimate copy is smaller than the input, plus about 70 bytes of timestamps per picture |
 | HEVC fast path (opt-in only): decode time | 10 s per picture, counted from its first slice (`video.FastPathPictureTime`). The decoder cannot be cancelled, so at the first picture that exceeds the limit the whole decode stops with an error naming the limit; no abandoned decoder is left running while work continues. Does not apply to the default path |
 
+The table's figures are read back from this section and compared with the code, so that neither can
+change without the other: the exported limits by the root package's `TestLimitsDocumented`, and, in
+their own packages, the path depth (`TestPathDepthDocumented`), the vision workers' and the grid
+stage's memory model (`TestMemoryModelDocumented`), the vision workers' cache and what is derived from
+it here and in section 9.5 (`TestWorkerCacheDocumented`), and the HEVC fast path's limits
+(`TestFastPathLimitsDocumented`, under the `unsandboxedhevc` tag) (M8).
+
 A decode that reaches a limit stops with an error that names the limit and, where one exists, the flag
 that raises it. Two limits have a flag in version 1: the unpacked size (`--max-size`) and the manifest
 (`--max-entries`, up to 1,000,000 entries and 64 MiB). Every limit is a `LimitError` of the root
@@ -212,19 +219,27 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   `write-all` at the top or in a job; never run on `pull_request_target`; and never expose
   secrets to pull requests from forks: no workflow runs on `workflow_run`, `issue_comment`,
   `issues`, `discussion`, `discussion_comment`, `fork` or `watch`, which run with the
-  repository's secrets on an event any user, or a fork's pull request run, can cause. All of this
+  repository's secrets on an event any user, or a fork's pull request run, can cause. No step's
+  `if` reads an env variable that only the step's own env defines, which it would always see
+  empty (M8: release.yml's osslsigncode step read one, and would, as far as GitHub documents the
+  evaluation order, have seen it empty; not observed). All of this
   is checked by the workflow policy (`go run ./tools/dev check-workflows`, and in every
   `go test ./...`). It is a line-based check of workflows written by hand in this repository's
   style, not a YAML parser.
-- The release job installs osslsigncode, which receives the Authenticode certificate, from a
-  pinned Ubuntu package downloaded and checked against its SHA-256, not from the runner's apt.
+- The release job installs osslsigncode, which signs with the Authenticode certificate, from a
+  pinned Ubuntu package downloaded and checked against its SHA-256, not from the runner's apt,
+  and only when Windows signing is on; the install step itself receives no secret.
 - The developer tools pinned in `tools/dev` (golangci-lint, GoReleaser, syft, actionlint,
   go-licenses, govulncheck) are used only as installed by `install-tools`: a release archive
   checked against its pinned SHA-256, or a `go install` at the pinned version, with the installed
   binary's SHA-256 recorded beside it and checked at each use. A binary on PATH that merely
   reports the pinned version is not used.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
-  notarised and Windows binaries signed when the certificates are configured.
+  notarised and Windows binaries signed when the certificates are configured. Each channel's
+  secrets are all or none (M8): the release workflow's first signing step, `go run ./tools/dev
+  signing-mode`, turns Windows signing on only with both of its secrets and macOS signing only
+  with all five of its, and fails the release on a partial set, naming the missing secrets and
+  never a value; later steps and GoReleaser (`SIGN_WINDOWS`, `SIGN_MACOS`) read its outputs.
 - The script that rebuilds the embedded ffmpeg from source is `tools/ffmpreg/build.sh` (milestone
   M8). It builds go-ffmpreg v0.6.22's library set with its vendored build scripts and unchanged
   `ffmpeg.patch`, changed only where a pin replaces an unpinned input: `tools/ffmpreg/pins` names
@@ -272,7 +287,7 @@ target has a committed corpus (M7) under its package's `testdata/fuzz/<Target>/`
 every `go test` and by the fuzz runs. The budget: at most 64 KiB per target and 1 MiB in all,
 counted in bytes of file content; `tools/dev`'s `TestFuzzCorpusBudget` fails a target without a
 corpus and either limit exceeded. At M7 the 13 corpora held 37,004 bytes, the largest 9,441
-(`FuzzFastPathNAL`). The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
+(`FuzzFastPathNAL`); M8 added `FuzzViterbi`'s, so 14 corpora hold 37,300 bytes. The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
 one fuzzing run from its seeds and committed corpus, with the fuzzer's cache in a fresh temporary
 folder, so that it holds only the inputs that run kept for new coverage, minimised by the fuzzer;
 the smallest are added, ties by name, while the target stays within `-budget` (32 KiB by default,
@@ -287,7 +302,7 @@ it is a finding, reported and ruled before anything changes, not committed as a 
 | --- | --- |
 | Header decoding from arbitrary soft bits | No panic; a result only with a valid CRC |
 | Descriptor parsing and plan derivation | No panic; no allocation before validation. Asserted in bytes allocated (`TestDescriptorNoAllocBeforeValidation`, and in `FuzzParseDescriptor` for every input), on the hostile descriptors and on descriptors claiming each field's largest value: refusing allocates at most 1 KiB (the error), accepting nothing, and an accepted descriptor's plan at most its shard order, 4 (K + M) bytes, plus 16 KiB |
-| Viterbi and LDPC decoding from arbitrary soft bits | No panic; terminates within the iteration cap |
+| Viterbi and LDPC decoding from arbitrary soft bits (Viterbi: `FuzzViterbi` in `internal/fec/conv`, M8; before, only through the header's target) | No panic; terminates within the iteration cap. Viterbi has no iterations, one trellis step per two soft bits; `FuzzViterbi` also requires half as many output bits as soft bits, the last 6 zero, and the decoded message's own code to decode back to it |
 | Calibration plan recovery from arbitrary frame headers (`FuzzRecoverPlan` in `internal/calib`, DESIGN.md section 13) | No panic; a header is accepted only as a frame of the plan returned: the plan `NewPlan` gives for grid x cell, which shows that segment, whose header for that frame index is the header given; every refusal wraps `ErrNotCalibration`. The work is bounded by the plan's 36 slots, whatever the header claims, and nothing is allocated per pixel |
 | Stream header, manifest and key-file parsing | No panic; rejects everything FORMAT.md forbids |
 | Unpacking arbitrary archive bytes into a temporary root | No file created outside the root; no panic |

@@ -244,6 +244,112 @@ scan:
 	}
 }
 
+// A step's if is evaluated before the step's own env exists, so an if that reads env.X, where X is
+// defined only in that step's env, always sees it empty: release.yml's osslsigncode step read
+// env.WINDOWS_SIGN_PFX_BASE64 that way and could never run (M8). The policy refuses it; an env.X
+// that the job or workflow defines passes.
+func TestWorkflowStepIfReadsOwnEnv(t *testing.T) {
+	steps := func(s string) string {
+		return policyHeader + "on: [push]\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    env:\n      JOBVAR: x\n    steps:\n" + s
+	}
+	for name, step := range map[string]string{
+		"bare":     "      - name: s\n        if: env.SECRET != ''\n        run: echo hi\n        env:\n          SECRET: ${{ secrets.S }}\n",
+		"wrapped":  "      - run: echo hi\n        env:\n          OTHER: 1\n          SECRET: ${{ secrets.S }}\n        if: ${{ env.SECRET != '' }}\n",
+		"quoted":   "      - if: \"env.SECRET != ''\"\n        env: {SECRET: '${{ secrets.S }}'}\n        run: echo hi\n",
+		"index":    "      - if: env['SECRET'] != ''\n        env:\n          SECRET: ${{ secrets.S }}\n        run: echo hi\n",
+		"folded":   "      - if: >-\n          github.ref == 'refs/heads/main' &&\n          env.SECRET != ''\n        env:\n          SECRET: ${{ secrets.S }}\n        run: echo hi\n",
+		"2nd step": policyCheckout + "      - if: env.SECRET\n        env:\n          SECRET: ${{ secrets.S }}\n        run: echo hi\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectProblem(t, steps(step), "env.SECRET")
+		})
+	}
+	ok := steps("      - if: env.JOBVAR != '' && steps.x.outputs.y == 'on'\n        env:\n          SECRET: ${{ secrets.S }}\n        run: echo hi\n" +
+		"      - name: next\n        env:\n          SECRET: 1\n        run: echo \"${{ env.SECRET }}\"\n" +
+		"      - if: env.SECRET2 != ''\n        run: echo hi\n      - env:\n          SECRET2: 1\n        run: echo there\n")
+	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
+		t.Errorf("an if reading the job's env, or another step's, gave problems: %q", got)
+	}
+}
+
+// releaseSteps returns release.yml's steps, each as its lines, comments removed.
+func releaseSteps(t *testing.T) [][]string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probs := workflowProblems("release.yml", b, true); len(probs) != 0 {
+		t.Errorf("release.yml breaks the workflow policy: %q", probs)
+	}
+	ls := lines(b)
+	var steps [][]string
+	for _, s := range workflowSteps(ls) {
+		var step []string
+		for _, i := range s {
+			step = append(step, stripComment(ls[i]))
+		}
+		steps = append(steps, step)
+	}
+	return steps
+}
+
+// TestReleaseSigningMode: release.yml decides which signing is on in one step, id signing, that
+// runs the signing-mode task with every signing secret in its env and no if; the steps after it
+// read its outputs, never a secret: the osslsigncode install runs if windows is on, and GoReleaser
+// gets SIGN_WINDOWS and SIGN_MACOS only when they are on.
+func TestReleaseSigningMode(t *testing.T) {
+	steps := releaseSteps(t)
+	find := func(pred func(s string) bool) (int, string) {
+		for i, st := range steps {
+			if s := strings.Join(st, "\n"); pred(s) {
+				return i, s
+			}
+		}
+		return -1, ""
+	}
+	sig, s := find(func(s string) bool { return regexp.MustCompile(`(?m)^\s+id: signing$`).MatchString(s) })
+	if sig < 0 {
+		t.Fatal("release.yml has no step with id: signing")
+	}
+	if !strings.Contains(s, "run: go run ./tools/dev signing-mode") {
+		t.Errorf("the signing step does not run the signing-mode task:\n%s", s)
+	}
+	if regexp.MustCompile(`(?m)^\s+(- )?if:`).MatchString(s) {
+		t.Errorf("the signing step has an if:\n%s", s)
+	}
+	for _, secret := range append(append([]string{}, windowsSigningSecrets...), macosSigningSecrets...) {
+		if !strings.Contains(s, "          "+secret+": ${{ secrets."+secret+" }}") {
+			t.Errorf("the signing step's env lacks %s", secret)
+		}
+	}
+	inst, s := find(func(s string) bool { return strings.Contains(s, "- name: Install osslsigncode") })
+	if inst < 0 {
+		t.Fatal("release.yml has no Install osslsigncode step")
+	}
+	if !strings.Contains(s, "        if: steps.signing.outputs.windows == 'on'") {
+		t.Errorf("the osslsigncode step does not run on the signing step's windows output:\n%s", s)
+	}
+	if strings.Contains(s, "secrets.") {
+		t.Errorf("the osslsigncode step receives a secret it does not use:\n%s", s)
+	}
+	gr, s := find(func(s string) bool { return strings.Contains(s, "uses: goreleaser/goreleaser-action@") })
+	if gr < 0 {
+		t.Fatal("release.yml has no GoReleaser step")
+	}
+	for _, want := range []string{
+		"SIGN_WINDOWS: ${{ steps.signing.outputs.windows == 'on' && '1' || '' }}",
+		"SIGN_MACOS: ${{ steps.signing.outputs.macos == 'on' && '1' || '' }}",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("the GoReleaser step's env lacks %s", want)
+		}
+	}
+	if sig > inst || sig > gr {
+		t.Errorf("the signing step (%d) comes after the steps that read it (%d, %d)", sig, inst, gr)
+	}
+}
+
 // releasePrerequisite is the release prerequisite of the ffmpeg rebuild, as SECURITY.md section 8
 // and REVIEW.md state it (designer's ruling, M8 PR 2c).
 const releasePrerequisite = "no `v*` tag is made before the script has run, its module has been compared, " +

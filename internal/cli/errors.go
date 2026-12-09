@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
-	"unicode/utf8"
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/frame"
@@ -165,9 +163,6 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		g = "This part of qrvt is not implemented yet in this build."
 	case errors.Is(err, context.Canceled):
 		g = "Stopped."
-		if o != nil && o.StateDir != "" {
-			g = "Stopped. Progress is kept in --state-dir: run the same command again to resume."
-		}
 	default:
 		return err
 	}
@@ -178,15 +173,8 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 // (b), M7): the codec found, quoted and cut to 32 bytes, as it comes from the file; that qrvt reads
 // H.264 and HEVC only; and to record with a camera setting that gives one of them.
 func codecGuidance(codec string) string {
-	if len(codec) > 32 {
-		i := 32
-		for i > 0 && !utf8.RuneStart(codec[i]) {
-			i--
-		}
-		codec = codec[:i]
-	}
 	return fmt.Sprintf("The recording's video is in the codec %s; qrvt reads H.264 and HEVC recordings only. Nothing was written. "+
-		"Change the camera's recording format to one that gives H.264 or HEVC video, and record again.", strconv.Quote(codec))
+		"Change the camera's recording format to one that gives H.264 or HEVC video, and record again.", video.QuoteCodec(codec))
 }
 
 // sizeText writes a byte count for a person: the bytes, and in KiB, MiB or GiB from 1 KiB.
@@ -230,8 +218,6 @@ func shortGuidance(e *qrvt.NotEnoughDataError, last *qrvt.Stats, o *qrvt.DecodeO
 	switch {
 	case inspect:
 		more, again = "Record at least one whole loop in one recording and run qrvt inspect on it.", "qrvt inspect"
-	case o != nil && o.StateDir != "":
-		more = "Record one more loop and decode it with the same --state-dir."
 	case o != nil && len(o.Recordings) == 1:
 		more = "Record one more loop and pass both files to qrvt decode."
 	}
