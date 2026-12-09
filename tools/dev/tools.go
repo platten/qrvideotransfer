@@ -126,8 +126,9 @@ var tools = []tool{
 	{
 		// Keyless signer of the release's checksum file, which GoReleaser runs from PATH; only the
 		// release workflow uses it (R6 F12, M8). Its release assets are the binaries themselves.
-		// There is no windows/arm64 binary; that platform runs the amd64 one under emulation. The
-		// checksums are placeholders until they are fetched and checked (toBePinned).
+		// windows/arm64 uses the amd64 .exe, run under emulation; whether the release has a
+		// windows-arm64 binary was not checked. The checksums match cosign's published
+		// cosign_checksums.txt, fetched and compared on 2026-12-09 (TestPinnedAssetHashes).
 		name: "cosign", version: "3.1.4", versionArgs: []string{"version"}, raw: true, releaseOnly: true,
 		checksums: ghAsset("sigstore/cosign", "v3.1.4", "cosign_checksums.txt"),
 		asset: func(goos, goarch string) string {
@@ -138,11 +139,11 @@ var tools = []tool{
 			return ghAsset("sigstore/cosign", "v3.1.4", name)
 		},
 		sha256: map[string]string{
-			"linux/amd64":   toBePinned,
-			"linux/arm64":   toBePinned,
-			"darwin/arm64":  toBePinned,
-			"windows/amd64": toBePinned,
-			"windows/arm64": toBePinned,
+			"linux/amd64":   "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa",
+			"linux/arm64":   "ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2",
+			"darwin/arm64":  "9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4",
+			"windows/amd64": "cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a",
+			"windows/arm64": "cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a",
 		},
 	},
 	{

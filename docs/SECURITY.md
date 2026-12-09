@@ -235,9 +235,11 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   archive or binary checked against its pinned SHA-256, or a `go install` at the pinned version,
   with the installed binary's SHA-256 recorded beside it and checked at each use. A binary on
   PATH that merely reports the pinned version is not used. cosign is a release tool, installed
-  only when `-only` names it. A checksum not yet recorded is the placeholder `TO-BE-PINNED`
-  (cosign's five, until they are fetched and checked): `install-tools` will not download under
-  it, and the release refuses to run while one remains.
+  only when `-only` names it; its 3.1.4 pins match cosign's published `cosign_checksums.txt`,
+  fetched and compared on 2026-12-09, and windows/arm64 uses the amd64 `.exe` (whether a
+  windows-arm64 binary exists was not checked). A checksum not yet recorded is the placeholder
+  `TO-BE-PINNED`: `install-tools` will not download under it, and the release refuses to run
+  while one remains.
 - The release workflow installs GoReleaser, syft and cosign that way (M8, R6 F12): no action
   downloads them (it used goreleaser-action and cosign-installer, whose downloads nothing in the
   workflow checked), and `go run ./tools/dev release` runs GoReleaser only from the stamped copy,

@@ -1,0 +1,1 @@
+Section 17 (M8): cosign's TO-BE-PINNED checksums are filled on 2026-12-09 from one pinned-asset fetch whose every download matched cosign's published cosign_checksums.txt; whether a windows-arm64 binary exists was not checked.

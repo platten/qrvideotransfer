@@ -2904,8 +2904,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
   them, and runs `goreleaser release --clean`. cosign 3.1.4 is pinned in `tools/dev` from its
   release's binaries (not archives; windows/arm64 takes the amd64 binary, under emulation), as a
   release tool that `install-tools` and `check-tools` take only when `-only` names it, so no
-  developer's install needs it. Its five checksums are the placeholder `TO-BE-PINNED` until they
-  are fetched and checked on a machine with the network: the always-on pin test accepts 64 hex
+  developer's install needs it. Its five checksums were the placeholder `TO-BE-PINNED` until they
+  were fetched and checked on a machine with the network (filled on 2026-12-09, each matching
+  cosign's published `cosign_checksums.txt`; whether a windows-arm64 binary exists was not
+  checked). A placeholder is handled so: the always-on pin test accepts 64 hex
   digits or exactly that placeholder, `TestToolPinsComplete` skips while one remains and lists
   them, `install-tools` refuses to download under one, and a copy stamped under one is never used.
   They are recorded by one run of the pinned-asset check (`TestPinnedAssetHashes` with
