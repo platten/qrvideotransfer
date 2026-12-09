@@ -534,9 +534,15 @@ func checkWorkflows(args []string) error {
 	return run(env, p, lintArgs...)
 }
 
+// shellcheckOptions turns on shellcheck's optional SC2312 (check-extra-masked-returns): a command
+// substitution inline in another command's arguments, whose exit status that command masks, as in
+// test "$(cmd)" = x or grep -q x <<< "$(cmd)". actionlint runs shellcheck in the environment it was
+// given, and shellcheck reads SHELLCHECK_OPTS from it.
+const shellcheckOptions = "SHELLCHECK_OPTS=--enable=check-extra-masked-returns"
+
 // actionlintCommand returns the environment and arguments with which check-workflows runs
 // actionlint: the pinned shellcheck that install-tools verified, by path, so that the shell checks
-// never depend on a shellcheck found on PATH.
+// never depend on a shellcheck found on PATH, with SC2312 on.
 func actionlintCommand(shellcheck string) (env, args []string) {
-	return nil, []string{"-shellcheck", shellcheck}
+	return []string{shellcheckOptions}, []string{"-shellcheck", shellcheck}
 }
