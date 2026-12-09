@@ -3,9 +3,9 @@ package qrvt
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/platten/qrvideotransfer/internal/video"
 )
 
 // Sentinel errors. Test with errors.Is.
@@ -140,17 +140,9 @@ func (e *UnsupportedCodecError) Error() string {
 func (e *UnsupportedCodecError) Unwrap() error { return e.cause }
 
 // quoteCodec quotes a codec name taken from a recording for a message: Go-quoted, so control
-// characters are escaped, and cut to 32 bytes on a character boundary.
-func quoteCodec(codec string) string {
-	if len(codec) > 32 {
-		i := 32
-		for i > 0 && !utf8.RuneStart(codec[i]) {
-			i--
-		}
-		codec = codec[:i]
-	}
-	return strconv.Quote(codec)
-}
+// characters are escaped, and cut to 32 bytes on a character boundary (video.QuoteCodec, which the
+// command line's guidance uses too).
+func quoteCodec(codec string) string { return video.QuoteCodec(codec) }
 
 // CalibrationReason says why [AnalyzeCalibration] found no calibration video it could measure.
 type CalibrationReason uint8
