@@ -2882,9 +2882,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
     anything on macOS (amd64 or arm64), running the windows/arm64 binaries, native arm64 timing on
     the arm runners, race runs on linux/arm64 and darwin, and `internal/video`'s race tests on
     Windows. The task prints this list.
-- **Docs**: a website built from `docs/` and published to GitHub Pages on each release
-  (`pages.yml`, a skeleton until M8), containing the user guide, this design, the format specification
-  and an architecture guide.
+- **Docs**: a website built from the user guide (`docs/guide/`) and a landing page (`docs/site/`)
+  by `go run ./tools/dev site`, linking to this design, the format specification and the security
+  document on GitHub. Publication to GitHub Pages (`pages.yml`) is off until the owner enables it.
 
 GoReleaser was chosen because it covers every channel above in one configuration; the alternative is
 writing each package format by hand.
