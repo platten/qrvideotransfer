@@ -1,0 +1,40 @@
+# The engine build: go-ffmpreg v0.6.22's build/build.dockerfile, changed only where pins replace
+# unpinned inputs. The base image is named by digest (tools/ffmpreg/pins), and the sources come
+# from /sources, fetched and checked by fetch-sources.sh, instead of being cloned or downloaded
+# here. Every step after the package install runs with no network.
+#
+# The packages installed by apt are not pinned: they are build tools (none is linked into the
+# module), and their versions are whatever the base image's distribution serves on the day.
+FROM ghcr.io/webassembly/wasi-sdk:wasi-sdk-33@sha256:TO-BE-PINNED AS build
+
+# Install
+# dependencies
+RUN set -x; \
+    apt-get update && \
+    apt-get install -y curl \
+                       git \
+                       nasm \
+                       pkg-config \
+                       cmake \
+                       wget \
+                       libncurses-dev
+
+# Copy over
+# scripts, and the pinned sources.
+COPY environ ffmpeg.patch install_binaryen.sh build_*.sh /
+COPY sources /sources
+
+# Run dep build scripts
+RUN --network=none /install_binaryen.sh
+RUN --network=none /build_zlib.sh
+RUN --network=none /build_png.sh
+RUN --network=none /build_x264.sh
+RUN --network=none /build_webp.sh
+RUN --network=none /build_mp3.sh
+RUN --network=none /build_opus.sh
+RUN --network=none /build_vpx.sh
+RUN --network=none /build_av1.sh
+#RUN /build_jxl.sh
+
+# Perform the build!
+RUN --network=none /build_ffmpeg.sh
