@@ -19,10 +19,10 @@ import (
 // cancelled only for pull requests; and no tool is installed at @latest, by a run line or by an
 // action known to do so, nor by go install, run or get at any version query but an exact one, nor
 // by apt without an exact version (DESIGN.md section 17); and no step's if reads an env variable
-// that only the step's own env defines, which it would always see empty (M8). Nothing names QRVT_RECORDINGS outside a
-// comment, so CI never runs the real-device harness. YAML is checked line by line, with a shell
-// line continuation or a folded run scalar joined into one command first, which is enough for
-// workflows written by hand in this repository's style.
+// that only the step's own env defines, which it would always see empty (M8). Nothing names
+// QRVT_RECORDINGS outside a comment, so CI never runs the real-device harness. YAML is checked line
+// by line, with a shell line continuation or a folded run scalar joined into one command first,
+// which is enough for workflows written by hand in this repository's style.
 
 // actionRef is a `uses:` reference pinned by commit, with the version its comment claims.
 type actionRef struct{ repo, sha, version, where string }
