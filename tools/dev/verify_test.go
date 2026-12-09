@@ -1,0 +1,167 @@
+package main
+
+// Tests of the release's verify job tasks (RA's "release.yml runs no tests", M8): ci-result, which
+// requires the tagged commit's `ci result` check run to have succeeded, check-pins, which refuses
+// to release while a pin is still a placeholder, and check-dist.
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const verifySHA = "0123456789abcdef0123456789abcdef01234567"
+
+// checkRunsJSON is a REST check-runs response holding the given runs, each
+// "name|head_sha|status|conclusion|started_at|id".
+func checkRunsJSON(runs ...string) []byte {
+	var items []string
+	for _, r := range runs {
+		f := strings.Split(r, "|")
+		conclusion := "null"
+		if f[3] != "" {
+			conclusion = `"` + f[3] + `"`
+		}
+		items = append(items, fmt.Sprintf(`{"id":%s,"name":%q,"head_sha":%q,"status":%q,"conclusion":%s,"started_at":%q}`,
+			f[5], f[0], f[1], f[2], conclusion, f[4]))
+	}
+	return []byte(fmt.Sprintf(`{"total_count":%d,"check_runs":[%s]}`, len(runs), strings.Join(items, ",")))
+}
+
+func TestCIResultParse(t *testing.T) {
+	const t1, t2, t3 = "2026-12-09T10:00:00Z", "2026-12-09T11:00:00Z", "2026-12-09T12:00:00Z"
+	other := "0000000000000000000000000000000000000000"
+	cases := []struct {
+		name string
+		body []byte
+		want string // the conclusion; "" for an error
+		err  string
+	}{
+		{"success", checkRunsJSON("ci result|"+verifySHA+"|completed|success|"+t1+"|1"), "success", ""},
+		{"failure", checkRunsJSON("ci result|"+verifySHA+"|completed|failure|"+t1+"|1"), "failure", ""},
+		{"missing", checkRunsJSON("check (ubuntu-24.04)|"+verifySHA+"|completed|success|"+t1+"|1"), "", "no ci result check run"},
+		{"empty", []byte(`{"total_count":0,"check_runs":[]}`), "", "no ci result check run"},
+		{"other commit", checkRunsJSON("ci result|"+other+"|completed|success|"+t1+"|1"), "", "no ci result check run"},
+		{"rerun passed", checkRunsJSON(
+			"ci result|"+verifySHA+"|completed|failure|"+t1+"|1",
+			"ci result|"+verifySHA+"|completed|success|"+t2+"|2"), "success", ""},
+		{"rerun failed", checkRunsJSON(
+			"ci result|"+verifySHA+"|completed|success|"+t2+"|5",
+			"ci result|"+verifySHA+"|completed|failure|"+t3+"|3"), "failure", ""},
+		{"same start, higher id", checkRunsJSON(
+			"ci result|"+verifySHA+"|completed|success|"+t1+"|7",
+			"ci result|"+verifySHA+"|completed|cancelled|"+t1+"|8"), "cancelled", ""},
+		{"latest running", checkRunsJSON(
+			"ci result|"+verifySHA+"|completed|success|"+t1+"|1",
+			"ci result|"+verifySHA+"|in_progress||"+t2+"|2"), "", "in_progress"},
+		{"not json", []byte("<html>"), "", "check runs"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := ciResult(c.body, verifySHA)
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("ciResult = %q, %v; want an error containing %q", got, err, c.err)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("ciResult = %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+// TestCIResultWait: ci-result waits while the check run is missing or running (ci runs on the
+// same push to main as release-please), passes on success, fails at once on any other conclusion,
+// and fails when the wait runs out.
+func TestCIResultWait(t *testing.T) {
+	const t1 = "2026-12-09T10:00:00Z"
+	missing := checkRunsJSON()
+	running := checkRunsJSON("ci result|" + verifySHA + "|queued||" + t1 + "|1")
+	success := checkRunsJSON("ci result|" + verifySHA + "|completed|success|" + t1 + "|1")
+	failure := checkRunsJSON("ci result|" + verifySHA + "|completed|failure|" + t1 + "|1")
+	run := func(responses ...[]byte) (error, int) {
+		calls, slept := 0, time.Duration(0)
+		fetch := func() ([]byte, error) {
+			b := responses[min(calls, len(responses)-1)]
+			calls++
+			return b, nil
+		}
+		err := waitCIResult(fetch, verifySHA, 10*time.Minute, time.Minute, func(d time.Duration) { slept += d })
+		return err, calls
+	}
+	if err, calls := run(missing, running, success); err != nil || calls != 3 {
+		t.Errorf("missing, running, success: %v after %d calls; want success after 3", err, calls)
+	}
+	if err, calls := run(running, failure, success); err == nil || !strings.Contains(err.Error(), "failure") || calls != 2 {
+		t.Errorf("running, failure: %v after %d calls; want a failure at the second", err, calls)
+	}
+	if err, calls := run(running); err == nil || !strings.Contains(err.Error(), "in_progress") && !strings.Contains(err.Error(), "queued") || calls != 11 {
+		t.Errorf("always running: %v after %d calls; want to give up after 11 (10 minutes, one a minute)", err, calls)
+	}
+	fetchErr := func() ([]byte, error) { return nil, errors.New("HTTP 401") }
+	if err := waitCIResult(fetchErr, verifySHA, time.Minute, time.Minute, func(time.Duration) {}); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Errorf("a failing request gave %v", err)
+	}
+}
+
+func TestCIResultURL(t *testing.T) {
+	got, err := ciResultURL("https://api.github.com", "platten/qrvideotransfer", verifySHA)
+	want := "https://api.github.com/repos/platten/qrvideotransfer/commits/" + verifySHA + "/check-runs?check_name=ci+result&filter=all&per_page=100"
+	if err != nil || got != want {
+		t.Errorf("ciResultURL = %q, %v; want %q", got, err, want)
+	}
+	for _, bad := range [][2]string{{"platten/qrvideotransfer", "main"}, {"platten/qrvideotransfer/../x", verifySHA}, {"", verifySHA}} {
+		if u, err := ciResultURL("https://api.github.com", bad[0], bad[1]); err == nil {
+			t.Errorf("ciResultURL(%q, %q) = %q, want an error", bad[0], bad[1], u)
+		}
+	}
+}
+
+// TestCheckPins: check-pins refuses while tools/ffmpreg/pins (added by M8's next pull request)
+// holds a TO-BE-PINNED, or a tool's checksum is one; it passes when the file is absent or
+// complete and no tool pin is a placeholder.
+func TestCheckPins(t *testing.T) {
+	dir := t.TempDir()
+	pins := filepath.Join(dir, "pins")
+	pinned := []tool{{name: "a", sha256: map[string]string{"linux/amd64": strings.Repeat("0", 64)}}}
+	if err := checkPins(pins, pinned); err != nil {
+		t.Errorf("absent pins file: %v", err)
+	}
+	if err := os.WriteFile(pins, []byte("x264 1234 "+strings.Repeat("a", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPins(pins, pinned); err != nil {
+		t.Errorf("complete pins file: %v", err)
+	}
+	if err := os.WriteFile(pins, []byte("x264 1234 "+strings.Repeat("a", 64)+"\nlibvpx v1.16.0 TO-BE-PINNED\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPins(pins, pinned); err == nil || !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "libvpx") {
+		t.Errorf("a placeholder in the pins file gave %v", err)
+	}
+	unpinned := []tool{{name: "cosign", sha256: map[string]string{"linux/amd64": toBePinned}}}
+	if err := checkPins(filepath.Join(dir, "absent"), unpinned); err == nil || !strings.Contains(err.Error(), "cosign linux/amd64") {
+		t.Errorf("a placeholder tool pin gave %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "adir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPins(filepath.Join(dir, "adir"), pinned); err == nil {
+		t.Error("a pins path that cannot be read passed")
+	}
+}
+
+func TestCheckDistTask(t *testing.T) {
+	if err := checkDistTask(nil); err == nil {
+		t.Error("check-dist with no folder gave no error")
+	}
+	if err := checkDistTask([]string{t.TempDir()}); err == nil {
+		t.Error("check-dist of an empty folder passed")
+	}
+}

@@ -181,6 +181,73 @@ func TestReleaseInstallsPinnedTools(t *testing.T) {
 	}
 }
 
+// RA ("release.yml runs no tests"): a verify job runs before anything is built or published, on
+// ubuntu-24.04 with contents and checks read and no secret. It checks out the tag, requires the
+// tag's commit's `ci result` check run to have succeeded (ci-result), refuses while a pin is a
+// placeholder (check-pins) and runs the tests with the release tags as a smoke run, each step
+// with a limit. The goreleaser job needs it, and checks the real dist after the release.
+func TestReleaseVerifyJob(t *testing.T) {
+	ls := workflowLines(t, "release.yml")
+	verify := jobOf(ls, "verify")
+	if verify == nil {
+		t.Fatal("release.yml has no verify job")
+	}
+	v := strings.Join(verify, "\n")
+	for _, want := range []string{
+		"    if: github.repository == 'platten/qrvideotransfer'",
+		"    runs-on: ubuntu-24.04",
+		"    permissions:\n      contents: read\n      checks: read\n",
+	} {
+		if !strings.Contains(v, want) {
+			t.Errorf("the verify job lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"secrets.", "environment:", "write"} {
+		if strings.Contains(v, bad) {
+			t.Errorf("the verify job holds %q:\n%s", bad, v)
+		}
+	}
+	steps := stepsOf(verify)
+	ci, ciText := stepWith(steps, "go run ./tools/dev ci-result ")
+	pins, pinsText := stepWith(steps, "        run: go run ./tools/dev check-pins")
+	tst, tstText := stepWith(steps, "        run: go run ./tools/dev test")
+	if ci < 0 || pins < 0 || tst < 0 {
+		t.Fatalf("the verify job's steps: ci-result %d, check-pins %d, test %d; want all three", ci, pins, tst)
+	}
+	if !strings.Contains(ciText, "GITHUB_TOKEN: ${{ github.token }}") || !strings.Contains(ciText, `-sha "$commit"`) ||
+		!strings.Contains(ciText, `commit=$(git rev-parse "refs/tags/${TAG}^{commit}")`) {
+		t.Errorf("the ci-result step does not query the tag's commit with the job's token:\n%s", ciText)
+	}
+	if strings.Contains(tstText, "-untagged") || strings.Contains(tstText, "-race") || strings.Contains(tstText, "-long") {
+		t.Errorf("the smoke test step is not the release-tagged run:\n%s", tstText)
+	}
+	limit := regexp.MustCompile(`(?m)^        timeout-minutes: (\d+)$`)
+	for name, text := range map[string]string{"ci-result": ciText, "check-pins": pinsText, "test": tstText} {
+		if !limit.MatchString(text) {
+			t.Errorf("the %s step has no timeout-minutes", name)
+		}
+	}
+	if m := limit.FindStringSubmatch(tstText); m == nil || m[1] != "20" {
+		t.Errorf("the smoke test step's limit is %v, want 20 minutes", m)
+	}
+	if ci > tst || pins > tst {
+		t.Errorf("the tests run (step %d) before ci-result (%d) and check-pins (%d)", tst, ci, pins)
+	}
+	gr := jobOf(ls, "goreleaser")
+	if !slices.Contains(gr, "    needs: verify") {
+		t.Error("the goreleaser job does not need verify")
+	}
+	grSteps := stepsOf(gr)
+	rel, _ := stepWith(grSteps, "        run: go run ./tools/dev release\n")
+	dist, distText := stepWith(grSteps, "run: go run ./tools/dev check-dist dist")
+	if rel < 0 || dist != rel+1 {
+		t.Errorf("check-dist is step %d, want the step right after the release (%d)", dist, rel)
+	}
+	if dist >= 0 && !limit.MatchString(distText) {
+		t.Error("the check-dist step has no timeout-minutes")
+	}
+}
+
 // R6 F11: release.yml runs on a pushed v* tag and when release-please calls it with a tag input;
 // every checkout names that tag, and the check that the tag is on main reads the tag's commit,
 // never GITHUB_SHA, which is main's head in a called workflow.
