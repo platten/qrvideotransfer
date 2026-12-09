@@ -4275,10 +4275,12 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   lines that pass without it: in ci.yml's "Check the installed versions (Unix)" step, `test "$(go
   env GOVERSION)" = go1.27.4` and `test "$(zig version)" = 0.17.1`, and in nightly.yml's "Locate
   the fuzz cache", `echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"`. Those three lines now
-  assign the output first, then run test or echo on it, with the same checks. check-workflows runs actionlint with
-  `SHELLCHECK_OPTS=--enable=check-extra-masked-returns`, which the pinned shellcheck reads from
-  the environment actionlint passes on, and passes with it on. `TestShellcheckMaskedReturns` runs
-  the pinned actionlint as check-workflows does over two fixtures in
+  assign the output first, then run test or echo on it, with the same checks. check-workflows
+  runs actionlint with `SHELLCHECK_OPTS=--enable=check-extra-masked-returns`, which the pinned
+  shellcheck reads from the environment actionlint passes on, and passes with it on
+  (`TestRunActionlint` checks the command check-workflows itself runs).
+  `TestShellcheckMaskedReturns` runs the pinned actionlint as check-workflows does over two
+  fixtures in
   `tools/dev/testdata/shellcheck/`: it failed with SC2312 off (`grep -q x <<< "$(date)"`
   accepted) and passes with it on (that line refused with SC2312, the assigned form accepted). It
   needs both tools installed, so it is skipped in the `check` job, which installs neither; the
