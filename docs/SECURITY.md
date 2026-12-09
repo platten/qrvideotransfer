@@ -234,9 +234,9 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   and aom by commit. `fetch-sources.sh` downloads every source, checks it against its pin and
   builds nothing; it also writes the per-release source bundle. The build runs in a container whose
   steps after the package install have no network, and never writes into `internal/video`; the
-  build tools the container installs by apt are not pinned. Every digest and commit is still
-  `TO-BE-PINNED` (written without network access), and `fetch-sources.sh` refuses to run until they
-  are filled. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
+  build tools the container installs by apt are not pinned. Every input is pinned (2026-12-09)
+  except the base image's digest, which is still `TO-BE-PINNED` while it waits on the owner's
+  answer about container builds; `fetch-sources.sh` refuses to run until it is filled. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
   (`QRVT_ENGINE_CANDIDATE`, run by the hand-started `ffmpreg-rebuild.yml` workflow, which only
   uploads an artifact): the same imports, exports and `-buildconf`, the behaviour and sandbox tests
   passing on it, and the same frames at the same timestamps for the committed test videos (the

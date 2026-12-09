@@ -6,8 +6,10 @@ This folder rebuilds qrvt's embedded video engine, ffmpeg n5.1.10 compiled to We
 with the same libraries. Every input is pinned in `pins`. DESIGN.md section 12 ("Rebuild") and
 SECURITY.md section 8 describe it.
 
-**Not yet run.** No container build has been allowed yet. The module qrvt embeds is still
-go-ffmpreg's own build, and every digest and commit in `pins` is still `TO-BE-PINNED`.
+**Not yet run.** No container build has been allowed yet, and the module qrvt embeds is still
+go-ffmpreg's own build. Every input is pinned (2026-12-09) except the base image's digest, which
+is still `TO-BE-PINNED` while it waits on the owner's answer about container builds; until it is
+filled, `fetch-sources.sh` refuses to run.
 
 ## Files
 
@@ -39,4 +41,4 @@ go-ffmpreg's own build, and every digest and commit in `pins` is still `TO-BE-PI
 
 Upstream clones x264's master branch, unpinned. The x264 revision of the shipped module could not
 be determined: its encoder writes only "x264 - core 165", with no revision or commit. `pins` takes
-the head of x264's stable branch instead, on the day the pins are written.
+the head of x264's stable branch instead, as of 2026-12-09.

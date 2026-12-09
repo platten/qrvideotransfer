@@ -59,6 +59,24 @@ func TestParsePins(t *testing.T) {
 	}
 }
 
+// TestFfmpregSourcesPinned: every source is pinned (recorded on 2026-12-09); only the base image's
+// digest may still be the placeholder, while it waits on the owner's answer about container
+// builds. A filled git-tag pin's note names its tag as a peeled commit, and a filled download's
+// note gives its size.
+func TestFfmpregSourcesPinned(t *testing.T) {
+	for _, p := range readPins(t) {
+		switch {
+		case p.kind == "image":
+		case strings.Contains(p.pin, unpinned):
+			t.Errorf("pins line %d: %s is still %s", p.line, p.name, unpinned)
+		case p.kind == "git-tag" && !strings.Contains(p.note, "tag "+p.version+", peeled commit"):
+			t.Errorf("pins line %d: %s's note %q does not name tag %s as a peeled commit", p.line, p.name, p.note, p.version)
+		case p.kind == "file" && !regexp.MustCompile(`\bsize \d+ bytes\b`).MatchString(p.note):
+			t.Errorf("pins line %d: %s's note %q gives no size", p.line, p.name, p.note)
+		}
+	}
+}
+
 // TestFfmpregPinNotes: every download pin (kind file) carries a note saying where upstream publishes
 // a checksum or signature and whether it matched, or "first fetch, no upstream checksum"; the base
 // image's note says its digest waits on the owner's answer about container builds.
@@ -298,7 +316,8 @@ func TestFfmpregVendoredUnchanged(t *testing.T) {
 
 // TestFfmpregPinsComplete lists every pin of tools/ffmpreg/pins, and the Dockerfile's FROM digest,
 // that is still the placeholder TO-BE-PINNED, and skips while any is (designer's ruling, M8 PR 2c):
-// the pins were written without network access. TestFfmpregPinsWellFormed, always on, refuses a pin
+// since 2026-12-09 only the base image's digest, waiting on the owner's answer about container
+// builds. TestFfmpregPinsWellFormed, always on, refuses a pin
 // that is neither well formed for its kind nor exactly the placeholder, and fetch-sources.sh refuses
 // to run while any placeholder remains.
 func TestFfmpregPinsComplete(t *testing.T) {

@@ -1308,8 +1308,9 @@ budget-class camera were not filmed and are not verified on real footage.
   `fetch-sources.sh` downloads and checks every source and builds nothing; it also writes the
   per-release source bundle `qrvt_<version>_ffmpreg-source.tar.gz`. `build.sh [-o dir]` fetches,
   then builds in a container whose steps after the package install have no network, and never
-  writes into `internal/video`. The digests and commits are `TO-BE-PINNED` (written without network
-  access; `tools/dev`'s `TestFfmpregPinsComplete` fails until they are filled). The
+  writes into `internal/video`. Every input is pinned (2026-12-09) except the base image's digest,
+  which is still `TO-BE-PINNED` while it waits on the owner's answer about container builds
+  (`tools/dev`'s `TestFfmpregPinsComplete` skips until it is filled). The
   `ffmpreg-rebuild` workflow, started by hand only, builds and runs `TestCandidateEngine` against the
   result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and `-buildconf`, runs the
   behaviour and sandbox tests on the candidate, requires the committed test videos to decode to the

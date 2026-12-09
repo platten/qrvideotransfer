@@ -1,0 +1,1 @@
+Section 12 (M8's ffmpeg rebuild, PR 2c): the Rebuild item says every input is pinned (2026-12-09) except the base image's digest, which stays `TO-BE-PINNED` while it waits on the owner's answer about container builds, and that `TestFfmpregPinsComplete` skips until it is filled.

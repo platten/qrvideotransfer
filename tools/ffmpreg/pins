@@ -16,30 +16,31 @@
 # kind file:    a download, stored as <name>.tar.gz; the pin is the file's SHA-256 (64 hex).
 #
 # A pin not yet recorded is the placeholder TO-BE-PINNED: fetch-sources.sh refuses to run, and
-# tools/dev's TestFfmpregPinsComplete lists it and skips, until every one is filled. They were
-# written without network access, so none could be computed. To fill them, on a machine with
-# network:
+# tools/dev's TestFfmpregPinsComplete lists it and skips, until every one is filled. Every source
+# was pinned on 2026-12-09 (git ls-remote, and one run of ffmpreg-pins); only the base image's
+# digest is still the placeholder, waiting on the owner's answer about container builds. To fill
+# or renew a pin, on a machine with network:
 #   git ls-remote <url> refs/tags/<version> 'refs/tags/<version>^{}'   (git-tag: the peeled commit)
 #   git ls-remote <url> refs/heads/<version>                            (git: the branch head)
 #   go run ./tools/dev ffmpreg-pins -dir <folder outside the repository> (file: prints each SHA-256)
 #   the image's digest from its registry, for the tag named              (image)
 #
 # x264: upstream clones master unpinned. The shipped module's x264 revision could not be
-# determined: its encoder SEI reads "x264 - core 165" with no revision or commit. The pin is
-# TO-BE-PINNED: head of x264's stable branch on the day the pins are written.
+# determined: its encoder SEI reads "x264 - core 165" with no revision or commit. The pin is the
+# head of x264's stable branch on the day the pins were written, 2026-12-09.
 #
 # libpng is built by upstream and kept, although ffmpeg's configure does not enable it and it is
 # probably not linked. LAME's URL is upstream's sourceforge download of version 4.0; that it
 # resolves has not been checked here.
 
 wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED waits on the owner's answer about container builds
-binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz TO-BE-PINNED upstream checksum: the release's .sha256 asset beside the archive, if version_132 publishes one; not yet compared
-zlib git-tag v1.3.2 https://github.com/madler/zlib TO-BE-PINNED
-png git-tag v1.6.58 https://github.com/pnggroup/libpng TO-BE-PINNED
-x264 git stable https://code.videolan.org/videolan/x264 TO-BE-PINNED
-webp git-tag v1.6.0 https://chromium.googlesource.com/webm/libwebp TO-BE-PINNED
-lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download TO-BE-PINNED first fetch, no upstream checksum (no SHA-256 or signature known from upstream; compare any sourceforge lists)
-opus git-tag v1.6.1 https://github.com/xiph/opus TO-BE-PINNED
-vpx git-tag v1.16.0 https://chromium.googlesource.com/webm/libvpx TO-BE-PINNED
-aom git-tag v3.14.1 https://aomedia.googlesource.com/aom TO-BE-PINNED
-ffmpeg git-tag n5.1.10 https://github.com/FFmpeg/FFmpeg TO-BE-PINNED
+binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset; not fetched, so not compared
+zlib git-tag v1.3.2 https://github.com/madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 tag v1.3.2, peeled commit, ls-remote 2026-12-09
+png git-tag v1.6.58 https://github.com/pnggroup/libpng 3061454d980de7d53608f594194cfac722721d2a tag v1.6.58, peeled commit, ls-remote 2026-12-09
+x264 git stable https://code.videolan.org/videolan/x264 b35605ace3ddf7c1a5d67a2eb553f034aef41d55 head of refs/heads/stable on 2026-12-09; the shipped module's revision could not be determined
+webp git-tag v1.6.0 https://chromium.googlesource.com/webm/libwebp 4fa21912338357f89e4fd51cf2368325b59e9bd9 tag v1.6.0, peeled commit, ls-remote 2026-12-09
+lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download 3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb size 1496810 bytes; first fetch, no upstream checksum
+opus git-tag v1.6.1 https://github.com/xiph/opus 22244de5a79bd1d6d623c32e72bf1954b56235be tag v1.6.1, peeled commit, ls-remote 2026-12-09
+vpx git-tag v1.16.0 https://chromium.googlesource.com/webm/libvpx 1024874c5919305883187e2953de8fcb4c3d7fa6 tag v1.16.0, peeled commit, ls-remote 2026-12-09
+aom git-tag v3.14.1 https://aomedia.googlesource.com/aom 03087864cf4bea6abb0d28f95cf7843511413d8f tag v3.14.1, peeled commit, ls-remote 2026-12-09
+ffmpeg git-tag n5.1.10 https://github.com/FFmpeg/FFmpeg 19feb712f5c1821d8a3fa1ad63c5bd2e3b9672eb tag n5.1.10, peeled commit, ls-remote 2026-12-09
