@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -375,6 +376,50 @@ func TestNightlyLongSecurityStep(t *testing.T) {
 	} {
 		if !strings.Contains(step, line) {
 			t.Errorf("the step lacks %q", line)
+		}
+	}
+}
+
+// TestNightlyLongSecurityStepRuns runs the long-security step's script, read from nightly.yml,
+// under bash -e as the runner does, with a fake go first on PATH that prints a canned log and
+// exits with a given status: a subtest's skip, seven passes, or a failing go test must fail the
+// step, and eight clean passes must pass it.
+func TestNightlyLongSecurityStepRuns(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if runtime.GOOS == "windows" || err != nil {
+		t.Skip("needs bash, and a fake go that is a shell script")
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "nightly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	s = s[strings.Index(s, "      - name: Long-only security tests\n"):]
+	s = s[strings.Index(s, "        run: |\n")+len("        run: |\n") : strings.Index(s, "        env:\n")]
+	script := strings.ReplaceAll("\n"+s, "\n          ", "\n")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\ncat \"$FAKE_LOG\"\nexit \"$FAKE_STATUS\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pass := strings.Repeat("--- PASS: TestX (1.00s)\n", 8)
+	for _, c := range []struct {
+		name, log, status string
+		ok                bool
+	}{
+		{"subtest-skip", pass + "    --- SKIP: TestX/y (0.00s)\nok  \tx\t1s\n", "0", false},
+		{"seven", strings.Repeat("--- PASS: TestX (1.00s)\n", 7) + "ok  \tx\t1s\n", "0", false},
+		{"go-fails", pass + "FAIL\tx\t1s\n", "1", false},
+		{"clean", pass + "ok  \tx\t1s\n", "0", true},
+	} {
+		log := filepath.Join(dir, c.name+".txt")
+		if err := os.WriteFile(log, []byte(c.log), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"RUNNER_TEMP="+dir, "FAKE_LOG="+log, "FAKE_STATUS="+c.status)
+		if out, err := cmd.CombinedOutput(); (err == nil) != c.ok {
+			t.Errorf("%s: the step's exit error %v, want success %v:\n%s", c.name, err, c.ok, out)
 		}
 	}
 }
