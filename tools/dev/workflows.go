@@ -19,7 +19,8 @@ import (
 // cancelled only for pull requests; and no tool is installed at @latest, by a run line or by an
 // action known to do so, nor by go install, run or get at any version query but an exact one, nor
 // by apt without an exact version (DESIGN.md section 17); and no step's if reads an env variable
-// that only the step's own env defines, which it would always see empty (M8). Nothing names
+// that only the step's own env defines, which it would always see empty (M8); and no run script
+// holds a ${{ }} expression, which GitHub writes into the script's text (M8). Nothing names
 // QRVT_RECORDINGS outside a comment, so CI never runs the real-device harness. YAML is checked line
 // by line, with a shell line continuation or a folded run scalar joined into one command first,
 // which is enough for workflows written by hand in this repository's style.
@@ -257,6 +258,38 @@ func workflowSteps(ls []string) [][]int {
 	return steps
 }
 
+// runKey is a step's run key, with what follows it on the line.
+var runKey = regexp.MustCompile(`^['"]?run['"]?\s*:\s*(.*)$`)
+
+// runExpressions returns, for one step of workflowSteps, the indices of the lines of its run script
+// that hold a ${{ }} expression, which GitHub substitutes into the script's text before the shell
+// reads it, a shell comment's line included; a value reaches a script safely only through env.
+func runExpressions(ls []string, step []int) []int {
+	k := keyColumn(stripComment(ls[step[0]]))
+	var out []int
+	inRun := false
+	for i := step[0]; i <= step[len(step)-1]; i++ {
+		code := stripComment(ls[i])
+		if strings.TrimSpace(code) == "" && !inRun {
+			continue
+		}
+		if i == step[0] || (strings.TrimSpace(code) != "" && indentOf(code) == k) {
+			inRun = false
+			if m := runKey.FindStringSubmatch(code[min(k, len(code)):]); m != nil {
+				inRun = true
+				if strings.Contains(m[1], "${{") {
+					out = append(out, i)
+				}
+			}
+			continue
+		}
+		if inRun && strings.Contains(ls[i], "${{") {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // stepIfOwnEnv returns, for one step of workflowSteps, the index of its if line and the env names
 // its if reads that the step's own env defines. GitHub evaluates a step's if before the step's env
 // exists, so such a read is always empty.
@@ -476,6 +509,10 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 		add(0, "no top-level permissions")
 	}
 	for _, step := range workflowSteps(ls) {
+		for _, i := range runExpressions(ls, step) {
+			add(i+1, "a ${{ }} expression in a run script is written into the script's text before the shell reads it; "+
+				"pass the value through the step's env and read the variable")
+		}
 		line, own := stepIfOwnEnv(ls, step)
 		for _, name := range own {
 			add(line+1, "a step's if reads env.%s, which only the step's own env defines; the if is evaluated before that env "+

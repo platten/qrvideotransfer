@@ -68,7 +68,7 @@ func TestWorkflowPrivilegedTriggers(t *testing.T) {
 	ok := policyHeader + "on:\n  push:\n  pull_request:\n  schedule:\n    - cron: \"1 2 * * *\"\n  workflow_dispatch:\n" +
 		"  release:\n    types: [published]\n  pull_request_review:\n  merge_group:\n" +
 		"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      issues: write\n      discussions: write\n" +
-		"    steps:\n      - run: echo \"${{ github.event.issue_comment }}\"\n"
+		"    steps:\n      - run: echo \"$C\"\n        env:\n          C: ${{ github.event.issue_comment }}\n"
 	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
 		t.Errorf("allowed triggers gave problems: %q", got)
 	}
@@ -265,7 +265,7 @@ func TestWorkflowStepIfReadsOwnEnv(t *testing.T) {
 		})
 	}
 	ok := steps("      - if: env.JOBVAR != '' && steps.x.outputs.y == 'on'\n        env:\n          SECRET: ${{ secrets.S }}\n        run: echo hi\n" +
-		"      - name: next\n        env:\n          SECRET: 1\n        run: echo \"${{ env.SECRET }}\"\n" +
+		"      - name: next ${{ env.SECRET }}\n        env:\n          SECRET: 1\n        run: echo \"$SECRET\"\n" +
 		"      - if: env.SECRET2 != ''\n        run: echo hi\n      - env:\n          SECRET2: 1\n        run: echo there\n")
 	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
 		t.Errorf("an if reading the job's env, or another step's, gave problems: %q", got)
