@@ -603,6 +603,32 @@ func TestReleaseTaskChecksTheStamp(t *testing.T) {
 	}
 }
 
+// TestReleaseTaskUsesFind (N1): the release task itself, not only runRelease, uses the verifying
+// find: with unstamped GoReleaser, syft and cosign in GOBIN, each printing its pinned version, it
+// refuses and runs none of them (a find that skipped the stamp would run the fake GoReleaser,
+// which exits 0).
+func TestReleaseTaskUsesFind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as the fake tools")
+	}
+	dir := t.TempDir()
+	t.Setenv("GOBIN", dir)
+	ran := filepath.Join(t.TempDir(), "ran")
+	for _, name := range []string{"goreleaser", "syft", "cosign"} {
+		script := "#!/bin/sh\necho 'GitVersion: v" + toolNamed(name).version + "'\ntouch '" + ran + "'\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := releaseTask(nil)
+	if err == nil || !strings.Contains(err.Error(), "not installed by install-tools") {
+		t.Errorf("the release task with unstamped tools gave %v", err)
+	}
+	if _, serr := os.Stat(ran); serr == nil {
+		t.Error("the release task ran an unstamped tool")
+	}
+}
+
 func TestOsslsigncodeArgs(t *testing.T) {
 	got := strings.Join(osslsigncodeArgs("c.pfx", "p.txt", "http://ts", "in.exe", "out.exe"), " ")
 	want := "sign -pkcs12 c.pfx -readpass p.txt -n qrvt -i https://github.com/platten/qrvideotransfer -h sha256 -ts http://ts -in in.exe -out out.exe"
