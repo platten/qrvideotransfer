@@ -67,11 +67,12 @@ jobs:
         # One runner per target; macOS Intel is not supported (DESIGN.md section 17).
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    # The 2 race steps' 20 + 21 minutes + 58 for the rest (tools/dev fixedStepsBudget), 99, rounded
-    # up to 100. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
+    # The 2 race steps' 24 + 26 minutes + 59 for the rest (tools/dev fixedStepsBudget), 109, rounded
+    # up to 110. Each step's limit: the larger of 2x the slowest runner's median and 1.3x the largest
     # passing time on any runner, rounded up, at least 5 minutes; a step whose time depends on the
-    # build cache is sized from its cold case (DESIGN.md section 17).
-    timeout-minutes: 100
+    # build cache is sized from its cold case (DESIGN.md section 17; re-derived in M8 from the five
+    # runners' timings in six green runs on main, 47493406017 to 48153816134).
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,7 +115,7 @@ jobs:
       - name: Tests with coverage, other packages (Unix)
         id: cover-rest
         if: runner.os != 'Windows'
-        timeout-minutes: 22
+        timeout-minutes: 17
         shell: bash
         run: scripts/test.sh cover -part rest
       - name: Tests with coverage gate, internal/video (Unix)
@@ -125,7 +126,7 @@ jobs:
       - name: Tests with coverage, other packages (Windows)
         id: cover-rest-windows
         if: runner.os == 'Windows'
-        timeout-minutes: 22
+        timeout-minutes: 17
         shell: pwsh
         run: scripts/test.ps1 cover -part rest
       - name: Tests with coverage gate, internal/video (Windows)
@@ -138,7 +139,7 @@ jobs:
       # that ships; this step keeps the default, untagged build covered too.
       - name: Tests without the release build tags
         if: matrix.os == 'ubuntu-24.04'
-        timeout-minutes: 17
+        timeout-minutes: 19
         shell: bash
         run: scripts/test.sh -untagged
 
@@ -195,23 +196,23 @@ jobs:
       - name: Race tests, other packages (Unix)
         id: race-others
         if: runner.os != 'Windows'
-        timeout-minutes: 20
+        timeout-minutes: 24
         shell: bash
         run: scripts/test.sh -race -part others
       - name: Race tests, isolated packages (Unix)
         if: ${{ !cancelled() && runner.os != 'Windows' && steps.race-others.outcome != 'skipped' }}
-        timeout-minutes: 21
+        timeout-minutes: 26
         shell: bash
         run: scripts/test.sh -race -part isolated
       - name: Race tests, other packages (Windows)
         id: race-others-windows
         if: matrix.os == 'windows-2025'
-        timeout-minutes: 20
+        timeout-minutes: 24
         shell: pwsh
         run: scripts/test.ps1 -race -part others
       - name: Race tests, isolated packages (Windows)
         if: ${{ !cancelled() && matrix.os == 'windows-2025' && steps.race-others-windows.outcome != 'skipped' }}
-        timeout-minutes: 21
+        timeout-minutes: 26
         shell: pwsh
         run: scripts/test.ps1 -race -part isolated
 
@@ -278,7 +279,10 @@ jobs:
         shell: bash
         run: |
           export PATH="$HOME/.local/go1.27.4/bin:$HOME/.local/bin:$PATH"
-          test "$(go env GOVERSION)" = go1.27.4
+          # Each output assigned first, then compared, not substituted inline in test, whose status
+          # check-workflows' shellcheck SC2312 refuses as masked.
+          goversion=$(go env GOVERSION)
+          test "$goversion" = go1.27.4
           gopath=$(go env GOPATH)
           export PATH="$gopath/bin:$PATH"
           go run ./tools/dev check-tools # Go, git and every tool pinned in tools/dev, by version
@@ -289,7 +293,8 @@ jobs:
           grep -q libx265 <<< "$encoders"
           wasmtime_version=$(wasmtime --version)
           grep -q ' 50\.0\.1' <<< "$wasmtime_version"
-          test "$(zig version)" = 0.17.1
+          zig_version=$(zig version)
+          test "$zig_version" = 0.17.1
           if [ "$RUNNER_OS" = Linux ]; then
             command -v qemu-aarch64-static || command -v qemu-aarch64 || test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
           fi
@@ -394,12 +399,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - name: Install actionlint, go-licenses and govulncheck
+      - name: Install actionlint, shellcheck, go-licenses and govulncheck
         timeout-minutes: 5
-        run: go run ./tools/dev install-tools -only actionlint,go-licenses,govulncheck
+        run: go run ./tools/dev install-tools -only actionlint,shellcheck,go-licenses,govulncheck
 
       # Every action pinned by a commit that its version comment's tag names, top-level
-      # permissions in every workflow, no pull_request_target; then actionlint.
+      # permissions in every workflow, no pull_request_target; then actionlint, with the pinned
+      # shellcheck and its optional SC2312 on.
       - name: Workflow policy and actionlint
         timeout-minutes: 5
         run: go run ./tools/dev check-workflows -remote

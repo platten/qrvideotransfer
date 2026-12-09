@@ -571,8 +571,12 @@ func selectRuns(runs [][]string, part string) ([][]string, error) {
 // 28.0): 47.2, so 48. At M4's exit the lint and static-build steps were sized for a cold build
 // cache, from 5 to 10 minutes each, and the budget gained those 5 + 5: 58. With the race steps at
 // their limits it made 94 (15 + 21), so 95; the other packages' race step went from 15 to 20
-// minutes (designer's ruling, 2026-11-30), so 99 (20 + 21), and the job's limit is 100.
-const fixedStepsBudget = 58
+// minutes (designer's ruling, 2026-11-30), so 99 (20 + 21), and the job's limit was 100.
+// Re-derived in M8 from the five runners, without macos-26-intel (six green runs on main,
+// 47493406017 to 48153816134): ubuntu-24.04's non-race median 24.34 minutes (at most 30.4), so
+// 2 x 24.34 = 48.7, 49, and with the same 5 + 5 for the cold cache, 59; the race steps 24 + 26
+// make 109, and the job's limit is 110.
+const fixedStepsBudget = 59
 
 // checkJobLimits returns, from ci.yml, the check job's timeout-minutes and the timeout-minutes of
 // each of its race steps, in order.

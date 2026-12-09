@@ -1,0 +1,14 @@
+# The same check with the output assigned first, so that a failure of date fails the step under -e;
+# check-workflows accepts it with shellcheck's SC2312 on (TestShellcheckMaskedReturns).
+name: assigned
+on: push
+permissions:
+  contents: read
+jobs:
+  assigned:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: bash
+        run: |
+          now=$(date)
+          grep -q x <<< "$now"

@@ -128,7 +128,7 @@ type WarningCode string
 // Warning codes.
 const (
 	WarnSkippedFile   WarningCode = "SkippedFile"   // a link or special file was not packed
-	WarnKeyReadable   WarningCode = "KeyReadable"   // a private key file is readable by others
+	WarnReadableKey   WarningCode = "ReadableKey"   // a private key file is readable by others (the command line's code)
 	WarnReceiverLimit WarningCode = "ReceiverLimit" // the receiver must raise a default limit
 	WarnMTimeClamped  WarningCode = "MTimeClamped"  // a modification time outside years 0000-9999 was clamped
 )
