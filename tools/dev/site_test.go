@@ -334,6 +334,66 @@ func TestSiteOutDir(t *testing.T) {
 	}
 }
 
+// siteBlock returns the comment-stripped, non-blank lines of the block under a top-level key of a
+// workflow, such as "on:" or "permissions:".
+func siteBlock(ls []string, key string) []string {
+	var out []string
+	in := false
+	for _, l := range ls {
+		code := strings.TrimRight(stripComment(l), " ")
+		switch {
+		case code == key:
+			in = true
+		case in && code != "" && !strings.HasPrefix(code, " "):
+			return out
+		case in && code != "":
+			out = append(out, code)
+		}
+	}
+	return out
+}
+
+// TestSiteWorkflow: site.yml builds the site on manual dispatch only, with read-only contents
+// permission and no job widening it, a time limit, a checkout that keeps no credentials, and no
+// upload, deployment or secret: it publishes nothing (DESIGN.md section 17).
+func TestSiteWorkflow(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "site.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls := lines(b)
+	if got := siteBlock(ls, "on:"); len(got) != 1 || got[0] != "  workflow_dispatch:" {
+		t.Errorf("site.yml triggers %q, want workflow_dispatch only", got)
+	}
+	if got := siteBlock(ls, "permissions:"); len(got) != 1 || got[0] != "  contents: read" {
+		t.Errorf("site.yml permissions %q, want contents: read only", got)
+	}
+	var code []string
+	for _, l := range ls {
+		code = append(code, stripComment(l))
+	}
+	s := strings.Join(code, "\n")
+	if n := strings.Count(s, "permissions:"); n != 1 {
+		t.Errorf("site.yml has %d permissions keys, want the top-level one only", n)
+	}
+	for _, want := range []string{
+		"    runs-on: ubuntu-24.04\n", "    timeout-minutes: ", "          persist-credentials: false\n",
+		"        run: go run ./tools/dev site\n",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("site.yml lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"upload", "deploy", "pages", "secrets", "id-token", "write", "GITHUB_TOKEN", "github.token"} {
+		if strings.Contains(strings.ToLower(s), strings.ToLower(bad)) {
+			t.Errorf("site.yml contains %q: it must publish nothing and use no secret", bad)
+		}
+	}
+	if got := workflowProblems("site.yml", b, true); len(got) != 0 {
+		t.Errorf("site.yml breaks the workflow policy: %q", got)
+	}
+}
+
 // TestSiteTask runs the task in a repository: it writes the pages and the stylesheet into -o and
 // nothing else, and writes nothing when a page is refused.
 func TestSiteTask(t *testing.T) {
