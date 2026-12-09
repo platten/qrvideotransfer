@@ -522,6 +522,13 @@ func checkWorkflows(args []string) error {
 	if !*lint {
 		return nil
 	}
+	return runActionlint(find, run)
+}
+
+// runActionlint is check-workflows' actionlint run: it finds the pinned actionlint and shellcheck
+// with find and runs actionlint with run, as actionlintCommand builds the command. check-workflows
+// passes the real find and run; a test passes fakes, to see the command CI runs.
+func runActionlint(find func(tool) (string, error), run func(env []string, name string, args ...string) error) error {
 	p, err := find(toolNamed("actionlint"))
 	if err != nil {
 		return err

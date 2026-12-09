@@ -476,6 +476,31 @@ func TestActionlintCommand(t *testing.T) {
 	}
 }
 
+// TestRunActionlint: check-workflows' own actionlint run (runActionlint, which checkWorkflows calls
+// with the real find and run) runs the found actionlint with the found shellcheck and with
+// SHELLCHECK_OPTS, so that SC2312 reaches the real workflows and not only actionlintCommand's tests.
+func TestRunActionlint(t *testing.T) {
+	fakeFind := func(tl tool) (string, error) { return "/gobin/" + tl.name, nil }
+	var gotEnv, gotCmd []string
+	fakeRun := func(env []string, name string, args ...string) error {
+		gotEnv, gotCmd = env, append([]string{name}, args...)
+		return nil
+	}
+	if err := runActionlint(fakeFind, fakeRun); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/gobin/actionlint", "-shellcheck", "/gobin/shellcheck"}; !slices.Equal(gotCmd, want) {
+		t.Errorf("check-workflows ran %q, want %q", gotCmd, want)
+	}
+	if !slices.Contains(gotEnv, "SHELLCHECK_OPTS=--enable=check-extra-masked-returns") {
+		t.Errorf("check-workflows ran actionlint with env %q, want SC2312 (check-extra-masked-returns) enabled", gotEnv)
+	}
+	missing := func(tl tool) (string, error) { return "", errors.New(tl.name + " missing") }
+	if err := runActionlint(missing, fakeRun); err == nil {
+		t.Error("runActionlint ran with no actionlint found")
+	}
+}
+
 // TestShellcheckMaskedReturns runs the pinned actionlint as check-workflows does, with the pinned
 // shellcheck, over two fixtures: it refuses a command substitution inline in a here-string
 // (SC2312), and accepts the same check with the output assigned first. It needs both tools
