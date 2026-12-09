@@ -413,6 +413,9 @@ func (c *siteConv) list(p *sitePage, b *strings.Builder, i, kind int) (int, erro
 	return i, nil
 }
 
+// siteCentre is CSS's keyword for a centred column.
+const siteCentre = "center" //nolint:misspell // the CSS keyword, in US spelling
+
 // siteCells splits a table row into its trimmed cells, or returns nil when the row does not end
 // with '|'. As GitHub does, a '|' splits cells even inside a code span.
 func siteCells(l string) []string {
@@ -436,7 +439,7 @@ func (c *siteConv) table(p *sitePage, b *strings.Builder, i int) (int, error) {
 	for _, d := range siteCells(ls[i+1]) {
 		switch {
 		case strings.HasPrefix(d, ":") && strings.HasSuffix(d, ":"):
-			aligns = append(aligns, "center")
+			aligns = append(aligns, siteCentre)
 		case strings.HasSuffix(d, ":"):
 			aligns = append(aligns, "right")
 		case strings.HasPrefix(d, ":"):

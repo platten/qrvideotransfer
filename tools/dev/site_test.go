@@ -137,8 +137,8 @@ func TestSiteConstructs(t *testing.T) {
 		{"lone stars", "# T\n\na * b * c*\n", []string{"<p>a * b * c*</p>"}},
 		{"comment", "<!-- OWNER: x -->\n# T\n\n<!-- one\ntwo -->\nText\n", []string{"<p>Text</p>"}},
 		{"table", "# T\n\n| A | B | C | D |\n| --- | :-- | --: | :-: |\n| `x` | *y* | | [d](#t) |\n", []string{
-			"<thead>\n<tr><th>A</th><th style=\"text-align: left\">B</th><th style=\"text-align: right\">C</th><th style=\"text-align: center\">D</th></tr>",
-			"<tr><td><code>x</code></td><td style=\"text-align: left\"><em>y</em></td><td style=\"text-align: right\"></td><td style=\"text-align: center\"><a href=\"#t\">d</a></td></tr>",
+			"<thead>\n<tr><th>A</th><th style=\"text-align: left\">B</th><th style=\"text-align: right\">C</th><th style=\"text-align: " + siteCentre + "\">D</th></tr>",
+			"<tr><td><code>x</code></td><td style=\"text-align: left\"><em>y</em></td><td style=\"text-align: right\"></td><td style=\"text-align: " + siteCentre + "\"><a href=\"#t\">d</a></td></tr>",
 		}},
 		{"links", "# T\n\n## Here\n\n[same](#here), [web](https://example.org/a?b=1), [**bold** `c`](#t).\n", []string{
 			`<a href="#here">same</a>`, `<a href="https://example.org/a?b=1">web</a>`, `<a href="#t"><strong>bold</strong> <code>c</code></a>`,
@@ -254,14 +254,14 @@ func TestSiteRefusals(t *testing.T) {
 // fragments checked; links to the rest of the repository become GitHub blob URLs.
 func TestSiteLinks(t *testing.T) {
 	root := siteFixture(t, map[string]string{
-		"docs/site/index.md":  "# qrvt\n\n[guide](../guide/index.md), [limits](../guide/a.md#the-range), [readme](../../README.md)\n",
-		"docs/site/style.txt": "not a page\n",
-		"docs/guide/index.md": "# Guide\n\n[a](a.md) [home](../site/index.md) [design](../DESIGN.md#17-tests) [notes](notes.txt) [dir](../../tools)\n",
-		"docs/guide/a.md":     "# A\n\n## The range\n\n[back](index.md#guide) [self](#a)\n",
+		"docs/site/index.md":   "# qrvt\n\n[guide](../guide/index.md), [limits](../guide/a.md#the-range), [readme](../../README.md)\n",
+		"docs/site/style.txt":  "not a page\n",
+		"docs/guide/index.md":  "# Guide\n\n[a](a.md) [home](../site/index.md) [design](../DESIGN.md#17-tests) [notes](notes.txt) [dir](../../tools)\n",
+		"docs/guide/a.md":      "# A\n\n## The range\n\n[back](index.md#guide) [self](#a)\n",
 		"docs/guide/notes.txt": "x\n",
-		"docs/DESIGN.md":      "# D\n",
-		"README.md":           "# R\n",
-		"tools/x":             "",
+		"docs/DESIGN.md":       "# D\n",
+		"README.md":            "# R\n",
+		"tools/x":              "",
 	})
 	if err := os.Mkdir(filepath.Join(root, "docs", "guide", "sub.md"), 0o755); err != nil {
 		t.Fatal(err)
