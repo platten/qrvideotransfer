@@ -17,10 +17,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Third-party components
 ----------------------
 
-Released binaries will embed ffmpeg, built with x264, as a WebAssembly module
-(codeberg.org/gruf/go-ffmpreg). ffmpeg built with x264 is distributed under the GNU General Public
-License, which is why qrvt as a whole is GPL-3.0-or-later. The corresponding source of that module,
-its build script and its licence notices will be shipped with the first release that embeds it.
+Released binaries will embed ffmpeg as a WebAssembly module (codeberg.org/gruf/go-ffmpreg
+v0.6.22). Its build configures ffmpeg with --enable-gpl --enable-version3 --enable-libwebp
+--enable-libx264 --enable-libmp3lame --enable-libopus --enable-libvpx --enable-libaom, and the
+module links the libraries below. Versions are as built by go-ffmpreg v0.6.22's build scripts.
+The licences are each project's published licence, given as SPDX identifiers; they were not read
+from the source as built into the module.
+
+    ffmpeg       n5.1.10    GPL-3.0-or-later, as configured (--enable-gpl --enable-version3)
+    x264         see below  GPL-2.0-or-later
+    libvpx       v1.16.0    BSD-3-Clause, with the WebM project's additional patent grant
+    libaom       v3.14.1    BSD-2-Clause, with the Alliance for Open Media Patent License 1.0
+    opus         v1.6.1     BSD-3-Clause
+    libwebp      v1.6.0     BSD-3-Clause
+    LAME         4.0        LGPL-2.0-or-later
+    zlib         v1.3.2     Zlib
+    go-ffmpreg's build scripts and its patch to ffmpeg: GPL-3.0
+
+x264's revision in the module could not be determined: the encoder reports only "core 165".
+libpng v1.6.58 is built by the same scripts but, as far as could be determined, is not linked by
+ffmpeg's configuration. Because the module includes GPL code, qrvt as a whole is
+GPL-3.0-or-later. The corresponding source of that module, its build script and its licence
+notices will be shipped with the first release that embeds it.
 
 The WebAssembly runtime github.com/tetratelabs/wazero is licensed under the Apache License,
 Version 2.0. Its NOTICE file reads:
