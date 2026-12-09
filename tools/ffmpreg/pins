@@ -53,7 +53,7 @@ x264 git stable https://code.videolan.org/videolan/x264 b35605ace3ddf7c1a5d67a2e
 webp git-tag v1.6.0 https://chromium.googlesource.com/webm/libwebp 4fa21912338357f89e4fd51cf2368325b59e9bd9 tag v1.6.0, peeled commit, ls-remote 2026-12-09
 lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download 3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb size 1496810 bytes; first fetch, no upstream checksum
 opus git-tag v1.6.1 https://github.com/xiph/opus 22244de5a79bd1d6d623c32e72bf1954b56235be tag v1.6.1, peeled commit, ls-remote 2026-12-09
-opus-model file v1.6.1 https://media.xiph.org/opus/models/opus_data-a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e.tar.gz a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e hash named by opus v1.6.1's autogen.sh:12, which dnn/download_model.sh checks with sha256sum; upstream names it in the file name; not yet fetched
+opus-model file v1.6.1 https://media.xiph.org/opus/models/opus_data-a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e.tar.gz a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e hash named by opus v1.6.1's autogen.sh:12, which dnn/download_model.sh checks with sha256sum; upstream names it in the file name; fetched 2026-12-09, 134674421 bytes, matched
 vpx git-tag v1.16.0 https://chromium.googlesource.com/webm/libvpx 1024874c5919305883187e2953de8fcb4c3d7fa6 tag v1.16.0, peeled commit, ls-remote 2026-12-09
 aom git-tag v3.14.1 https://aomedia.googlesource.com/aom 03087864cf4bea6abb0d28f95cf7843511413d8f tag v3.14.1, peeled commit, ls-remote 2026-12-09
 ffmpeg git-tag n5.1.10 https://github.com/FFmpeg/FFmpeg 19feb712f5c1821d8a3fa1ad63c5bd2e3b9672eb tag n5.1.10, peeled commit, ls-remote 2026-12-09

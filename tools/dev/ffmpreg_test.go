@@ -75,7 +75,7 @@ func TestFfmpregSourcesPinned(t *testing.T) {
 			t.Errorf("pins line %d: %s is still %s", p.line, p.name, unpinned)
 		case p.kind == "git-tag" && !strings.Contains(p.note, "tag "+p.version+", peeled commit"):
 			t.Errorf("pins line %d: %s's note %q does not name tag %s as a peeled commit", p.line, p.name, p.note, p.version)
-		case p.kind == "file" && !regexp.MustCompile(`\bsize \d+ bytes\b|not yet fetched`).MatchString(p.note):
+		case p.kind == "file" && !regexp.MustCompile(`\b\d+ bytes\b|not yet fetched`).MatchString(p.note):
 			t.Errorf("pins line %d: %s's note %q gives no size", p.line, p.name, p.note)
 		}
 	}
@@ -85,7 +85,8 @@ func TestFfmpregSourcesPinned(t *testing.T) {
 	}
 	m := pins[i]
 	if m.kind != "file" || m.url != "https://media.xiph.org/opus/models/opus_data-"+m.pin+".tar.gz" ||
-		!strings.Contains(m.note, "hash named by opus v1.6.1's autogen.sh:12") {
+		!strings.Contains(m.note, "hash named by opus v1.6.1's autogen.sh:12") ||
+		!strings.Contains(m.note, "fetched 2026-12-09, 134674421 bytes, matched") {
 		t.Errorf("opus-model is %+v; want the file opus v1.6.1's autogen.sh names, at its hash", m)
 	}
 	b, err := os.ReadFile(filepath.Join(ffmpregDir, "build_opus.sh"))

@@ -33,7 +33,10 @@ filled, `fetch-sources.sh` refuses to run.
   local comparison only: the hand-started `ffmpreg-rebuild.yml` workflow builds and runs the
   default comparison (the first 48 frames of each clip), and does not set it.
 - `Dockerfile`, `environ`, `install_binaryen.sh` and `build_*.sh`: go-ffmpreg v0.6.22's build,
-  changed only where a pin replaces a clone or an unchecked download. The base image is named by
+  changed only where a pin replaces a clone or an unchecked download, and where `git apply
+  /ffmpeg.patch` became `patch -p1 --forward < /ffmpeg.patch` (with `patch` added to the
+  packages), so that no build script runs git. Only a real build can confirm that `patch` applies
+  the git-format patch, its two new files included. The base image is named by
   digest, and every step after the package install runs without network.
 - `ffmpeg.patch` and `LICENSE`: byte copies of go-ffmpreg v0.6.22's `build/ffmpeg.patch` and
   `LICENSE` (the GPL-3.0), taken from the Go module cache. They are checked against the SHA-256
