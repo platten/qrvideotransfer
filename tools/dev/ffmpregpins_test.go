@@ -80,26 +80,34 @@ func TestFfmpregPinsTaskRefusals(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "tools"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(t.TempDir(), "link") // outside the root, pointing into it
-	if err := os.Symlink(filepath.Join(root, "tools"), link); err != nil {
-		t.Fatal(err)
-	}
-	for name, dir := range map[string]string{
+	cases := map[string]string{
 		"empty":   "",
 		"root":    root,
 		"inside":  filepath.Join(root, "tools", "ffmpreg"),
 		"dotdot":  filepath.Join(root, "x", ".."),
 		"missing": filepath.Join(root, "new", "deeper"),
-		"link":    link,
-		"under":   filepath.Join(link, "new"),
-	} {
-		want := "inside the repository"
-		if dir == "" {
-			want = "-dir is required"
+	}
+	// The link cases need a symbolic link, which a Windows host without the privilege cannot make;
+	// there they skip, on the failure itself, and every other case still runs.
+	link := filepath.Join(t.TempDir(), "link") // outside the root, pointing into it
+	linkErr := os.Symlink(filepath.Join(root, "tools"), link)
+	if linkErr == nil {
+		cases["link"], cases["under"] = link, filepath.Join(link, "new")
+	} else {
+		for _, name := range []string{"link", "under"} {
+			t.Run(name, func(t *testing.T) { t.Skipf("no symbolic links here: %v", linkErr) })
 		}
-		if err := fetchPinnedTarballs(srv.Client(), p, dir, root, &strings.Builder{}, 0); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: -dir %q gave %v, want a refusal: %s", name, dir, err, want)
-		}
+	}
+	for name, dir := range cases {
+		t.Run(name, func(t *testing.T) {
+			want := "inside the repository"
+			if dir == "" {
+				want = "-dir is required"
+			}
+			if err := fetchPinnedTarballs(srv.Client(), p, dir, root, &strings.Builder{}, 0); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("-dir %q gave %v, want a refusal: %s", dir, err, want)
+			}
+		})
 	}
 	if es, _ := os.ReadDir(root); len(es) != 1 {
 		t.Errorf("a refused run wrote into the module root: %d entries", len(es))

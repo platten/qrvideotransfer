@@ -225,9 +225,7 @@ func TestFfmpregBuildShRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Fatal(err)
-	}
+	linkErr := os.Symlink(real, link)
 	// Failing stubs of every container and network tool come first on PATH, each leaving a marker:
 	// a regression in the refusals then fails fast and offline, with no container started and
 	// nothing fetched (review addendum, A5).
@@ -238,18 +236,26 @@ func TestFfmpregBuildShRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, c := range map[string]struct{ out, want string }{
+	cases := map[string]struct{ out, want string }{
 		"internal/video": {filepath.Join(dir, "repo", "internal", "video", "x"), "internal/video"},
 		"dotdot":         {filepath.Join(dir, "repo", "internal", "video", "a", "..", "b"), "internal/video"},
-		"symlink":        {link, "symbolic link"},
-	} {
-		cmd := exec.Command("/bin/sh", filepath.Join(ffmpregDir, "build.sh"), "-o", c.out)
-		cmd.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+"/usr/bin:/bin", "QRVT_STUB_MARKERS="+markers)
-		out, err := cmd.CombinedOutput()
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) || ee.ExitCode() != 2 || !strings.Contains(string(out), c.want) {
-			t.Errorf("%s: build.sh -o %s gave %v:\n%s", name, c.out, err, out)
-		}
+	}
+	// The symbolic-link case skips, on the failure itself, where no link can be made.
+	if linkErr == nil {
+		cases["symlink"] = struct{ out, want string }{link, "symbolic link"}
+	} else {
+		t.Run("symlink", func(t *testing.T) { t.Skipf("no symbolic links here: %v", linkErr) })
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", filepath.Join(ffmpregDir, "build.sh"), "-o", c.out)
+			cmd.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+"/usr/bin:/bin", "QRVT_STUB_MARKERS="+markers)
+			out, err := cmd.CombinedOutput()
+			var ee *exec.ExitError
+			if !errors.As(err, &ee) || ee.ExitCode() != 2 || !strings.Contains(string(out), c.want) {
+				t.Errorf("build.sh -o %s gave %v:\n%s", c.out, err, out)
+			}
+		})
 	}
 	if es, _ := os.ReadDir(markers); len(es) != 0 {
 		var ran []string
