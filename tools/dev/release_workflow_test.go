@@ -361,6 +361,9 @@ func TestSecurityNamesReleaseSigner(t *testing.T) {
 		"--bundle checksums.txt.sigstore.json",
 		"gh attestation verify <file> --repo "+repo,
 		"to be named by the owner",
+		// The called workflow's identity follows GitHub's job_workflow_ref, not yet seen on a
+		// certificate of this repository (designer's ruling on 2b).
+		"expected; to be confirmed against the certificate of the first release or dry run",
 	) {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)
@@ -390,6 +393,15 @@ func TestSecurityNamesReleaseSigner(t *testing.T) {
 		if re.MatchString(id) {
 			t.Errorf("the identity regexp %q admits %s", m[1], id)
 		}
+	}
+	// DESIGN.md section 19 carries the confirmation as an M8 exit-checklist item.
+	d, err := os.ReadFile(filepath.Join("..", "..", "docs", "DESIGN.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := strings.Index(string(d), "\n## 19. "); k < 0 ||
+		!strings.Contains(strings.Join(strings.Fields(string(d)[k:]), " "), "confirm the release certificate's identity against the first release or dry run") {
+		t.Error("DESIGN.md section 19 has no M8 item to confirm the release certificate's identity against the first release or dry run")
 	}
 	for _, who := range []string{"Apple", "Authenticode"} {
 		if !regexp.MustCompile(`<!-- OWNER:[^>]*` + who + `[^>]*-->`).MatchString(raw) {
