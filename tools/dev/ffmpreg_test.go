@@ -1,0 +1,352 @@
+package main
+
+// Tests of tools/ffmpreg, the rebuild of the embedded ffmpeg module from pinned sources (SECURITY.md
+// section 8, DESIGN.md section 12), and of the workflow that runs it, ffmpreg-rebuild.yml.
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// unpinned is the placeholder for a pin not yet recorded.
+const unpinned = "TO-BE-PINNED"
+
+// ffmpregDir is tools/ffmpreg, from this package's directory.
+var ffmpregDir = filepath.Join("..", "ffmpreg")
+
+// ffmpregInputs are the inputs of go-ffmpreg v0.6.22's build, which tools/ffmpreg keeps whole: the
+// base image, binaryen, and the libraries its build scripts build (DESIGN.md section 12).
+var ffmpregInputs = []string{"aom", "binaryen", "ffmpeg", "lame", "opus", "png", "vpx", "wasi-sdk", "webp", "x264", "zlib"}
+
+// pin is one entry of tools/ffmpreg/pins.
+type pin struct {
+	name, kind, version, url, pin string
+	line                          int
+}
+
+// readPins parses tools/ffmpreg/pins: five fields a line, with # comments and blank lines skipped.
+func readPins(t *testing.T) []pin {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "pins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins []pin
+	for i, l := range lines(b) {
+		if j := strings.Index(l, "#"); j >= 0 {
+			l = l[:j]
+		}
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) != 5 {
+			t.Errorf("pins line %d has %d fields, want 5: %q", i+1, len(f), l)
+			continue
+		}
+		pins = append(pins, pin{f[0], f[1], f[2], f[3], f[4], i + 1})
+	}
+	return pins
+}
+
+var (
+	commitPin = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	sha256Pin = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	imagePin  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// fromLine is a Dockerfile FROM instruction: its flags, image and optional stage name.
+	fromLine = regexp.MustCompile(`(?i)^\s*FROM\s+((?:--\S+\s+)*)(\S+)(?:\s+AS\s+\S+)?\s*$`)
+	// fromDigest is an image reference pinned by digest, or by the placeholder for one.
+	fromDigest = regexp.MustCompile(`@sha256:(?:[0-9a-f]{64}|` + unpinned + `)$`)
+)
+
+// pinProblem returns what is wrong with an entry's pin for its kind, "" when it is well formed;
+// the placeholder is well formed (TestFfmpregPinsComplete reports it).
+func pinProblem(p pin) string {
+	v := p.pin
+	if p.kind == "image" {
+		v = strings.TrimPrefix(v, "sha256:")
+		if v == p.pin {
+			return "an image pin is sha256:<digest>"
+		}
+	}
+	if v == unpinned {
+		return ""
+	}
+	switch p.kind {
+	case "image":
+		if !imagePin.MatchString(p.pin) {
+			return "not sha256:<64 hex>"
+		}
+	case "git", "git-tag":
+		if !commitPin.MatchString(v) {
+			return "not a full 40-hex commit"
+		}
+	case "file":
+		if !sha256Pin.MatchString(v) {
+			return "not a 64-hex SHA-256"
+		}
+	default:
+		return "unknown kind " + p.kind
+	}
+	return ""
+}
+
+// dockerfiles returns the Dockerfiles under dir: files named Dockerfile, Dockerfile.*, or *.dockerfile.
+func dockerfiles(t *testing.T, dir string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		n := strings.ToLower(d.Name())
+		if n == "dockerfile" || strings.HasPrefix(n, "dockerfile.") || strings.HasSuffix(n, ".dockerfile") {
+			files = append(files, p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// fromProblems returns the FROM lines of a Dockerfile whose image is not pinned by digest, and the
+// images of its FROM lines.
+func fromProblems(data []byte) (probs, images []string) {
+	for i, l := range lines(data) {
+		if !regexp.MustCompile(`(?i)^\s*FROM\b`).MatchString(l) {
+			continue
+		}
+		m := fromLine.FindStringSubmatch(l)
+		if m == nil {
+			probs = append(probs, fmt.Sprintf("line %d: unreadable FROM: %s", i+1, strings.TrimSpace(l)))
+			continue
+		}
+		images = append(images, m[2])
+		if !fromDigest.MatchString(m[2]) {
+			probs = append(probs, fmt.Sprintf("line %d: %s is not pinned by @sha256 digest", i+1, m[2]))
+		}
+	}
+	return probs, images
+}
+
+// TestFfmpregDockerfilesPinned: every Dockerfile under tools/ffmpreg pulls its base image by
+// @sha256 digest (SECURITY.md section 8), as the workflow policy requires of job containers; the
+// placeholder digest passes here and TestFfmpregPinsComplete reports it.
+func TestFfmpregDockerfilesPinned(t *testing.T) {
+	for _, c := range []struct {
+		from string
+		ok   bool
+	}{
+		{"FROM ghcr.io/webassembly/wasi-sdk:wasi-sdk-33 as build", false},
+		{"FROM alpine", false},
+		{"FROM --platform=linux/amd64 alpine:3", false},
+		{"FROM alpine@sha256:abc", false},
+		{"FROM alpine:3@sha256:" + strings.Repeat("a", 64), true},
+		{"from --platform=linux/amd64 alpine:3@sha256:" + strings.Repeat("0", 64) + " AS b", true},
+		{"FROM x:1@sha256:" + unpinned + " AS build", true},
+	} {
+		probs, _ := fromProblems([]byte("# c\n" + c.from + "\nRUN true\n"))
+		if (len(probs) == 0) != c.ok {
+			t.Errorf("%q: problems %q, want ok %v", c.from, probs, c.ok)
+		}
+	}
+	files := dockerfiles(t, ffmpregDir)
+	if len(files) == 0 {
+		t.Fatal("no Dockerfile under tools/ffmpreg")
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probs, images := fromProblems(b)
+		if len(images) == 0 {
+			t.Errorf("%s has no FROM", f)
+		}
+		for _, p := range probs {
+			t.Errorf("%s: %s", f, p)
+		}
+	}
+}
+
+// TestFfmpregPinsWellFormed: tools/ffmpreg/pins names exactly go-ffmpreg v0.6.22's inputs, each
+// over https with a pin of its kind's form (or the placeholder); the Dockerfile's FROM is the pinned
+// image; every source is taken from /sources by a build script; and ffmpeg is configured with the
+// same libraries as upstream (DESIGN.md section 12: the library set is not shrunk).
+func TestFfmpregPinsWellFormed(t *testing.T) {
+	pins := readPins(t)
+	var names []string
+	scripts, err := filepath.Glob(filepath.Join(ffmpregDir, "*.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, s := range scripts {
+		b, err := os.ReadFile(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(b)
+	}
+	dockerfile, err := os.ReadFile(filepath.Join(ffmpregDir, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, images := fromProblems(dockerfile)
+	for _, p := range pins {
+		names = append(names, p.name)
+		if p.kind != "image" && !strings.HasPrefix(p.url, "https://") {
+			t.Errorf("pins line %d: %s is not https", p.line, p.url)
+		}
+		if why := pinProblem(p); why != "" {
+			t.Errorf("pins line %d: %s pin %q: %s", p.line, p.name, p.pin, why)
+		}
+		switch p.kind {
+		case "image":
+			if want := p.url + ":" + p.version + "@" + p.pin; !slices.Equal(images, []string{want}) {
+				t.Errorf("the Dockerfile's FROM %q is not the pinned image %s alone", images, want)
+			}
+		case "file":
+			if !strings.Contains(all.String(), "/sources/"+p.name+".tar.gz") {
+				t.Errorf("no build script takes %s from /sources/%s.tar.gz", p.name, p.name)
+			}
+		default:
+			if !strings.Contains(all.String(), "/sources/"+p.name+" ") {
+				t.Errorf("no build script takes %s from /sources/%s", p.name, p.name)
+			}
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, ffmpregInputs) {
+		t.Errorf("pins names %v, want go-ffmpreg v0.6.22's inputs %v", names, ffmpregInputs)
+	}
+	ff, err := os.ReadFile(filepath.Join(ffmpregDir, "build_ffmpeg.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lib := range []string{"libwebp", "libx264", "libmp3lame", "libopus", "libvpx", "libaom"} {
+		if !strings.Contains(string(ff), "--enable-"+lib+" ") {
+			t.Errorf("build_ffmpeg.sh does not configure --enable-%s, which upstream's build does", lib)
+		}
+	}
+	// Nothing in the build clones or downloads: every source comes from /sources.
+	for _, s := range scripts {
+		if filepath.Base(s) == "fetch-sources.sh" {
+			continue
+		}
+		b, _ := os.ReadFile(s)
+		for i, l := range lines(b) {
+			code := l
+			if j := strings.Index(code, "#"); j >= 0 {
+				code = code[:j]
+			}
+			if regexp.MustCompile(`\b(git\s+clone|git\s+fetch|curl|wget)\b`).MatchString(code) {
+				t.Errorf("%s line %d fetches in the build: %s", filepath.Base(s), i+1, strings.TrimSpace(l))
+			}
+		}
+	}
+}
+
+// TestFfmpregPinsComplete fails while any pin of tools/ffmpreg/pins, or the Dockerfile's FROM
+// digest, is still the placeholder TO-BE-PINNED. The pins were written without network access, so
+// it fails on purpose until they are filled (DESIGN.md section 12); fetch-sources.sh refuses to run
+// until then too.
+func TestFfmpregPinsComplete(t *testing.T) {
+	for _, p := range readPins(t) {
+		if strings.Contains(p.pin, unpinned) {
+			t.Errorf("pins line %d: %s %s (%s) is %s", p.line, p.name, p.version, p.url, unpinned)
+		}
+	}
+	for _, f := range dockerfiles(t, ffmpregDir) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, images := fromProblems(b)
+		for _, im := range images {
+			if strings.Contains(im, unpinned) {
+				t.Errorf("%s: FROM %s has the placeholder digest", f, im)
+			}
+		}
+	}
+}
+
+// TestFfmpregRebuildWorkflow: ffmpreg-rebuild.yml runs only when started by hand, reads the
+// repository and nothing more, with no secrets and no OIDC token, on ubuntu-24.04 within 240
+// minutes; it runs build.sh and then TestCandidateEngine against the module it built, and uploads
+// only a workflow artifact, with the upload-artifact pin the other workflows use.
+func TestFfmpregRebuildWorkflow(t *testing.T) {
+	wfDir := filepath.Join("..", "..", ".github", "workflows")
+	b, err := os.ReadFile(filepath.Join(wfDir, "ffmpreg-rebuild.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{
+		"\non:\n  workflow_dispatch:\n\n",
+		"\npermissions:\n  contents: read\n\n",
+		"    runs-on: ubuntu-24.04\n",
+		"    timeout-minutes: 240\n",
+		"tools/ffmpreg/build.sh -o ",
+		"-run '^TestCandidateEngine$'",
+		"QRVT_ENGINE_CANDIDATE: ",
+		"persist-credentials: false",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("ffmpreg-rebuild.yml lacks %q", want)
+		}
+	}
+	for _, l := range lines(b) {
+		code := stripComment(l)
+		for _, bad := range []string{"secrets.", "id-token", "contents: write", "packages:", "attestations:", "schedule", "push:", "pull_request", "release"} {
+			if strings.Contains(code, bad) {
+				t.Errorf("ffmpreg-rebuild.yml: %q in %q", bad, strings.TrimSpace(l))
+			}
+		}
+	}
+	// The upload-artifact pin is the one the other workflows use.
+	pinOf := func(data []byte) []string {
+		var refs []string
+		for _, r := range pinnedRefs("", data) {
+			if r.repo == "actions/upload-artifact" {
+				refs = append(refs, r.sha+" "+r.version)
+			}
+		}
+		return refs
+	}
+	got := pinOf(b)
+	if len(got) != 1 {
+		t.Fatalf("ffmpreg-rebuild.yml has %d upload-artifact steps, want 1", len(got))
+	}
+	others, err := filepath.Glob(filepath.Join(wfDir, "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, o := range others {
+		if filepath.Base(o) == "ffmpreg-rebuild.yml" {
+			continue
+		}
+		ob, err := os.ReadFile(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range pinOf(ob) {
+			seen = true
+			if r != got[0] {
+				t.Errorf("%s pins upload-artifact at %s, ffmpreg-rebuild.yml at %s", filepath.Base(o), r, got[0])
+			}
+		}
+	}
+	if !seen {
+		t.Error("no other workflow uses upload-artifact to compare the pin with")
+	}
+}
