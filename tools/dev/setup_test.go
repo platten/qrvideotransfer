@@ -313,6 +313,91 @@ func TestSetupShBoundedCleansUp(t *testing.T) {
 	}
 }
 
+// watchdogCode returns two lines of the watchdog in setup.sh's bounded, verbatim: its TERM trap and
+// its stop check after a fork, which it has twice (after each sleep it forks), identically.
+func watchdogCode(t *testing.T) (trap, stop string) {
+	t.Helper()
+	fn := scriptFunc(t, readScript(t, "setup.sh"), "bounded() {")
+	var stops []string
+	for _, l := range strings.Split(fn, "\n") {
+		s := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(s, "trap '") && strings.HasSuffix(s, "' TERM"):
+			if trap != "" {
+				t.Fatalf("bounded has two TERM-only traps: %q and %q", trap, s)
+			}
+			trap = s
+		case strings.HasPrefix(s, `if [ -n "$b_stop" ]; then`):
+			stops = append(stops, s)
+		}
+	}
+	if trap == "" || len(stops) != 2 || stops[0] != stops[1] {
+		t.Fatalf("the watchdog's trap %q and stop checks %q: want one trap and two identical checks", trap, stops)
+	}
+	return trap, stops[0]
+}
+
+// TestSetupShWatchdogEndsItsSleep: the watchdog of setup.sh's bounded ends its sleep even when it
+// is stopped just after forking it, before the child has exec'd sleep (M8's CI hygiene: the cause
+// of TestSetupShBoundedCleansUp's "a watchdog's sleep ... outlived bounded"). The forked child is
+// still a copy of the shell, holding the watchdog's TERM trap, so under dash a TERM that lands then
+// is caught by that copy and lost, and the sleep runs its full limit; only SIGKILL cannot be. The
+// window is a few microseconds, met only now and then by bounded itself, so the test does not call
+// bounded: testdata/watchdog_round.sh runs the watchdog's own trap and stop check, read from
+// setup.sh, and puts the stop at that exact point, in rounds. Each round's sleep has a limit no
+// other process uses; a sleep of that limit left after the rounds is the failure.
+// QRVT_WATCHDOG_ROUNDS sets the rounds per shell and per path (default 20).
+func TestSetupShWatchdogEndsItsSleep(t *testing.T) {
+	trap, stop := watchdogCode(t)
+	rounds := 20
+	if v := os.Getenv("QRVT_WATCHDOG_ROUNDS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			t.Fatalf("QRVT_WATCHDOG_ROUNDS=%q, want a positive number", v)
+		}
+		rounds = n
+	}
+	script, err := filepath.Abs(filepath.Join("testdata", "watchdog_round.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, shell := range boundedShells(t) {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+			for j, how := range []string{"stopped", "trapped"} {
+				// The full pid of this test process (at most 7 digits) and one digit for the shell and
+				// the path: at most 9 digits, unique on the machine.
+				limit := fmt.Sprintf("8%d%d", os.Getpid(), 2*i+j)
+				t.Cleanup(func() { _ = exec.Command("pkill", "-KILL", "-f", "^sleep "+limit+"$").Run() })
+				// The output goes to a file, not a pipe, whose end a surviving sleep would hold open.
+				log, err := os.Create(filepath.Join(t.TempDir(), "out"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = log.Close() }()
+				for r := 0; r < rounds; r++ {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					cmd := exec.CommandContext(ctx, shell, script)
+					cmd.Env = append(os.Environ(), "WATCHDOG_TRAP="+trap, "WATCHDOG_STOP="+stop, "LIMIT="+limit, "HOW="+how)
+					cmd.Stdout, cmd.Stderr = log, log
+					err := cmd.Run()
+					cancel()
+					if err != nil {
+						out, _ := os.ReadFile(log.Name())
+						t.Fatalf("%s, %s, round %d: %v: %s", shell, how, r, err, out)
+					}
+				}
+				// A sleep that got its signal may take a moment to go on a loaded machine.
+				if !watchdogGone(t, limit, 2*time.Second) {
+					_, left := psSleeps(t, limit)
+					t.Errorf("%s, %s: %d of %d watchdog sleeps outlived their round", shell, how, len(left), rounds)
+					_ = exec.Command("pkill", "-KILL", "-f", "^sleep "+limit+"$").Run()
+				}
+			}
+		})
+	}
+}
+
 // watchdogSleeping reports whether the watchdog of the bounded that shell runs has started its
 // sleep of limit seconds, waiting up to wait for it: a process "sleep limit" whose parent, the
 // watchdog's subshell, is a child of shell. A sleep of the same limit left by an earlier bounded,
