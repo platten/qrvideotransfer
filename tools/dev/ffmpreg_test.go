@@ -223,19 +223,35 @@ func TestFfmpregBuildShRefusals(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	empty := t.TempDir() // a PATH with no container tool: refusals come before the lookup
+	// Failing stubs of every container and network tool come first on PATH, each leaving a marker:
+	// a regression in the refusals then fails fast and offline, with no container started and
+	// nothing fetched (review addendum, A5).
+	stubs, markers := t.TempDir(), t.TempDir()
+	for _, tool := range []string{"podman", "docker", "git", "curl", "wget"} {
+		stub := "#!/bin/sh\n: >\"$QRVT_STUB_MARKERS/" + tool + "\"\nexit 97\n"
+		if err := os.WriteFile(filepath.Join(stubs, tool), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, c := range map[string]struct{ out, want string }{
 		"internal/video": {filepath.Join(dir, "repo", "internal", "video", "x"), "internal/video"},
 		"dotdot":         {filepath.Join(dir, "repo", "internal", "video", "a", "..", "b"), "internal/video"},
 		"symlink":        {link, "symbolic link"},
 	} {
 		cmd := exec.Command("/bin/sh", filepath.Join(ffmpregDir, "build.sh"), "-o", c.out)
-		cmd.Env = append(os.Environ(), "PATH="+empty+string(os.PathListSeparator)+"/usr/bin:/bin")
+		cmd.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+"/usr/bin:/bin", "QRVT_STUB_MARKERS="+markers)
 		out, err := cmd.CombinedOutput()
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) || ee.ExitCode() != 2 || !strings.Contains(string(out), c.want) {
 			t.Errorf("%s: build.sh -o %s gave %v:\n%s", name, c.out, err, out)
 		}
+	}
+	if es, _ := os.ReadDir(markers); len(es) != 0 {
+		var ran []string
+		for _, e := range es {
+			ran = append(ran, e.Name())
+		}
+		t.Errorf("a refused build.sh ran %q", ran)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "repo")); err == nil {
 		t.Error("a refused build.sh created its output folder")
