@@ -522,9 +522,34 @@ func checkWorkflows(args []string) error {
 	if !*lint {
 		return nil
 	}
+	return runActionlint(find, run)
+}
+
+// runActionlint is check-workflows' actionlint run: it finds the pinned actionlint and shellcheck
+// with find and runs actionlint with run, as actionlintCommand builds the command. check-workflows
+// passes the real find and run; a test passes fakes, to see the command CI runs.
+func runActionlint(find func(tool) (string, error), run func(env []string, name string, args ...string) error) error {
 	p, err := find(toolNamed("actionlint"))
 	if err != nil {
 		return err
 	}
-	return run(nil, p)
+	sc, err := find(toolNamed("shellcheck"))
+	if err != nil {
+		return err
+	}
+	env, lintArgs := actionlintCommand(sc)
+	return run(env, p, lintArgs...)
+}
+
+// shellcheckOptions turns on shellcheck's optional SC2312 (check-extra-masked-returns): a command
+// substitution inline in another command's arguments, whose exit status that command masks, as in
+// test "$(cmd)" = x or grep -q x <<< "$(cmd)". actionlint runs shellcheck in the environment it was
+// given, and shellcheck reads SHELLCHECK_OPTS from it.
+const shellcheckOptions = "SHELLCHECK_OPTS=--enable=check-extra-masked-returns"
+
+// actionlintCommand returns the environment and arguments with which check-workflows runs
+// actionlint: the pinned shellcheck that install-tools verified, by path, so that the shell checks
+// never depend on a shellcheck found on PATH, with SC2312 on.
+func actionlintCommand(shellcheck string) (env, args []string) {
+	return []string{shellcheckOptions}, []string{"-shellcheck", shellcheck}
 }

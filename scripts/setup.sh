@@ -3,7 +3,7 @@
 # absent. Prints everything it will install, and asks, before installing anything.
 #
 #   scripts/setup.sh            Go 1.27.4 and git, then `go run ./tools/dev install-tools`
-#                               (golangci-lint, GoReleaser, syft, actionlint, go-licenses, govulncheck)
+#                               (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses, govulncheck)
 #   scripts/setup.sh --spike    also a native ffmpeg with an HEVC encoder (libx265) and the
 #                               wasmtime command-line runner, which only spike S1 needs
 #   scripts/setup.sh --cross    also zig (the C cross-compiler of `tools/dev platforms`' race
@@ -111,21 +111,23 @@ bounded() {
 	b_pid=$!
 	# The watchdog, without set -e (a pkill that finds no child must not end it). Its sleeps run in
 	# the background so that the TERM it gets when the command ends interrupts its wait at once; a
-	# TERM that arrives before a sleep's process ID is known sets b_stop, checked right after.
+	# TERM that arrives before a sleep's process ID is known sets b_stop, checked right after. A sleep
+	# is ended with SIGKILL: until it execs, the forked child is a copy of this subshell holding its
+	# TERM trap, and under dash a TERM that lands then is caught by that copy and lost.
 	(
 		set +e
 		b_sleep='' b_stop=''
-		trap 'if [ -n "$b_sleep" ]; then kill "$b_sleep" 2>/dev/null; exit 0; fi; b_stop=1' TERM
+		trap 'if [ -n "$b_sleep" ]; then kill -KILL "$b_sleep" 2>/dev/null; exit 0; fi; b_stop=1' TERM
 		sleep "$b_limit" &
 		b_sleep=$!
-		if [ -n "$b_stop" ]; then kill "$b_sleep" 2>/dev/null; exit 0; fi
+		if [ -n "$b_stop" ]; then kill -KILL "$b_sleep" 2>/dev/null; exit 0; fi
 		wait "$b_sleep" || exit 0
 		: >"$b_mark/expired"
 		kill -TERM "$b_pid" 2>/dev/null || exit 0
 		b_sleep=''
 		sleep 10 &
 		b_sleep=$!
-		if [ -n "$b_stop" ]; then kill "$b_sleep" 2>/dev/null; exit 0; fi
+		if [ -n "$b_stop" ]; then kill -KILL "$b_sleep" 2>/dev/null; exit 0; fi
 		wait "$b_sleep" || exit 0
 		command -v pkill >/dev/null 2>&1 && pkill -KILL -P "$b_pid"
 		kill -KILL "$b_pid"
@@ -140,7 +142,9 @@ bounded() {
 	wait "$b_pid" || b_status=$?
 	trap - INT TERM
 	# The watchdog's sleep first, by its parent, then the watchdog, whose trap also covers a sleep
-	# not yet forked.
+	# not yet forked, or one this TERM missed before its exec. These pkills can stay TERM: a sleep
+	# that a TERM misses is still ended by the watchdog's own trap, which uses kill -KILL and which
+	# the kill of the watchdog below reaches.
 	if command -v pkill >/dev/null 2>&1; then pkill -P "$b_dog" 2>/dev/null || true; fi
 	kill "$b_dog" 2>/dev/null || true
 	wait "$b_dog" 2>/dev/null || true
@@ -270,10 +274,10 @@ if [ $go_install = 0 ]; then
 	tools=$(PATH="${gobin:+$gobin:}$PATH" go run ./tools/dev install-tools -dry-run)
 	case $tools in
 	*"Will install"*) add "$(printf '%s' "$tools" | sed -n '2,$p' | sed 's/^ *//' | paste -sd ';' -)" ;;
-	*) say "ok  pinned tools (golangci-lint, GoReleaser, syft, actionlint, go-licenses, govulncheck)" ;;
+	*) say "ok  pinned tools (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses, govulncheck)" ;;
 	esac
 else
-	add "then, if missing, the pinned tools of tools/dev: golangci-lint, GoReleaser, syft and actionlint (release archives, SHA-256 checked) and go-licenses and govulncheck (go install)"
+	add "then, if missing, the pinned tools of tools/dev: golangci-lint, GoReleaser, syft, actionlint and shellcheck (release archives, SHA-256 checked) and go-licenses and govulncheck (go install)"
 fi
 
 if [ -z "$plan" ]; then

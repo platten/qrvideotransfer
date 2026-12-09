@@ -215,19 +215,21 @@ func TestSelectRuns(t *testing.T) {
 // splitSteps are the check job's steps that run a part of the test split, by their run line, with
 // their limits in minutes: the larger of twice the median on the slowest runner and 1.3 times the
 // largest passing time on any runner, rounded up, at least 5 (designer's ruling on the CI budget,
-// 2026-11-19; the figures are in DESIGN.md section 17).
+// 2026-11-19; re-derived in M8 from the five runners; the figures are in DESIGN.md section 17). The
+// untagged tests' step, by the same rule, is pinned here too.
 var splitSteps = []struct {
 	run   string
 	limit int
 }{
-	{"run: scripts/test.sh cover -part rest\n", 22},
+	{"run: scripts/test.sh cover -part rest\n", 17},
 	{"run: scripts/test.sh cover -part video\n", 7},
-	{"run: scripts/test.ps1 cover -part rest\n", 22},
+	{"run: scripts/test.ps1 cover -part rest\n", 17},
 	{"run: scripts/test.ps1 cover -part video\n", 7},
-	{"run: scripts/test.sh -race -part others\n", 20},
-	{"run: scripts/test.sh -race -part isolated\n", 21},
-	{"run: scripts/test.ps1 -race -part others\n", 20},
-	{"run: scripts/test.ps1 -race -part isolated\n", 21},
+	{"run: scripts/test.sh -race -part others\n", 24},
+	{"run: scripts/test.sh -race -part isolated\n", 26},
+	{"run: scripts/test.ps1 -race -part others\n", 24},
+	{"run: scripts/test.ps1 -race -part isolated\n", 26},
+	{"run: scripts/test.sh -untagged\n", 19},
 }
 
 // TestSplitSteps checks that ci.yml runs the coverage and race tests in parts, each in a step with
@@ -259,8 +261,8 @@ func TestSplitSteps(t *testing.T) {
 	for _, want := range []string{
 		"if: ${{ !cancelled() && runner.os != 'Windows' && steps.cover-rest.outcome != 'skipped' }}\n        timeout-minutes: 7\n        shell: bash\n        run: scripts/test.sh cover -part video\n",
 		"if: ${{ !cancelled() && runner.os == 'Windows' && steps.cover-rest-windows.outcome != 'skipped' }}\n        timeout-minutes: 7\n        shell: pwsh\n        run: scripts/test.ps1 cover -part video\n",
-		"&& steps.race-others.outcome != 'skipped' }}\n        timeout-minutes: 21\n        shell: bash\n        run: scripts/test.sh -race -part isolated\n",
-		"&& steps.race-others-windows.outcome != 'skipped' }}\n        timeout-minutes: 21\n        shell: pwsh\n        run: scripts/test.ps1 -race -part isolated\n",
+		"&& steps.race-others.outcome != 'skipped' }}\n        timeout-minutes: 26\n        shell: bash\n        run: scripts/test.sh -race -part isolated\n",
+		"&& steps.race-others-windows.outcome != 'skipped' }}\n        timeout-minutes: 26\n        shell: pwsh\n        run: scripts/test.ps1 -race -part isolated\n",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("a second-part step lacks the !cancelled() condition: want %q", want)
@@ -286,8 +288,8 @@ func TestCheckJobLimit(t *testing.T) {
 	}
 	job, race := checkJobLimits(b)
 	// Four race steps: others and isolated on Unix, then the same on windows-2025.
-	if !slices.Equal(race, []int{20, 21, 20, 21}) {
-		t.Fatalf("race-step limits %v, want [20 21 20 21]", race)
+	if !slices.Equal(race, []int{24, 26, 24, 26}) {
+		t.Fatalf("race-step limits %v, want [24 26 24 26]", race)
 	}
 	for i := 0; i < len(race); i += 2 {
 		if job < race[i]+race[i+1]+fixedStepsBudget {
@@ -300,9 +302,14 @@ func TestCheckJobLimit(t *testing.T) {
 	// steps from 5 to 10 minutes each, so the budget gains 5 + 5 = 10, 58; 15 + 21 + 58 = 94, rounded
 	// up to 95. The other packages' race step from 15 to 20 minutes (designer's ruling, 2026-11-30:
 	// main timed out at 15 on macos-26-intel with no test failed): 20 + 21 + 58 = 99, rounded up to
-	// 100.
-	if fixedStepsBudget != 58 || job != 100 {
-		t.Errorf("fixedStepsBudget %d and job limit %d, want 58 and 100", fixedStepsBudget, job)
+	// 100. Re-derived in M8 from the five runners (six green runs on main, 47493406017 to
+	// 48153816134): the largest non-race median ubuntu-24.04's 24.34 minutes, 2 x 24.34 = 48.7, so
+	// 49, plus the same 5 + 5 for the cold cache, 59; the race steps 24 and 26 by the step rule, the
+	// other packages' 24 a second raise the designer approved as a recorded exception (moving
+	// internal/payload to the isolated step would not help; the estimate is in DESIGN.md section 17):
+	// 24 + 26 + 59 = 109, rounded up to 110.
+	if fixedStepsBudget != 59 || job != 110 {
+		t.Errorf("fixedStepsBudget %d and job limit %d, want 59 and 110", fixedStepsBudget, job)
 	}
 	wf := "jobs:\n  check:\n    timeout-minutes: 50\n    steps:\n      - name: Race tests, other packages (Unix)\n        timeout-minutes: 20\n" +
 		"      - name: Race tests, isolated packages (Windows)\n        timeout-minutes: 15\n      - name: Lint\n        timeout-minutes: 9\n  other:\n    timeout-minutes: 5\n"
@@ -324,17 +331,18 @@ func TestTargets(t *testing.T) {
 	}
 }
 
-// TestRunnerMatrix: CI's check job and the nightly per-runner job run on one runner per target,
-// with no macOS Intel runner.
+// TestRunnerMatrix: CI's check job and the per-runner worst-case extraction job (its own
+// workflow, started by hand, since M8; before, a nightly job) run on one runner per target, with
+// no macOS Intel runner; nor does the nightly name one.
 func TestRunnerMatrix(t *testing.T) {
 	const want = "        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]\n"
-	for _, wf := range []string{"ci.yml", "nightly.yml"} {
+	for _, wf := range []string{"ci.yml", "extraction-worst-case.yml", "nightly.yml"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", wf))
 		if err != nil {
 			t.Fatal(err)
 		}
 		s := string(b)
-		if !strings.Contains(s, want) {
+		if wf != "nightly.yml" && !strings.Contains(s, want) {
 			t.Errorf("%s lacks the matrix %q", wf, strings.TrimSpace(want))
 		}
 		if strings.Contains(s, "macos-26-intel") {
