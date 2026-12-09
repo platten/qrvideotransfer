@@ -41,7 +41,12 @@ func frameProps(t *testing.T, r runner, path string) (profile string, frames []m
 // TestEncodeOutput checks the embedded encoder's file against FORMAT.md section 3.
 func TestEncodeOutput(t *testing.T) {
 	t.Parallel()
-	b := embedded(t)
+	encodeOutput(t, embedded(t))
+}
+
+// encodeOutput is TestEncodeOutput on backend b (TestCandidateEngine runs it on a rebuilt module too).
+func encodeOutput(t *testing.T, b *Embedded) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "code.mp4")
 	encodeCode(t, b, path, 640, 480, 4, 12, 8)
 	p, err := probe(t.Context(), b.r, path)

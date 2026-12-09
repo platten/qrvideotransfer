@@ -42,7 +42,13 @@ func (l *jobLog) jobs() []string {
 // the engine refuse to open the decoder, so no frame comes out and the decode fails. Without the
 // whitelist the engine decodes the clip's 2 frames.
 func TestCodecWhitelistEnforced(t *testing.T) {
-	b := embedded(t)
+	codecWhitelistEnforced(t, embedded(t))
+}
+
+// codecWhitelistEnforced is TestCodecWhitelistEnforced on backend b (TestCandidateEngine runs it on a
+// rebuilt module too).
+func codecWhitelistEnforced(t *testing.T, b *Embedded) {
+	t.Helper()
 	path := codecClip(t, b, "mpeg4", "")
 	st, err := os.Stat(path)
 	if err != nil {
