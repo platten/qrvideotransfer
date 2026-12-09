@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The site task builds the project's website from the user guide (docs/guide/*.md) and the landing
@@ -688,9 +690,11 @@ func (in *siteInline) parse(from, to int, inLink bool) (string, string, error) {
 			t.WriteByte(' ')
 			i++
 		default:
-			h.WriteString(html.EscapeString(string(ch)))
-			t.WriteByte(ch)
-			i++
+			// A whole rune, so that UTF-8 text other than ASCII is kept as written.
+			_, size := utf8.DecodeRuneInString(rest)
+			h.WriteString(html.EscapeString(rest[:size]))
+			t.WriteString(rest[:size])
+			i += size
 		}
 	}
 	return h.String(), t.String(), nil
@@ -736,6 +740,10 @@ func (c *siteConv) href(p *sitePage, target string) (string, error) {
 		}
 		return strings.Repeat("../", strings.Count(p.out, "/")) + q.out + suffix, nil
 	}
+	if hasFrag {
+		// GitHub's ids for another file's headings are not checked here, so none is linked to.
+		return "", errors.New("a #fragment on a link to a file outside the site is not supported; link the file without it")
+	}
 	if _, err := os.Stat(filepath.Join(c.root, filepath.FromSlash(rel))); err != nil {
 		return "", fmt.Errorf("no such file %s in the repository", rel)
 	}
@@ -766,6 +774,9 @@ func renderSite(root string) (map[string][]byte, error) {
 				continue
 			}
 			rel := src[0] + "/" + e.Name()
+			if e.Type()&fs.ModeSymlink != 0 {
+				return nil, &siteError{rel, 1, "a symbolic link is not converted; commit the page itself"}
+			}
 			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 			if err != nil {
 				return nil, err
@@ -827,8 +838,12 @@ func siteWithin(base, p string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// siteNoOutput are the repository's folders the site is never written into: the site's sources,
+// the other source folders, git's own, and out/.
+var siteNoOutput = []string{"docs", "out", ".git", ".github", "internal", "tools", "cmd", "scripts", "testdata"}
+
 // siteOutDir refuses an output folder that is the repository root, a folder holding it, or one
-// under docs/ or out/.
+// under any of siteNoOutput.
 func siteOutDir(root, out string) error {
 	r, err := siteReal(root)
 	if err != nil {
@@ -838,13 +853,13 @@ func siteOutDir(root, out string) error {
 	if err != nil {
 		return err
 	}
-	switch {
-	case siteWithin(o, r):
+	if siteWithin(o, r) {
 		return fmt.Errorf("-o %s: the repository root or a folder holding it; choose a folder such as dist/site", out)
-	case siteWithin(filepath.Join(r, "docs"), o):
-		return fmt.Errorf("-o %s: under docs/, the site's sources; choose a folder such as dist/site", out)
-	case siteWithin(filepath.Join(r, "out"), o):
-		return fmt.Errorf("-o %s: under out/; choose a folder such as dist/site", out)
+	}
+	for _, d := range siteNoOutput {
+		if siteWithin(filepath.Join(r, d), o) {
+			return fmt.Errorf("-o %s: under %s/, which holds the repository's sources or output that is kept; choose a folder such as dist/site", out, d)
+		}
 	}
 	return nil
 }
@@ -879,7 +894,7 @@ func buildSite(root, out string) error {
 // site is the site task.
 func site(args []string) error {
 	fs := newFlags("site")
-	out := fs.String("o", filepath.Join("dist", "site"), "output folder; not the repository root, nor under docs/ or out/")
+	out := fs.String("o", filepath.Join("dist", "site"), "output folder; not the repository root, nor under docs/, out/, .git/ or a source folder")
 	_ = fs.Parse(args) // ExitOnError: never returns an error
 	if fs.NArg() > 0 {
 		return errors.New("usage: site [-o dir]")

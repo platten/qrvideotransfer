@@ -240,7 +240,7 @@ func TestSiteRefusals(t *testing.T) {
 		{"absolute path", "# T\n\n[a](/etc/passwd)\n", ":3: link target \"/etc/passwd\": an absolute path"},
 		{"outside the repository", "# T\n\n[a](../../../x.md)\n", ":3: link target \"../../../x.md\": outside the repository"},
 		{"missing file", "# T\n\n[a](nothing.md)\n", ":3: link target \"nothing.md\": no such file docs/guide/nothing.md"},
-		{"fragment on a blob link", "# T\n\nSee\n[b](../../README.md#x).\n", ":4:link target \"../../README.md#x\": a #fragment on a link to a file outside the site"},
+		{"fragment on a blob link", "# T\n\nSee\n[b](../../README.md#x).\n", ":4: link target \"../../README.md#x\": a #fragment on a link to a file outside the site"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := siteBody(t, c.md)
