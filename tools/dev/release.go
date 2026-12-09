@@ -62,8 +62,7 @@ func releaseSnapshot(args []string) error {
 	if err != nil {
 		return err
 	}
-	// GoReleaser runs syft from PATH.
-	env := []string{"PATH=" + filepath.Dir(syft) + string(os.PathListSeparator) + os.Getenv("PATH")}
+	env := releaseSnapshotEnv(filepath.Dir(syft))
 	if err := run(env, gr, "check"); err != nil {
 		return err
 	}
@@ -76,6 +75,89 @@ func releaseSnapshot(args []string) error {
 	}
 	fmt.Println("release snapshot: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
 	return nil
+}
+
+// releaseSnapshotEnv is the environment release-snapshot adds for GoReleaser: syft's folder first on
+// PATH, since GoReleaser runs syft from PATH, and SIGN_WINDOWS and SIGN_MACOS empty, so that a
+// snapshot never signs, whatever the caller's environment holds.
+func releaseSnapshotEnv(syftDir string) []string {
+	return []string{"PATH=" + syftDir + string(os.PathListSeparator) + os.Getenv("PATH"), "SIGN_WINDOWS=", "SIGN_MACOS="}
+}
+
+// The signing secrets of each channel, as the release workflow passes them (DESIGN.md section 17).
+// Windows signs with an Authenticode PKCS#12 certificate and its password; macOS signs with a
+// certificate and its password and notarises with an App Store Connect API key.
+var (
+	windowsSigningSecrets = []string{"WINDOWS_SIGN_PFX_BASE64", "WINDOWS_SIGN_PASSWORD"}
+	macosSigningSecrets   = []string{"MACOS_SIGN_P12", "MACOS_SIGN_PASSWORD", "MACOS_NOTARY_ISSUER_ID", "MACOS_NOTARY_KEY_ID", "MACOS_NOTARY_KEY"}
+)
+
+// channelMode is one channel's signing mode: "on" when every secret is set (not empty), "off" when
+// none is, and otherwise an error naming the secrets set and those missing, never a value.
+func channelMode(channel string, env map[string]string, secrets []string) (string, error) {
+	var set, missing []string
+	for _, s := range secrets {
+		if env[s] != "" {
+			set = append(set, s)
+		} else {
+			missing = append(missing, s)
+		}
+	}
+	switch {
+	case len(missing) == 0:
+		return "on", nil
+	case len(set) == 0:
+		return "off", nil
+	}
+	return "", fmt.Errorf("%s signing is partly configured: %s set, %s missing; set all of its secrets or none",
+		channel, strings.Join(set, ", "), strings.Join(missing, ", "))
+}
+
+// signingMode decides, from the environment env, whether the release signs for Windows and for
+// macOS: each "on" or "off". Windows is on only when WINDOWS_SIGN_PFX_BASE64 and
+// WINDOWS_SIGN_PASSWORD are both set, macOS only when all five MACOS_* secrets are. A partial set
+// of either is an error naming the missing secrets, and both modes are then "".
+func signingMode(env map[string]string) (windows, macos string, err error) {
+	windows, werr := channelMode("Windows", env, windowsSigningSecrets)
+	macos, merr := channelMode("macOS", env, macosSigningSecrets)
+	if err = errors.Join(werr, merr); err != nil {
+		return "", "", err
+	}
+	return windows, macos, nil
+}
+
+// writeSigningMode prints the signing modes of env to w and, when output (the workflow's
+// $GITHUB_OUTPUT) is not empty, appends windows=on|off and macos=on|off to it. On a partial set
+// it prints each error as a workflow ::error:: line, writes no output, and returns the error.
+func writeSigningMode(env map[string]string, w io.Writer, output string) error {
+	windows, macos, err := signingMode(env)
+	if err != nil {
+		for _, l := range strings.Split(err.Error(), "\n") {
+			_, _ = fmt.Fprintf(w, "::error::%s\n", l)
+		}
+		return err
+	}
+	_, _ = fmt.Fprintf(w, "signing-mode: windows=%s macos=%s\n", windows, macos)
+	if output == "" {
+		return nil
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "windows=%s\nmacos=%s\n", windows, macos)
+	return errors.Join(err, f.Close())
+}
+
+// signingModeTask is the signing-mode task, the release workflow's first signing step: it reads
+// the seven signing secrets from the environment and reports the two modes (writeSigningMode).
+func signingModeTask(args []string) error {
+	_ = newFlags("signing-mode").Parse(args) // ExitOnError: never returns an error
+	env := map[string]string{}
+	for _, s := range slices.Concat(windowsSigningSecrets, macosSigningSecrets) {
+		env[s] = os.Getenv(s)
+	}
+	return writeSigningMode(env, os.Stdout, os.Getenv("GITHUB_OUTPUT"))
 }
 
 // distArtifact is the part of an entry of GoReleaser's dist/artifacts.json that checkDist reads.

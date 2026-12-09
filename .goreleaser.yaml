@@ -3,7 +3,8 @@
 # produced. The release workflow (.github/workflows/release.yml) runs it on `v*` tags only.
 #
 # Every step that needs a secret is skipped when the secret is absent, so a release without them still
-# produces the archives, packages, checksums, SBOMs, signature and provenance.
+# produces the archives, packages, checksums, SBOMs, signature and provenance. Windows and macOS
+# signing run on SIGN_WINDOWS and SIGN_MACOS, which the workflow's signing step sets per channel.
 version: 2
 
 project_name: qrvt
@@ -39,9 +40,10 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
     hooks:
       post:
-        # Authenticode-signs Windows binaries when the certificate is configured; otherwise a no-op.
+        # Authenticode-signs Windows binaries when SIGN_WINDOWS is set, which the release workflow
+        # does only when its signing step found both Windows secrets; otherwise a no-op.
         - cmd: >-
-            {{ if and (eq .Os "windows") (isEnvSet "WINDOWS_SIGN_PFX_BASE64") }}go run ./tools/dev sign-windows {{ .Path }}{{ else }}go version{{ end }}
+            {{ if and (eq .Os "windows") (isEnvSet "SIGN_WINDOWS") }}go run ./tools/dev sign-windows {{ .Path }}{{ else }}go version{{ end }}
           output: true
 
 archives:
@@ -77,11 +79,11 @@ signs:
       - --yes
     output: true
 
-# macOS signing and notarisation (free edition, through quill). Enabled only when the certificate
-# is configured.
+# macOS signing and notarisation (free edition, through quill). Enabled only when SIGN_MACOS is set,
+# which the release workflow does only when its signing step found all five macOS secrets.
 notarize:
   macos:
-    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+    - enabled: '{{ isEnvSet "SIGN_MACOS" }}'
       sign:
         certificate: "{{ .Env.MACOS_SIGN_P12 }}"
         password: "{{ .Env.MACOS_SIGN_PASSWORD }}"

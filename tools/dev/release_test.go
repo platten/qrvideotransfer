@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -328,6 +329,202 @@ func TestSignWindowsNoop(t *testing.T) {
 	}
 	if err := signWindows(nil); err == nil {
 		t.Fatal("no binary named gave no error")
+	}
+}
+
+// TestSigningMode runs signingMode over every combination of the seven signing secrets: a channel
+// is on with all of its secrets, off with none, and any other set is an error naming the missing
+// secrets, never a value.
+func TestSigningMode(t *testing.T) {
+	all := append(append([]string{}, windowsSigningSecrets...), macosSigningSecrets...)
+	if len(windowsSigningSecrets) != 2 || len(macosSigningSecrets) != 5 {
+		t.Fatalf("secrets %q and %q, want 2 and 5", windowsSigningSecrets, macosSigningSecrets)
+	}
+	value := func(name string) string { return "value-of-" + strings.ToLower(name) }
+	for mask := range 1 << len(all) {
+		env := map[string]string{"UNRELATED": "x"}
+		for i, name := range all {
+			if mask&(1<<i) != 0 {
+				env[name] = value(name)
+			}
+		}
+		mode := func(secrets []string) (string, []string) {
+			var missing []string
+			for _, s := range secrets {
+				if env[s] == "" {
+					missing = append(missing, s)
+				}
+			}
+			switch len(missing) {
+			case 0:
+				return "on", nil
+			case len(secrets):
+				return "off", nil
+			}
+			return "", missing
+		}
+		wantW, missW := mode(windowsSigningSecrets)
+		wantM, missM := mode(macosSigningSecrets)
+		w, m, err := signingMode(env)
+		if missW == nil && missM == nil {
+			if err != nil || w != wantW || m != wantM {
+				t.Errorf("%v: signingMode = %q, %q, %v; want %q, %q", env, w, m, err, wantW, wantM)
+			}
+			continue
+		}
+		if err == nil || w != "" || m != "" {
+			t.Errorf("%v: signingMode = %q, %q, %v; want an error", env, w, m, err)
+			continue
+		}
+		for _, s := range append(missW, missM...) {
+			if !strings.Contains(err.Error(), s) {
+				t.Errorf("%v: error %q does not name the missing %s", env, err, s)
+			}
+		}
+		for _, s := range all {
+			if strings.Contains(err.Error(), value(s)) {
+				t.Errorf("error %q shows the value of %s", err, s)
+			}
+		}
+	}
+	// An empty value is not set: GitHub passes an absent secret as "".
+	if w, m, err := signingMode(map[string]string{"WINDOWS_SIGN_PFX_BASE64": "", "MACOS_SIGN_P12": ""}); err != nil || w != "off" || m != "off" {
+		t.Errorf("empty values: %q, %q, %v; want off, off", w, m, err)
+	}
+	// The map signingModeTask builds: all seven names present, each empty when its secret is absent.
+	empty := map[string]string{}
+	for _, s := range all {
+		empty[s] = ""
+	}
+	if w, m, err := signingMode(empty); err != nil || w != "off" || m != "off" {
+		t.Errorf("all seven names present and empty: %q, %q, %v; want off, off", w, m, err)
+	}
+}
+
+// TestSigningModeOutput: the signing-mode task prints both modes and appends windows=on|off and
+// macos=on|off to $GITHUB_OUTPUT when it is set; on a partial set it prints a workflow ::error::
+// line, writes no output and fails.
+func TestSigningModeOutput(t *testing.T) {
+	full := map[string]string{"WINDOWS_SIGN_PFX_BASE64": "p", "WINDOWS_SIGN_PASSWORD": "q"}
+	out := filepath.Join(t.TempDir(), "github_output")
+	if err := os.WriteFile(out, []byte("earlier=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout strings.Builder
+	if err := writeSigningMode(full, &stdout, out); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "earlier=1\nwindows=on\nmacos=off\n" {
+		t.Errorf("GITHUB_OUTPUT holds %q", b)
+	}
+	if !strings.Contains(stdout.String(), "windows=on") || !strings.Contains(stdout.String(), "macos=off") {
+		t.Errorf("printed %q", stdout.String())
+	}
+	stdout.Reset()
+	if err := writeSigningMode(map[string]string{}, &stdout, ""); err != nil || !strings.Contains(stdout.String(), "windows=off") {
+		t.Errorf("no secrets, no GITHUB_OUTPUT: %v, printed %q", err, stdout.String())
+	}
+	stdout.Reset()
+	partial := map[string]string{"MACOS_SIGN_P12": "secret-p12", "MACOS_NOTARY_KEY": "secret-key"}
+	err := writeSigningMode(partial, &stdout, out)
+	if err == nil || !strings.Contains(stdout.String(), "::error::") || !strings.Contains(stdout.String(), "MACOS_SIGN_PASSWORD") ||
+		strings.Contains(stdout.String(), "secret-") {
+		t.Errorf("partial set: %v, printed %q", err, stdout.String())
+	}
+	if b, _ := os.ReadFile(out); string(b) != "earlier=1\nwindows=on\nmacos=off\n" {
+		t.Errorf("a partial set wrote GITHUB_OUTPUT: %q", b)
+	}
+}
+
+// TestGoreleaserSigningConditions: .goreleaser.yaml signs Windows binaries and notarises macOS ones
+// on SIGN_WINDOWS and SIGN_MACOS, which the release workflow sets from the signing-mode step, not
+// on a secret's name; and release-snapshot, which has no secrets, clears both.
+func TestGoreleaserSigningConditions(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{`(isEnvSet "SIGN_WINDOWS")`, `enabled: '{{ isEnvSet "SIGN_MACOS" }}'`} {
+		if !strings.Contains(s, want) {
+			t.Errorf(".goreleaser.yaml lacks %s", want)
+		}
+	}
+	for _, secret := range append(append([]string{}, windowsSigningSecrets...), macosSigningSecrets...) {
+		if strings.Contains(s, `isEnvSet "`+secret+`"`) {
+			t.Errorf(".goreleaser.yaml conditions on the secret %s", secret)
+		}
+	}
+	env := releaseSnapshotEnv("/tools")
+	for _, want := range []string{"SIGN_WINDOWS=", "SIGN_MACOS="} {
+		if !slices.Contains(env, want) {
+			t.Errorf("release-snapshot environment %q lacks %s", env, want)
+		}
+	}
+	if !strings.HasPrefix(env[0], "PATH=/tools"+string(os.PathListSeparator)) {
+		t.Errorf("release-snapshot PATH %q does not start with syft's folder", env[0])
+	}
+}
+
+// noticeLibraries are the libraries NOTICE must name, each on a line of its own with its version
+// and SPDX licence: the codec libraries go-ffmpreg's build configures ffmpeg with, and the
+// wasi-sdk runtime libraries on its link line. A version of "" is not checked (x264 is cloned from
+// master; musl's comes with wasi-libc's). go-ffmpreg's own row takes its version from go.mod.
+var noticeLibraries = []struct{ name, version, licence string }{
+	{"ffmpeg", "n5.1.10", "GPL-3.0-or-later"},
+	{"x264", "", "GPL-2.0-or-later"},
+	{"libvpx", "v1.16.0", "BSD-3-Clause"},
+	{"libaom", "v3.14.1", "BSD-2-Clause"},
+	{"opus", "v1.6.1", "BSD-3-Clause"},
+	{"libwebp", "v1.6.0", "BSD-3-Clause"},
+	{"LAME", "4.0", "LGPL-2.0-or-later"},
+	{"zlib", "v1.3.2", "Zlib"},
+	{"wasi-libc", "wasi-sdk-33", "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"},
+	{"musl", "", "MIT"},
+	{"compiler-rt", "wasi-sdk-33", "Apache-2.0 WITH LLVM-exception"},
+	{"libc++", "wasi-sdk-33", "Apache-2.0 WITH LLVM-exception"},
+}
+
+// TestNoticeNamesFfmpegLibraries: NOTICE names the go-ffmpreg version go.mod requires, so that an
+// upgrade fails here until NOTICE is reviewed, and a row for each of noticeLibraries. It reads
+// only the repository, never the module cache.
+func TestNoticeNamesFfmpegLibraries(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "codeberg.org/gruf/go-ffmpreg"
+	version := ""
+	for _, l := range lines(mod) {
+		f := strings.Fields(l)
+		if i := slices.Index(f, path); i >= 0 && i+1 < len(f) {
+			version = f[i+1]
+		}
+	}
+	if version == "" {
+		t.Fatalf("go.mod does not require %s", path)
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := lines(b)
+	rows := append(slices.Clone(noticeLibraries), struct{ name, version, licence string }{"go-ffmpreg", version, "GPL-3.0-only"})
+	for _, r := range rows {
+		found := false
+		for _, l := range notice {
+			f := strings.Fields(l)
+			if len(f) > 0 && f[0] == r.name && strings.Contains(l, " "+r.licence) && (r.version == "" || slices.Contains(f, r.version)) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("NOTICE has no line naming %s %s under %s", r.name, r.version, r.licence)
+		}
+	}
+	if !strings.Contains(string(b), path+" "+version) && !strings.Contains(string(b), path+"\n"+version) {
+		t.Errorf("NOTICE does not name %s %s, the version go.mod requires", path, version)
 	}
 }
 
