@@ -128,7 +128,6 @@ func TestReleasePleaseCallsRelease(t *testing.T) {
 		"    if: needs.release-please.outputs.release_created == 'true'",
 		"    uses: ./.github/workflows/release.yml",
 		"      tag: ${{ needs.release-please.outputs.tag_name }}",
-		"    secrets: inherit",
 		"      contents: write",
 		"      id-token: write",
 		"      attestations: write",
@@ -144,6 +143,82 @@ func TestReleasePleaseCallsRelease(t *testing.T) {
 	}
 	if !slices.Contains(ls, "    branches: [main]") {
 		t.Error("release-please.yml does not run on pushes to main only")
+	}
+}
+
+// R6 F11 (designer's ruling on 2b): release-please's call passes release.yml exactly the secrets
+// release.yml reads, each by name, never `secrets: inherit`, which would hand it every repository
+// secret, RELEASE_PLEASE_TOKEN among them; release.yml's workflow_call declares each, not required,
+// since every one is optional (signing and publishing are skipped without them).
+func TestReleaseCallSecretsNamed(t *testing.T) {
+	rel := workflowLines(t, "release.yml")
+	used := map[string]bool{}
+	for _, l := range rel {
+		for _, m := range regexp.MustCompile(`secrets\.([A-Za-z_][A-Za-z0-9_]*)`).FindAllStringSubmatch(l, -1) {
+			if m[1] != "GITHUB_TOKEN" { // always given to a called workflow
+				used[m[1]] = true
+			}
+		}
+	}
+	if len(used) == 0 {
+		t.Fatal("release.yml reads no secret")
+	}
+	// release.yml's declarations: on.workflow_call.secrets.<NAME>.required: false.
+	declared := map[string]bool{}
+	in := false
+	for i, l := range rel {
+		switch {
+		case l == "    secrets:" && i > 0 && strings.Contains(strings.Join(rel[:i], "\n"), "\n  workflow_call:"):
+			in = true
+		case in && indentOf(l) <= 4 && strings.TrimSpace(l) != "":
+			in = false
+		case in:
+			if m := regexp.MustCompile(`^      ([A-Za-z_][A-Za-z0-9_]*):$`).FindStringSubmatch(l); m != nil {
+				if i+1 >= len(rel) || rel[i+1] != "        required: false" {
+					t.Errorf("release.yml's workflow_call declares %s without required: false on the next line", m[1])
+				}
+				declared[m[1]] = true
+			}
+		}
+	}
+	// release-please.yml's call: secrets.<NAME> passed under the same name.
+	call := jobOf(workflowLines(t, "release-please.yml"), "release")
+	passed := map[string]bool{}
+	in = false
+	for _, l := range call {
+		switch {
+		case strings.HasPrefix(l, "    secrets:"):
+			if strings.TrimSpace(strings.TrimPrefix(l, "    secrets:")) != "" {
+				t.Errorf("release-please.yml's call passes secrets as %q; name each one", strings.TrimSpace(l))
+			}
+			in = true
+		case in && indentOf(l) <= 4:
+			in = false
+		case in:
+			m := regexp.MustCompile(`^      ([A-Za-z_][A-Za-z0-9_]*): \$\{\{ secrets\.([A-Za-z_][A-Za-z0-9_]*) \}\}$`).FindStringSubmatch(l)
+			if m == nil || m[1] != m[2] {
+				t.Errorf("release-please.yml's call passes %q, not NAME: ${{ secrets.NAME }}", strings.TrimSpace(l))
+				continue
+			}
+			passed[m[1]] = true
+		}
+	}
+	if strings.Contains(strings.Join(call, "\n"), "inherit") {
+		t.Error("release-please.yml's call inherits the secrets")
+	}
+	keys := func(m map[string]bool) []string {
+		var k []string
+		for n := range m {
+			k = append(k, n)
+		}
+		slices.Sort(k)
+		return k
+	}
+	if !slices.Equal(keys(passed), keys(used)) {
+		t.Errorf("release-please.yml passes %q; release.yml reads %q", keys(passed), keys(used))
+	}
+	if !slices.Equal(keys(declared), keys(used)) {
+		t.Errorf("release.yml's workflow_call declares %q; it reads %q", keys(declared), keys(used))
 	}
 }
 
