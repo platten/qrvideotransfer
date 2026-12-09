@@ -5,9 +5,10 @@ computer it turns the files into a looping video of codes; you play the video fu
 it with a phone; on the receiving computer qrvt turns the recording back into the files. Nothing but
 light crosses between the two machines.
 
-No release has been published yet: build qrvt from source as [Installing](../guide/install.md)
-describes. Transfers work end to end in the project's tests and on real phone recordings of up to
-about 19 MiB; [Limits](../guide/limits.md) says exactly what has been tested.
+No release has been published yet; transfers work end to end in the tests and on real recordings
+from one phone of transfers of up to about 19 MiB, last checked at M5's exit (see
+[Limits](../guide/limits.md)). Until a release, build qrvt from source as
+[Installing](../guide/install.md) describes.
 
 - [User guide](../guide/index.md): installing, encoding, filming, decoding, calibrating and
   troubleshooting

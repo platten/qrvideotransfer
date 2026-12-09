@@ -172,9 +172,9 @@ Nothing was written. The archive tries to do something unsafe; do not trust its 
 | `qrvt: signature does not verify` | `The video was altered or damaged after it was signed. Nothing was decrypted or unpacked.` |
 | `qrvt: transfer is not signed by a trusted key` | `The transfer is not signed by any key given with --verify-key. Nothing was decrypted or unpacked. Check that you have the sender's current public key.` |
 
-An encrypted transfer decoded without a terminal and without `--passphrase-file` stops, and the
-message says `the transfer is encrypted: give --passphrase-file, or run qrvt in a terminal to be
-asked`.
+An encrypted transfer decoded without a terminal and without `--passphrase-file` stops with exit 1,
+not 4, since no passphrase was tried; the message says `the transfer is encrypted: give
+--passphrase-file, or run qrvt in a terminal to be asked`.
 
 ## The stream descriptor was refused (exit 1)
 
@@ -260,8 +260,9 @@ It is raised only when the camera films at least twice the display rate, fewer t
 code frames were seen and most captures blend two frames. Brighten the screen, film in more light,
 or make the video at a lower `--fps`.
 
-`decode` prints this one when the recording's captures are too large for all the workers asked for
-to fit in the decode's memory budget:
+`decode`, and `inspect` and `calibrate read`, which read recordings the same way, print this one
+when the recording's captures are too large for all the workers asked for to fit in the decode's
+memory budget:
 
 ```text
 <J> workers asked for; <U>, the most whose <W> x <H> captures fit the decode's memory budget, are used.

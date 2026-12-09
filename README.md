@@ -5,7 +5,8 @@ the recording to another machine, and qrvt turns the recording back into the fil
 crosses between the two machines.
 
 **Status:** no release has been published yet; transfers work end to end in the tests and on real
-phone recordings of up to about 19 MiB (see [Limits](docs/guide/limits.md)).
+recordings from one phone of transfers of up to about 19 MiB, last checked at M5's exit (see
+[Limits](docs/guide/limits.md)).
 
 - [User guide](docs/guide/index.md): installing, encoding, filming, decoding, calibrating and
   troubleshooting

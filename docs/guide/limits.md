@@ -7,8 +7,9 @@ qrvt, what was measured on it, and what rests on the simulator alone. The full r
 
 ## The tested range on real footage
 
-All of the real footage comes from **one phone, held by hand**: a camera recording 4K (3840 x 2160)
-HEVC at 59.96 fps, filming a 3200 x 2000 display. These are the owner's recordings:
+All of the real footage of transfers and calibration comes from **one phone, held by hand**: a
+camera recording 4K (3840 x 2160) HEVC at 59.96 fps, filming a 3200 x 2000 display. These are the
+owner's recordings:
 
 - **one calibration recording**, of the 1920 x 1080 calibration video;
 - **two transfers of one payload of 18.7 MiB** (an 11.7 MiB stream), at 30 fps display, 8-pixel
