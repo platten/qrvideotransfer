@@ -2884,8 +2884,12 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `RELEASE_PLEASE_TOKEN` alone, with no fallback to the default token, and no secret was added.
   When its step reports `release_created == 'true'`, a second job of release-please.yml calls
   release.yml as a reusable workflow (`uses: ./.github/workflows/release.yml`, `with: tag:` the
-  tag it created, `secrets: inherit`), granting contents, id-token and attestations write and
-  checks read, which is all a called workflow's jobs can then have. release.yml keeps `push: tags`
+  tag it created), granting contents, id-token and attestations write and checks read, which is
+  all a called workflow's jobs can then have. It passes, by name, exactly the ten secrets
+  release.yml reads (the tap, scoop and winget tokens, two Windows and five macOS signing
+  secrets), never `secrets: inherit`, which would also hand release.yml RELEASE_PLEASE_TOKEN;
+  release.yml's `workflow_call` declares each with `required: false` (designer's ruling;
+  `TestReleaseCallSecretsNamed` keeps the lists equal). release.yml keeps `push: tags`
   for a tag pushed by hand. In a called workflow GitHub's ref and SHA are main's, so every job
   checks out `refs/tags/<tag>` explicitly (the input, or the pushed tag's name), the on-main check
   reads that tag's commit, and the concurrency group and `GORELEASER_CURRENT_TAG` follow the tag.
@@ -2904,6 +2908,11 @@ linux/amd64. darwin/arm64 and Windows were not run.
   are fetched and checked on a machine with the network: the always-on pin test accepts 64 hex
   digits or exactly that placeholder, `TestToolPinsComplete` skips while one remains and lists
   them, `install-tools` refuses to download under one, and a copy stamped under one is never used.
+  They are recorded by one run of the pinned-asset check (`TestPinnedAssetHashes` with
+  `QRVT_FETCH_PINNED_ASSETS=cosign`), which logs each download's SHA-256 against its pin and,
+  since cosign names its release's `cosign_checksums.txt`, each asset's upstream line
+  (`<asset> upstream=<hex> match|MISMATCH|absent`); a download is capped at 512 MiB and a
+  checksums file at 1 MiB, refused beyond.
   **The verify job (M8, RA).** The goreleaser job `needs: verify`. verify runs on ubuntu-24.04
   with contents and checks read, no secret and no environment. It checks out the tag; requires the
   latest attempt of the tag's commit's `ci result` check run (ci.yml's one required check) to be
@@ -4404,6 +4413,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   nightly job on ubuntu-24.04 alone (section 17): macOS and Windows run the always-on set, which
   holds the same bounds at the smaller sizes; the long sizes' memory and time are Linux figures
   and `TestFoldersWorstCaseLong` is Linux-only by its build constraint.
+- **M8 exit checklist: confirm the release certificate's identity against the first release or dry
+  run (from M8's release PR 2b, designer's ruling).** SECURITY.md section 8 names the keyless cosign
+  identity of a release that release-please calls as release.yml at `refs/heads/main`, which
+  follows GitHub's `job_workflow_ref` for a called workflow and has not yet been seen on a
+  certificate of this repository; it is marked expected until then. Read the certificate in the
+  first release's (or dry run's) `checksums.txt.sigstore.json`, check its identity and issuer
+  against section 8's `cosign verify-blob` command, and correct section 8 if they differ.
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
   brand in the instructions for what to record.

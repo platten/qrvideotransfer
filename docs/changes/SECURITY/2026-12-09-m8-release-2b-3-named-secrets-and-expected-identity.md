@@ -1,0 +1,1 @@
+Section 8 (M8, designer's rulings on release PR 2b): release-please passes release.yml only the secrets it reads, by name, never secrets: inherit; the signer identity of a release that release-please calls is marked expected, to be confirmed against the certificate of the first release or dry run.

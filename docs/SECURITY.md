@@ -244,7 +244,8 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   with the stamped syft and cosign first on PATH.
 - release-please's token is `RELEASE_PLEASE_TOKEN` and nothing else (M8, R6 F11); it no longer
   falls back to the workflow's default token. When it creates a release, release-please calls
-  release.yml itself, as a reusable workflow with the tag it created; a `v*` tag pushed by hand
+  release.yml itself, as a reusable workflow with the tag it created and, by name, only the
+  secrets release.yml reads (never `secrets: inherit`); a `v*` tag pushed by hand
   still starts release.yml directly. Either way each job checks out the tag, and the check that
   the tag is on main reads the tag's commit. Whether release-please runs at all is still the
   owner's `RELEASE_PLEASE_ENABLED` variable; the `release` environment's protection and the `v*`
@@ -267,7 +268,10 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   release.yml signs, from one of two refs:
   - a release that release-please made, release.yml called from release-please.yml on main:
     `https://github.com/platten/qrvideotransfer/.github/workflows/release.yml@refs/heads/main`
-    (the certificate's build configuration names release-please.yml, the calling workflow);
+    (the certificate's build configuration names release-please.yml, the calling workflow). This
+    identity is expected; to be confirmed against the certificate of the first release or dry run
+    (it follows GitHub's `job_workflow_ref` for a called workflow, not yet seen on a certificate of
+    this repository);
   - a `v*` tag pushed by hand: release.yml at that tag,
     `https://github.com/platten/qrvideotransfer/.github/workflows/release.yml@refs/tags/v1.2.3`
     for `v1.2.3`.
