@@ -2662,8 +2662,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   were CPU-bound and parallel, at most four times that, about 2 hours; the eight are a part of
   those packages, so the expected figure is well under that, about 30 to 60 minutes. The job's
   limit, 120 minutes (the step 110, `go test` 105), caps it at the two hours allowed. The fuzz job,
-  in parallel, takes 5 minutes for each of the 13 targets, about 65 to 70 minutes with its builds
-  (300-minute limit, unchanged). So the nightly should end within about 70 minutes, and never
+  in parallel, takes 5 minutes for each of the 14 targets, about 70 to 75 minutes with its builds
+  (300-minute limit, unchanged). So the nightly should end within about 75 minutes, and never
   run past two hours on the long-only job's account; the first nightly run's real figures replace
   this estimate.
   Every test that reads

@@ -1,0 +1,1 @@
+Section 17, the nightly's length: the fuzz job runs 14 targets since M8 added FuzzViterbi, not 13, so it takes about 70 to 75 minutes with its builds, not 65 to 70, and the nightly should end within about 75 minutes, not 70; the estimate's reasoning is unchanged.
