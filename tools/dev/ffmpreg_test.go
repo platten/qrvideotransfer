@@ -4,6 +4,7 @@ package main
 // section 8, DESIGN.md section 12), and of the workflow that runs it, ffmpreg-rebuild.yml.
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
@@ -251,6 +252,25 @@ func TestFfmpregPinsWellFormed(t *testing.T) {
 			if regexp.MustCompile(`\b(git\s+clone|git\s+fetch|curl|wget)\b`).MatchString(code) {
 				t.Errorf("%s line %d fetches in the build: %s", filepath.Base(s), i+1, strings.TrimSpace(l))
 			}
+		}
+	}
+}
+
+// TestFfmpregVendoredUnchanged: tools/ffmpreg's ffmpeg.patch and LICENSE are go-ffmpreg v0.6.22's,
+// byte for byte (the SHA-256 of build/ffmpeg.patch and LICENSE in that module; the LICENSE is the
+// GPL-3.0 text, the same as the repository's).
+func TestFfmpregVendoredUnchanged(t *testing.T) {
+	for name, want := range map[string]string{
+		"ffmpeg.patch": "db46a5e9ec4bc7b89636c022e68360bd4bd58e0720bcd2c1f1ed15fe94d9b018",
+		"LICENSE":      "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+	} {
+		b, err := os.ReadFile(filepath.Join(ffmpregDir, name))
+		if err != nil {
+			t.Errorf("tools/ffmpreg/%s: %v", name, err)
+			continue
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(b)); got != want {
+			t.Errorf("tools/ffmpreg/%s has SHA-256 %s, want go-ffmpreg v0.6.22's %s", name, got, want)
 		}
 	}
 }
