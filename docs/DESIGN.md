@@ -2665,7 +2665,13 @@ linux/amd64. darwin/arm64 and Windows were not run.
   in parallel, takes 5 minutes for each of the 14 targets, about 70 to 75 minutes with its builds
   (300-minute limit, unchanged). So the nightly should end within about 75 minutes, and never
   run past two hours on the long-only job's account; the first nightly run's real figures replace
-  this estimate.
+  this estimate. The fuzz job's 70 to 75 minutes and the nightly's about 75 are estimates too,
+  until the first nightly on main with the fourteenth target gives a measured time. The limits
+  keep ample room for that target, and neither changes: the nightly's fuzz step, 5 minutes for
+  each of the 14 targets, about 70 minutes plus builds, is about a quarter of its 280-minute limit
+  (the job 300); the pull request's short fuzz step, 10 s each, about 2.3 minutes, is far within
+  its 25-minute limit (the job 30), and the whole fuzz (short) job took 3 min 35 s with 13 targets
+  in PR #93's CI run.
   Every test that reads
   `QRVT_LONG_TESTS` (directly, or through `geomLong`, `geomLongSize`, `longTests`, `rateLong` or LDPC's `long`),
   with what only its long version asserts:
