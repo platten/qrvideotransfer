@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -160,6 +162,112 @@ func upstreamSHA256(c *http.Client, url string, delay time.Duration) (string, er
 	return "", fmt.Errorf("%s holds no SHA-256", url)
 }
 
+// httpsOnly is the URL check of the real task: a git input is fetched over https only.
+func httpsOnly(u string) bool { return strings.HasPrefix(u, "https://") }
+
+// pinGit runs git for fetchPinnedGit: without the user's or the system's configuration (no URL
+// rewrites, filters or credential helpers), with hooks off and no prompt, so that nothing from the
+// fetched repository is executed.
+func pinGit(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "advice.detachedHead=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// fetchPinnedGit fetches each named git input of pins at its pinned commit into dir/<name>, refusing
+// a dir inside root and a URL that allow refuses, and prints "<name> <url> commit=<sha> checked"
+// for each to w. A git-tag input's tag must still name its pinned commit; a git (branch) input is
+// fetched by its commit. The checkout must then be at that commit, unchanged. It runs no command
+// from the checkout.
+func fetchPinnedGit(pins []ffmpregPin, names []string, dir, root string, w io.Writer, allow func(string) bool) error {
+	if len(names) == 0 {
+		return errors.New("-git names no input")
+	}
+	if dir == "" {
+		return errors.New("-dir is required: a folder outside the repository to download into")
+	}
+	d, err := realPath(dir)
+	if err != nil {
+		return err
+	}
+	r, err := realPath(root)
+	if err != nil {
+		return err
+	}
+	if within(d, r) {
+		return fmt.Errorf("-dir %s is inside the repository (%s); give a folder outside it", dir, root)
+	}
+	var todo []ffmpregPin
+	for _, n := range names {
+		i := slices.IndexFunc(pins, func(p ffmpregPin) bool { return p.name == n })
+		switch {
+		case i < 0:
+			return fmt.Errorf("-git %s: no input of that name in the pins", n)
+		case pins[i].kind != "git" && pins[i].kind != "git-tag":
+			return fmt.Errorf("-git %s: %s is not a git input", n, pins[i].kind)
+		case !allow(pins[i].url):
+			return fmt.Errorf("-git %s: %s is not https", n, pins[i].url)
+		}
+		if _, err := os.Lstat(filepath.Join(d, n)); err == nil {
+			return fmt.Errorf("-git %s: %s exists; give an empty -dir", n, filepath.Join(d, n))
+		}
+		todo = append(todo, pins[i])
+	}
+	for _, p := range todo {
+		part := filepath.Join(d, p.name+".part")
+		if err := os.RemoveAll(part); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(part, 0o755); err != nil {
+			return err
+		}
+		if _, err := pinGit(part, "init", "-q"); err != nil {
+			return err
+		}
+		if p.kind == "git-tag" {
+			ref := "refs/tags/" + p.version
+			if _, err := pinGit(part, "fetch", "-q", "--depth=1", "--no-tags", p.url, "+"+ref+":"+ref); err != nil {
+				return fmt.Errorf("%s: %w", p.name, err)
+			}
+			got, err := pinGit(part, "rev-parse", ref+"^{commit}")
+			if err != nil {
+				return fmt.Errorf("%s: %w", p.name, err)
+			}
+			if got != p.pin {
+				return fmt.Errorf("%s: tag %s of %s names %s, pinned %s", p.name, p.version, p.url, got, p.pin)
+			}
+		} else if _, err := pinGit(part, "fetch", "-q", "--depth=1", "--no-tags", p.url, p.pin); err != nil {
+			return fmt.Errorf("%s: %w", p.name, err)
+		}
+		if _, err := pinGit(part, "checkout", "-q", "--detach", p.pin); err != nil {
+			return fmt.Errorf("%s: %w", p.name, err)
+		}
+		head, err := pinGit(part, "rev-parse", "HEAD")
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.name, err)
+		}
+		status, err := pinGit(part, "status", "--porcelain", "--ignored", "--untracked-files=all")
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.name, err)
+		}
+		if head != p.pin || status != "" {
+			return fmt.Errorf("%s: the checkout is at %s (pinned %s), changes %q", p.name, head, p.pin, status)
+		}
+		if err := os.Rename(part, filepath.Join(d, p.name)); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%s %s commit=%s checked\n", p.name, p.url, head); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // moduleRoot returns the directory of the main module's go.mod.
 func moduleRoot() (string, error) {
 	out, err := output("go", "env", "GOMOD")
@@ -177,6 +285,7 @@ func moduleRoot() (string, error) {
 func ffmpregPinsTask(args []string) error {
 	fs := newFlags("ffmpreg-pins")
 	dir := fs.String("dir", "", "folder outside the repository to download into (required)")
+	gitInputs := fs.String("git", "", "comma-separated git inputs to fetch at their pinned commits into -dir/<name>, instead of the downloads")
 	_ = fs.Parse(args) // ExitOnError: never returns an error
 	root, err := moduleRoot()
 	if err != nil {
@@ -189,6 +298,9 @@ func ffmpregPinsTask(args []string) error {
 	pins, err := parsePins(b)
 	if err != nil {
 		return err
+	}
+	if *gitInputs != "" {
+		return fetchPinnedGit(pins, strings.Split(*gitInputs, ","), *dir, root, os.Stdout, httpsOnly)
 	}
 	return fetchPinnedTarballs(&http.Client{Timeout: 10 * time.Minute}, pins, *dir, root, os.Stdout, 5*time.Second)
 }
