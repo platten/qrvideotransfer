@@ -23,6 +23,14 @@ func securitySection5(t *testing.T) string {
 	return strings.Join(strings.Fields(doc[i:j]), " ")
 }
 
+// rowVisionWorkers and rowGridStage anchor a pattern to its row of SECURITY.md section 5: the row's
+// name cell, then anything but a cell separator, so that a phrase is read in that row only, never
+// in another row or sentence that repeats it.
+const (
+	rowVisionWorkers = `\| Vision workers per decode \| [^|]*?`
+	rowGridStage     = `\| Grid stage per decode \| [^|]*?`
+)
+
 // TestMemoryModelDocumented: the decode's memory model as SECURITY.md section 5 states it is read
 // back from it and compared with the code, so that neither can change without the other, as the
 // root package's TestLimitsDocumented does for the exported limits (M8). The vision workers' row:
@@ -44,11 +52,11 @@ func TestMemoryModelDocumented(t *testing.T) {
 		{"decodeMemBudget (workers)", `\| Vision workers per decode \| As many as fit half of ([\d,]+) MiB at about`, mib, decodeMemBudget},
 		{"workerBytes (per pixel)", `\| Vision workers per decode \| As many as fit half of [\d,]+ MiB at about ([\d,]+) x width x height bytes`, 1, perPixel},
 		{"workerBytes (besides)", `\| Vision workers per decode \| As many as fit half of [\d,]+ MiB at about [\d,]+ x width x height bytes and ([\d,]+) MiB each`, mib, workerBytes(0, 0)},
-		{"decodeWorkers (4K)", `for the recording's probed capture size \(([\d,]+) at 3840 x 2160, [\d,]+ at 7680 x 4320\)`, 1, int64(w4k)},
-		{"decodeWorkers (8K)", `for the recording's probed capture size \([\d,]+ at 3840 x 2160, ([\d,]+) at 7680 x 4320\)`, 1, int64(w8k)},
+		{"decodeWorkers (4K)", rowVisionWorkers + `for the recording's probed capture size \(([\d,]+) at 3840 x 2160, [\d,]+ at 7680 x 4320\)`, 1, int64(w4k)},
+		{"decodeWorkers (8K)", rowVisionWorkers + `for the recording's probed capture size \([\d,]+ at 3840 x 2160, ([\d,]+) at 7680 x 4320\)`, 1, int64(w8k)},
 		{"decodeMemBudget (grid stage)", `\| Grid stage per decode \| The rest of the ([\d,]+) MiB, at least half`, mib, decodeMemBudget},
-		{"unitCellBytes", `admitted by a gate at ([\d,]+) bytes a data cell and [\d,]+ MiB`, 1, unitCellBytes},
-		{"unitBaseBytes", `admitted by a gate at [\d,]+ bytes a data cell and ([\d,]+) MiB`, mib, unitBaseBytes},
+		{"unitCellBytes", rowGridStage + `admitted by a gate at ([\d,]+) bytes a data cell and [\d,]+ MiB`, 1, unitCellBytes},
+		{"unitBaseBytes", rowGridStage + `admitted by a gate at [\d,]+ bytes a data cell and ([\d,]+) MiB`, mib, unitBaseBytes},
 	} {
 		m := regexp.MustCompile(c.re).FindStringSubmatch(sec)
 		if m == nil {

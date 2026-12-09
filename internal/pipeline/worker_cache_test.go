@@ -60,7 +60,7 @@ func TestWorkerCacheDocumented(t *testing.T) {
 		t.Fatal("SECURITY.md section 5 not found")
 	}
 	sec := strings.Join(strings.Fields(doc[i:j]), " ")
-	m := regexp.MustCompile("stated as at most (\\d+) MiB \\(`TestWorkerGeometryCache`\\)").FindStringSubmatch(sec)
+	m := regexp.MustCompile(rowVisionWorkers + "stated as at most (\\d+) MiB \\(`TestWorkerGeometryCache`\\)").FindStringSubmatch(sec)
 	if m == nil {
 		t.Fatal("SECURITY.md section 5 no longer states the vision workers' cache figure")
 	}
@@ -105,14 +105,25 @@ func workerCacheDerived(t *testing.T, sec, doc string) {
 		}
 		return v
 	}
+	// Section 9.5 states its figures in prose, not in a table: they are read in its memory bullet
+	// only, from its label ("- **Memory: ...") to the next bullet.
+	const label = "- **Memory: "
+	if c := strings.Count(res, label); c != 1 {
+		t.Fatalf("SECURITY.md section 9.5 has %d memory bullets (%q), want 1", c, label)
+	}
+	k := strings.Index(res, label)
+	mem := res[k:]
+	if e := strings.Index(mem[1:], " - **"); e >= 0 {
+		mem = mem[:1+e]
+	}
 	const n = `([\d,]+(?:\.\d+)?)`
-	measured := num("5", sec, "For two grids at the grid-cell limit that is "+n+" MiB a worker", 1)[0]
-	s5 := num("5", sec, "about "+n+" MiB for the "+n+" workers of a 4K decode \\("+n+" x "+n+" MiB; at most "+n+" MiB as stated\\)", 5)
-	hd := num("5", sec, "at 1920 x 1080 grids up to [\\d,]+ x [\\d,]+ pass the gate, about "+n+" MiB a worker by the same measure, so about "+n+" MiB at "+n+" CPUs", 3)
-	s95 := num("9.5", res, "a second geometry and layout, about "+n+" MiB a worker, about "+n+" MiB for 4K's "+n+" workers, so about "+n+" GiB with a full store", 4)
-	full := num("9.5", res, "for 4K captures at the grid-cell limit \\([\\d,]+ MiB, and "+n+" MiB with a full store\\)", 1)[0]
-	process := num("9.5", res, "Memory: qrvt's process may reach about "+n+" GiB of heap with a full store", 1)[0]
-	stage := num("5", sec, "\\*\\*What the process may reach\\*\\* is section 9.5's stated limit, about "+n+" GiB of heap with a full store", 1)[0]
+	measured := num("5", sec, rowVisionWorkers+"For two grids at the grid-cell limit that is "+n+" MiB a worker", 1)[0]
+	s5 := num("5", sec, rowVisionWorkers+"about "+n+" MiB for the "+n+" workers of a 4K decode \\("+n+" x "+n+" MiB; at most "+n+" MiB as stated\\)", 5)
+	hd := num("5", sec, rowVisionWorkers+"at 1920 x 1080 grids up to [\\d,]+ x [\\d,]+ pass the gate, about "+n+" MiB a worker by the same measure, so about "+n+" MiB at "+n+" CPUs", 3)
+	s95 := num("9.5", mem, "a second geometry and layout, about "+n+" MiB a worker, about "+n+" MiB for 4K's "+n+" workers, so about "+n+" GiB with a full store", 4)
+	full := num("9.5", mem, "for 4K captures at the grid-cell limit \\([\\d,]+ MiB, and "+n+" MiB with a full store\\)", 1)[0]
+	process := num("9.5", mem, "^- \\*\\*Memory: qrvt's process may reach about "+n+" GiB of heap with a full store", 1)[0]
+	stage := num("5", sec, rowGridStage+"\\*\\*What the process may reach\\*\\* is section 9.5's stated limit, about "+n+" GiB of heap with a full store", 1)[0]
 
 	w4k, _ := decodeWorkers(1000, 3840, 2160)
 	w1080, reduced := decodeWorkers(int(hd[2]), 1920, 1080)
