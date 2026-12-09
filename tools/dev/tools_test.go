@@ -80,6 +80,9 @@ func TestCosignPinned(t *testing.T) {
 			t.Errorf("cosign asset for %s = %q, want %q", key, got, base+want[key])
 		}
 	}
+	if want := base + "cosign_checksums.txt"; tl.checksums != want {
+		t.Errorf("cosign's upstream checksums file is %q, want %q", tl.checksums, want)
+	}
 	if tl.sha256["windows/arm64"] != tl.sha256["windows/amd64"] {
 		t.Error("windows/arm64 and windows/amd64 download the same cosign binary but pin different checksums")
 	}
@@ -199,10 +202,13 @@ func TestShellcheckPinned(t *testing.T) {
 // TestPinnedAssetHashes downloads. No workflow sets it, so CI never downloads them.
 const pinnedAssetsVar = "QRVT_FETCH_PINNED_ASSETS"
 
-// TestPinnedAssetHashes downloads, through install-tools' own download code (fetchVerified), the
+// TestPinnedAssetHashes downloads, through install-tools' own download code (fetchCapped), the
 // release asset of each of the five targets of every tool that QRVT_FETCH_PINNED_ASSETS names, and
-// checks it against its pinned SHA-256. It neither extracts nor runs one, so it confirms the pins
-// of platforms the machine running it cannot run. It is skipped unless the variable is set.
+// logs each one's actual SHA-256 against its pin, failing on a mismatch (a TO-BE-PINNED pin among
+// them, whose line shows the digest to record). For a tool that names its release's checksums
+// file, it also fetches that file and logs each asset's upstream line (assetReport). It neither
+// extracts nor runs one, so it confirms the pins of platforms the machine running it cannot run.
+// It is skipped unless the variable is set.
 func TestPinnedAssetHashes(t *testing.T) {
 	list := os.Getenv(pinnedAssetsVar)
 	if list == "" {
@@ -218,23 +224,91 @@ func TestPinnedAssetHashes(t *testing.T) {
 			t.Errorf("%s has no release asset; go install checks it", tl.name)
 			continue
 		}
-		seen := map[string]string{} // URL to SHA-256: one asset may serve two targets
-		for _, tg := range targets {
-			key := tg[0] + "/" + tg[1]
-			url, sum := tl.asset(tg[0], tg[1]), tl.sha256[key]
-			if prev, ok := seen[url]; ok {
-				if prev != sum {
-					t.Errorf("%s %s: %s is pinned to %s and to %s", tl.name, key, url, prev, sum)
-				}
-				continue
-			}
-			seen[url] = sum
-			if _, err := fetchVerified(c, url, sum, 5*time.Second); err != nil {
-				t.Errorf("%s %s: %v", tl.name, key, err)
-			} else {
-				t.Logf("ok %s %s %s sha256 %s", tl.name, key, url, sum)
-			}
+		report, problems := assetReport(c, tl, 5*time.Second)
+		for _, l := range report {
+			t.Log(l)
 		}
+		for _, p := range problems {
+			t.Error(p)
+		}
+	}
+}
+
+// TestAssetReport: the report TestPinnedAssetHashes logs for one tool, against a local server:
+// each distinct asset downloaded once, its actual SHA-256 against the pin (match or MISMATCH, a
+// placeholder pin a MISMATCH that shows the digest to record), and, for a tool that names its
+// release's checksums file, each asset's upstream line by file name (match, MISMATCH or absent).
+func TestAssetReport(t *testing.T) {
+	files := map[string][]byte{"/v1/t-linux": []byte("linux binary"), "/v1/t-win.exe": []byte("windows binary"), "/v1/t-darwin": []byte("darwin binary")}
+	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	linux, win, darwin := sum(files["/v1/t-linux"]), sum(files["/v1/t-win.exe"]), sum(files["/v1/t-darwin"])
+	wrong := strings.Repeat("e", 64)
+	files["/v1/sums.txt"] = []byte(linux + "  t-linux\n" + wrong + "  t-win.exe\n" + strings.Repeat("f", 64) + "  t-other\n")
+	var gets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gets.Add(1)
+		b, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	tl := tool{
+		name: "t", version: "1.0.0", raw: true, checksums: srv.URL + "/v1/sums.txt",
+		asset: func(goos, goarch string) string {
+			return map[string]string{"linux": srv.URL + "/v1/t-linux", "darwin": srv.URL + "/v1/t-darwin", "windows": srv.URL + "/v1/t-win.exe"}[goos]
+		},
+		sha256: map[string]string{
+			"linux/amd64": linux, "linux/arm64": linux, "darwin/arm64": toBePinned,
+			"windows/amd64": win, "windows/arm64": strings.Repeat("0", 64),
+		},
+	}
+	report, problems := assetReport(srv.Client(), tl, 0)
+	text := strings.Join(report, "\n")
+	for _, want := range []string{
+		"t linux/amd64 " + srv.URL + "/v1/t-linux sha256=" + linux + " pin=" + linux + " match",
+		"t darwin/arm64 " + srv.URL + "/v1/t-darwin sha256=" + darwin + " pin=" + toBePinned + " MISMATCH",
+		"t windows/amd64 " + srv.URL + "/v1/t-win.exe sha256=" + win + " pin=" + win + " match",
+		"t windows/arm64 " + srv.URL + "/v1/t-win.exe sha256=" + win + " pin=" + strings.Repeat("0", 64) + " MISMATCH",
+		"t-linux upstream=" + linux + " match",
+		"t-win.exe upstream=" + wrong + " MISMATCH",
+		"t-darwin upstream=- absent",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report lacks %q:\n%s", want, text)
+		}
+	}
+	// Pins: darwin and windows/arm64; upstream: t-win.exe and t-darwin.
+	if len(problems) != 4 {
+		t.Errorf("%d problems, want 4: %q", len(problems), problems)
+	}
+	// Three assets and the checksums file, each fetched once.
+	if n := gets.Load(); n != 4 {
+		t.Errorf("%d requests, want 4", n)
+	}
+	// Without a checksums file, only the pins are reported.
+	tl.checksums = ""
+	if report, _ := assetReport(srv.Client(), tl, 0); strings.Contains(strings.Join(report, "\n"), "upstream=") {
+		t.Errorf("a tool without a checksums file gave upstream lines: %q", report)
+	}
+	// A checksums file that cannot be fetched is a problem, not a pass.
+	tl.checksums = srv.URL + "/v1/absent.txt"
+	if _, problems := assetReport(srv.Client(), tl, 0); !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "absent.txt") }) {
+		t.Errorf("an unfetchable checksums file gave %q", problems)
+	}
+}
+
+// TestFetchCapped: a download larger than its cap is refused, not cut short.
+func TestFetchCapped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(make([]byte, 100)) }))
+	defer srv.Close()
+	if b, err := fetchCapped(srv.Client(), srv.URL, 100, 0); err != nil || len(b) != 100 {
+		t.Errorf("at the cap: %d bytes, %v", len(b), err)
+	}
+	if _, err := fetchCapped(srv.Client(), srv.URL, 99, 0); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("over the cap: %v", err)
 	}
 }
 
