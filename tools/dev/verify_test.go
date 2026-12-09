@@ -110,6 +110,43 @@ func TestCIResultWait(t *testing.T) {
 	}
 }
 
+// TestCIResultMessages: when ci-result refuses, its message names the commit, then the conclusion,
+// or that no conclusion came within the wait, and says what to do next (designer's ruling on 2b).
+func TestCIResultMessages(t *testing.T) {
+	const t1 = "2026-12-09T10:00:00Z"
+	once := func(body []byte) error {
+		return waitCIResult(func() ([]byte, error) { return body, nil }, verifySHA, 10*time.Minute, time.Minute, func(time.Duration) {})
+	}
+	next := "re-run the release"
+	cases := []struct {
+		name string
+		body []byte
+		want []string
+	}{
+		{"failure", checkRunsJSON("ci result|" + verifySHA + "|completed|failure|" + t1 + "|1"),
+			[]string{verifySHA, "concluded failure", "fix or re-run ci for " + verifySHA + " on main", next}},
+		{"cancelled", checkRunsJSON("ci result|" + verifySHA + "|completed|cancelled|" + t1 + "|1"),
+			[]string{verifySHA, "concluded cancelled", next}},
+		{"not found", checkRunsJSON(),
+			[]string{verifySHA, "not found within 10m0s", "check that ci ran on " + verifySHA, next}},
+		{"still running", checkRunsJSON("ci result|" + verifySHA + "|in_progress||" + t1 + "|1"),
+			[]string{verifySHA, "not concluded within 10m0s", "in_progress", next}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := once(c.body)
+			if err == nil {
+				t.Fatal("ci-result passed")
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("message %q lacks %q", err, w)
+				}
+			}
+		})
+	}
+}
+
 func TestCIResultURL(t *testing.T) {
 	got, err := ciResultURL("https://api.github.com", "platten/qrvideotransfer", verifySHA)
 	want := "https://api.github.com/repos/platten/qrvideotransfer/commits/" + verifySHA + "/check-runs?check_name=ci+result&filter=all&per_page=100"
