@@ -215,7 +215,8 @@ func TestSelectRuns(t *testing.T) {
 // splitSteps are the check job's steps that run a part of the test split, by their run line, with
 // their limits in minutes: the larger of twice the median on the slowest runner and 1.3 times the
 // largest passing time on any runner, rounded up, at least 5 (designer's ruling on the CI budget,
-// 2026-11-19; re-derived in M8 from the five runners; the figures are in DESIGN.md section 17).
+// 2026-11-19; re-derived in M8 from the five runners; the figures are in DESIGN.md section 17). The
+// untagged tests' step, by the same rule, is pinned here too.
 var splitSteps = []struct {
 	run   string
 	limit int
@@ -228,6 +229,7 @@ var splitSteps = []struct {
 	{"run: scripts/test.sh -race -part isolated\n", 26},
 	{"run: scripts/test.ps1 -race -part others\n", 24},
 	{"run: scripts/test.ps1 -race -part isolated\n", 26},
+	{"run: scripts/test.sh -untagged\n", 19},
 }
 
 // TestSplitSteps checks that ci.yml runs the coverage and race tests in parts, each in a step with
