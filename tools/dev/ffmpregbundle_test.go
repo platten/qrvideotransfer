@@ -279,8 +279,9 @@ func TestCheckSourceBundle(t *testing.T) {
 // releaseBundleGuard is the designer's guard (M8 PR 2c, option b): once the wasi-sdk digest is
 // filled, release.yml must have a step producing the source bundle that check-dist requires, so
 // the digest alone cannot unblock a release that check-dist would then refuse. "Producing" is a run
-// command, comments removed and continued lines joined, that calls tools/ffmpreg/fetch-sources.sh
-// with -b.
+// command, comments removed and continued lines joined, that starts with
+// tools/ffmpreg/fetch-sources.sh (or sh tools/ffmpreg/fetch-sources.sh) and has -b as a word of its
+// own. Where the step sits against check-dist, and its dist/ path, are not checked (addendum A4).
 func releaseBundleGuard(pins, releaseYml []byte) error {
 	ps, err := parsePins(pins)
 	if err != nil {
@@ -295,7 +296,15 @@ func releaseBundleGuard(pins, releaseYml []byte) error {
 	}
 	cmds, _ := commands(lines(releaseYml))
 	for _, c := range cmds {
-		if strings.Contains(c, "tools/ffmpreg/fetch-sources.sh") && slices.Contains(strings.Fields(c), "-b") {
+		// The command proper: the line without its indentation, list dash and run: key.
+		c = strings.TrimSpace(c)
+		c = strings.TrimSpace(strings.TrimPrefix(c, "-"))
+		c = strings.TrimSpace(strings.TrimPrefix(c, "run:"))
+		f := strings.Fields(c)
+		if len(f) > 0 && f[0] == "sh" {
+			f = f[1:]
+		}
+		if len(f) > 0 && f[0] == "tools/ffmpreg/fetch-sources.sh" && slices.Contains(f, "-b") {
 			return nil
 		}
 	}
@@ -327,6 +336,25 @@ func TestReleaseBundleGuard(t *testing.T) {
 	}
 	if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n      # - run: sh tools/ffmpreg/fetch-sources.sh -b x\n")); err == nil {
 		t.Error("a commented-out bundle step passed")
+	}
+	// The command must start with the script (addendum A4): an echo naming it, or a -b inside
+	// another word, does not produce a bundle.
+	for name, run := range map[string]string{
+		"echo":        "      - run: echo TODO: tools/ffmpreg/fetch-sources.sh -b later\n",
+		"inside word": "      - run: sh tools/ffmpreg/fetch-sources.sh -o \"$RUNNER_TEMP/src-b\"\n",
+		"block echo":  "      - run: |\n          echo tools/ffmpreg/fetch-sources.sh -b x\n",
+	} {
+		if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n"+run)); err == nil {
+			t.Errorf("%s: passed", name)
+		}
+	}
+	for name, run := range map[string]string{
+		"bare":   "      - run: tools/ffmpreg/fetch-sources.sh -o src -b dist/qrvt_1_ffmpreg-source.tar.gz\n",
+		"inline": "      - name: bundle\n        run: sh tools/ffmpreg/fetch-sources.sh -b dist/x.tar.gz\n",
+	} {
+		if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n"+run)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
