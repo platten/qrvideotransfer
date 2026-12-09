@@ -272,6 +272,31 @@ func TestWorkflowStepIfReadsOwnEnv(t *testing.T) {
 	}
 }
 
+// L6 (designer's ruling on 2b): no run script holds a ${{ }} expression. GitHub writes the value
+// into the script's text before the shell reads it, so a tag name, a branch or an input could be
+// read as shell code; values reach scripts through env. A comment line of the script counts too,
+// since GitHub substitutes there as well. Expressions elsewhere in a step (env, with, if) pass.
+func TestWorkflowNoExpressionInRun(t *testing.T) {
+	job := policyHeader + "on: [push]\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n"
+	for name, step := range map[string]string{
+		"inline":  "      - run: echo \"${{ github.ref_name }}\"\n",
+		"block":   "      - name: s\n        run: |\n          set -e\n          echo \"releasing ${{ inputs.tag }}\"\n",
+		"folded":  "      - run: >-\n          go run ./tools/dev ci-result\n          -sha ${{ github.sha }}\n",
+		"comment": "      - run: |\n          # ${{ github.event.head_commit.message }}\n          echo hi\n",
+		"2nd step": policyCheckout + "      - name: x\n        env:\n          A: 1\n        run: |\n          echo ${{github.ref}}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectProblem(t, job+step, "${{ }} expression in a run script")
+		})
+	}
+	ok := job + "      - name: s\n        if: ${{ github.ref_name != '' }}\n        run: |\n          echo \"$TAG\"\n        env:\n          TAG: ${{ github.ref_name }}\n" +
+		"      - uses: owner/repo@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1.2.3\n        with:\n          args: ${{ github.sha }}\n" +
+		"      - run: echo done\n        timeout-minutes: ${{ 5 }}\n"
+	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
+		t.Errorf("expressions outside run scripts gave problems: %q", got)
+	}
+}
+
 // releaseSteps returns release.yml's steps, each as its lines, comments removed.
 func releaseSteps(t *testing.T) [][]string {
 	t.Helper()
