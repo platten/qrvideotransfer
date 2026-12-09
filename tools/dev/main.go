@@ -4,8 +4,9 @@
 //	go run ./tools/dev <task> [flags] [-- extra go test arguments]
 //
 // Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, fuzz-corpus, licenses,
-// vulncheck, changes, changelog, check-workflows, release-snapshot, release, sign-windows, signing-mode,
-// format-vectors, testvideos and realdevice (the owner's machine only). Run a task with -h for its flags.
+// vulncheck, changes, changelog, check-workflows, release-snapshot, release, ci-result, check-pins,
+// check-dist, sign-windows, signing-mode, format-vectors, testvideos and realdevice (the owner's
+// machine only). Run a task with -h for its flags.
 // Builds and ordinary tests run with CGO_ENABLED=0; the race detector needs cgo.
 package main
 
@@ -58,6 +59,9 @@ var tasks = map[string]func(args []string) error{
 	"check-workflows":  checkWorkflows,
 	"release-snapshot": releaseSnapshot,
 	"release":          releaseTask,
+	"ci-result":        ciResultTask,
+	"check-pins":       checkPinsTask,
+	"check-dist":       checkDistTask,
 	"sign-windows":     signWindows,
 	"signing-mode":     signingModeTask,
 	"format-vectors":   formatVectors,

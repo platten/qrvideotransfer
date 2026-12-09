@@ -1,0 +1,201 @@
+package main
+
+// The tasks of the release's verify job (RA's "release.yml runs no tests", M8; DESIGN.md section
+// 17): ci-result, check-pins and check-dist. The workflow only calls them.
+
+import (
+	"bufio"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ciCheckName is the one required check of ci.yml, its result job.
+const ciCheckName = "ci result"
+
+// checkRun is the part of a REST check run that ciResult reads.
+type checkRun struct {
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	HeadSHA    string    `json:"head_sha"`
+	Status     string    `json:"status"`
+	Conclusion *string   `json:"conclusion"`
+	StartedAt  time.Time `json:"started_at"`
+}
+
+// ciResult returns, from a REST check-runs response, the conclusion of the latest `ci result`
+// check run of commit sha: the one started last, a re-run's over the first attempt's, ties to the
+// higher id. It is an error when there is none or the latest has not completed.
+func ciResult(body []byte, sha string) (string, error) {
+	var resp struct {
+		CheckRuns []checkRun `json:"check_runs"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("check runs of %s: %w", sha, err)
+	}
+	var runs []checkRun
+	for _, r := range resp.CheckRuns {
+		if r.Name == ciCheckName && r.HeadSHA == sha {
+			runs = append(runs, r)
+		}
+	}
+	if len(runs) == 0 {
+		return "", fmt.Errorf("no %s check run for %s yet", ciCheckName, sha)
+	}
+	latest := slices.MaxFunc(runs, func(a, b checkRun) int {
+		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.ID, b.ID))
+	})
+	if latest.Status != "completed" || latest.Conclusion == nil {
+		return "", fmt.Errorf("the latest %s check run of %s (id %d) is %s", ciCheckName, sha, latest.ID, latest.Status)
+	}
+	return *latest.Conclusion, nil
+}
+
+// waitCIResult fetches the check runs every `every` until the latest `ci result` of sha has
+// completed, for at most wait. ci runs on the same push to main as release-please, so the run may
+// be missing or running when the verify job starts. A conclusion other than success, or a request
+// that fails, ends it at once; success is the only pass.
+func waitCIResult(fetch func() ([]byte, error), sha string, wait, every time.Duration, sleep func(time.Duration)) error {
+	for waited := time.Duration(0); ; waited += every {
+		body, err := fetch()
+		if err != nil {
+			return err
+		}
+		conclusion, err := ciResult(body, sha)
+		switch {
+		case err == nil && conclusion == "success":
+			fmt.Printf("ci-result: %s of %s is success\n", ciCheckName, sha)
+			return nil
+		case err == nil:
+			return fmt.Errorf("%s of %s is %s; refusing to release", ciCheckName, sha, conclusion)
+		case waited >= wait:
+			return fmt.Errorf("%w after waiting %s; refusing to release", err, wait)
+		}
+		fmt.Printf("ci-result: %v; waiting\n", err)
+		sleep(every)
+	}
+}
+
+var (
+	repoName  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// ciResultURL is the REST request for commit sha's `ci result` check runs, every attempt.
+func ciResultURL(api, repo, sha string) (string, error) {
+	if !repoName.MatchString(repo) || strings.Contains(repo, "..") {
+		return "", fmt.Errorf("repository %q is not owner/name", repo)
+	}
+	if !commitSHA.MatchString(sha) {
+		return "", fmt.Errorf("%q is not a full commit SHA", sha)
+	}
+	q := url.Values{"check_name": {ciCheckName}, "filter": {"all"}, "per_page": {"100"}}
+	return strings.TrimSuffix(api, "/") + "/repos/" + repo + "/commits/" + sha + "/check-runs?" + q.Encode(), nil
+}
+
+// ciResultTask is the ci-result task: it requires the `ci result` check run of the commit -sha to
+// have succeeded, read through GitHub's REST API with GITHUB_TOKEN (the job's token, checks read)
+// in GITHUB_REPOSITORY, waiting up to -wait while it is missing or running.
+func ciResultTask(args []string) error {
+	fs := newFlags("ci-result")
+	sha := fs.String("sha", "", "the full commit SHA whose ci result must have succeeded")
+	wait := fs.Duration("wait", 0, "how long to wait while the check run is missing or running")
+	every := fs.Duration("every", time.Minute, "how often to ask while waiting")
+	_ = fs.Parse(args) // ExitOnError: never returns an error
+	api := cmp.Or(os.Getenv("GITHUB_API_URL"), "https://api.github.com")
+	u, err := ciResultURL(api, os.Getenv("GITHUB_REPOSITORY"), *sha)
+	if err != nil {
+		return err
+	}
+	token := os.Getenv("GITHUB_TOKEN")
+	if token == "" {
+		return errors.New("GITHUB_TOKEN is not set")
+	}
+	c := &http.Client{Timeout: time.Minute}
+	fetch := func() ([]byte, error) {
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		resp, err := c.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		if err == nil && resp.StatusCode != http.StatusOK {
+			err = fmt.Errorf("%s: %s", u, resp.Status)
+		}
+		return b, err
+	}
+	return waitCIResult(fetch, *sha, *wait, *every, time.Sleep)
+}
+
+// ffmpregPins is the file of the embedded ffmpeg's source pins, which M8's next pull request adds;
+// until then it is absent, and check-pins reads only the tool pins.
+const ffmpregPins = "tools/ffmpreg/pins"
+
+// checkPins refuses while any pin is still the placeholder TO-BE-PINNED: a line of the file
+// pinsFile, when it exists, or a checksum of ts. An absent file passes.
+func checkPins(pinsFile string, ts []tool) error {
+	left := toolPlaceholders(ts)
+	f, err := os.Open(pinsFile)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	default:
+		defer func() { _ = f.Close() }()
+		s := bufio.NewScanner(f)
+		for n := 1; s.Scan(); n++ {
+			if strings.Contains(s.Text(), toBePinned) {
+				left = append(left, fmt.Sprintf("%s line %d: %s", pinsFile, n, strings.TrimSpace(s.Text())))
+			}
+		}
+		if err := s.Err(); err != nil {
+			return fmt.Errorf("%s: %w", pinsFile, err)
+		}
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("%d pins are still %s; refusing to release:\n  %s", len(left), toBePinned, strings.Join(left, "\n  "))
+	}
+	return nil
+}
+
+// checkPinsTask is the check-pins task: checkPins over tools/ffmpreg/pins and the tool table.
+func checkPinsTask(args []string) error {
+	_ = newFlags("check-pins").Parse(args) // ExitOnError: never returns an error
+	if err := checkPins(ffmpregPins, tools); err != nil {
+		return err
+	}
+	fmt.Println("check-pins: no pin is", toBePinned)
+	return nil
+}
+
+// checkDistTask is the check-dist task: checkDist, with the static-binary check, over a dist
+// folder GoReleaser wrote, as release-snapshot checks its own; the release workflow runs it on
+// the real release's dist.
+func checkDistTask(args []string) error {
+	fs := newFlags("check-dist")
+	_ = fs.Parse(args) // ExitOnError: never returns an error
+	if fs.NArg() != 1 {
+		return errors.New("usage: check-dist <dist folder>")
+	}
+	if err := checkDist(fs.Arg(0), checkStatic); err != nil {
+		return err
+	}
+	fmt.Println("check-dist: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
+	return nil
+}
