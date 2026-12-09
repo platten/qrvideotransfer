@@ -41,11 +41,11 @@ func TestCIResultParse(t *testing.T) {
 		want string // the conclusion; "" for an error
 		err  string
 	}{
-		{"success", checkRunsJSON("ci result|"+verifySHA+"|completed|success|"+t1+"|1"), "success", ""},
-		{"failure", checkRunsJSON("ci result|"+verifySHA+"|completed|failure|"+t1+"|1"), "failure", ""},
-		{"missing", checkRunsJSON("check (ubuntu-24.04)|"+verifySHA+"|completed|success|"+t1+"|1"), "", "no ci result check run"},
+		{"success", checkRunsJSON("ci result|" + verifySHA + "|completed|success|" + t1 + "|1"), "success", ""},
+		{"failure", checkRunsJSON("ci result|" + verifySHA + "|completed|failure|" + t1 + "|1"), "failure", ""},
+		{"missing", checkRunsJSON("check (ubuntu-24.04)|" + verifySHA + "|completed|success|" + t1 + "|1"), "", "no ci result check run"},
 		{"empty", []byte(`{"total_count":0,"check_runs":[]}`), "", "no ci result check run"},
-		{"other commit", checkRunsJSON("ci result|"+other+"|completed|success|"+t1+"|1"), "", "no ci result check run"},
+		{"other commit", checkRunsJSON("ci result|" + other + "|completed|success|" + t1 + "|1"), "", "no ci result check run"},
 		{"rerun passed", checkRunsJSON(
 			"ci result|"+verifySHA+"|completed|failure|"+t1+"|1",
 			"ci result|"+verifySHA+"|completed|success|"+t2+"|2"), "success", ""},
@@ -85,23 +85,23 @@ func TestCIResultWait(t *testing.T) {
 	running := checkRunsJSON("ci result|" + verifySHA + "|queued||" + t1 + "|1")
 	success := checkRunsJSON("ci result|" + verifySHA + "|completed|success|" + t1 + "|1")
 	failure := checkRunsJSON("ci result|" + verifySHA + "|completed|failure|" + t1 + "|1")
-	run := func(responses ...[]byte) (error, int) {
-		calls, slept := 0, time.Duration(0)
+	run := func(responses ...[]byte) (int, error) {
+		calls := 0
 		fetch := func() ([]byte, error) {
 			b := responses[min(calls, len(responses)-1)]
 			calls++
 			return b, nil
 		}
-		err := waitCIResult(fetch, verifySHA, 10*time.Minute, time.Minute, func(d time.Duration) { slept += d })
-		return err, calls
+		err := waitCIResult(fetch, verifySHA, 10*time.Minute, time.Minute, func(time.Duration) {})
+		return calls, err
 	}
-	if err, calls := run(missing, running, success); err != nil || calls != 3 {
+	if calls, err := run(missing, running, success); err != nil || calls != 3 {
 		t.Errorf("missing, running, success: %v after %d calls; want success after 3", err, calls)
 	}
-	if err, calls := run(running, failure, success); err == nil || !strings.Contains(err.Error(), "failure") || calls != 2 {
+	if calls, err := run(running, failure, success); err == nil || !strings.Contains(err.Error(), "failure") || calls != 2 {
 		t.Errorf("running, failure: %v after %d calls; want a failure at the second", err, calls)
 	}
-	if err, calls := run(running); err == nil || !strings.Contains(err.Error(), "in_progress") && !strings.Contains(err.Error(), "queued") || calls != 11 {
+	if calls, err := run(running); err == nil || !strings.Contains(err.Error(), "in_progress") && !strings.Contains(err.Error(), "queued") || calls != 11 {
 		t.Errorf("always running: %v after %d calls; want to give up after 11 (10 minutes, one a minute)", err, calls)
 	}
 	fetchErr := func() ([]byte, error) { return nil, errors.New("HTTP 401") }

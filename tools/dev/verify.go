@@ -122,14 +122,15 @@ func ciResultTask(args []string) error {
 	}
 	c := &http.Client{Timeout: time.Minute}
 	fetch := func() ([]byte, error) {
-		req, err := http.NewRequest(http.MethodGet, u, nil)
+		// u is the runner's GITHUB_API_URL with an owner/name and a commit SHA ciResultURL checked.
+		req, err := http.NewRequest(http.MethodGet, u, nil) //nolint:gosec // G704: see above
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-		resp, err := c.Do(req)
+		resp, err := c.Do(req) //nolint:gosec // G704: the request above
 		if err != nil {
 			return nil, err
 		}
