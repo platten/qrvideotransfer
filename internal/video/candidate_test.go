@@ -28,8 +28,10 @@ const candidateEnv = "QRVT_ENGINE_CANDIDATE"
 // exported functions and memories, and the same -buildconf; reports differences in -version,
 // -encoders, -decoders, -demuxers and -muxers; runs the behaviour tests on the candidate
 // (encodeOutput, loopback, sandboxRead, sandboxWrite, hostileFiles, codecWhitelistEnforced);
-// requires every committed test video to decode to the same frames, byte for byte, at the same
-// timestamps; and reports the x264 output of each, with its SHA-256.
+// requires the committed test videos to decode to the same frames, byte for byte, at the same
+// timestamps (the first candidateFrames of each, or with QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1 every
+// frame of every clip but those in candidateExcluded); and reports the x264 output of each, with
+// its SHA-256.
 func TestCandidateEngine(t *testing.T) {
 	path := os.Getenv(candidateEnv)
 	if path == "" {
@@ -102,12 +104,20 @@ func TestCandidateEngine(t *testing.T) {
 	})
 
 	t.Run("decode", func(t *testing.T) {
-		clips, err := filepath.Glob(clip("*.m[kp][v4]"))
-		if err != nil || len(clips) == 0 {
-			t.Fatalf("no committed test videos: %v", err)
+		clips, frames, excluded := candidateClips(os.Getenv(candidateAllFramesEnv) == "1")
+		if len(clips) == 0 {
+			t.Fatal("no committed test videos")
+		}
+		if frames == 0 {
+			t.Logf("comparing every frame of %d clips (%s=1)", len(clips), candidateAllFramesEnv)
+		} else {
+			t.Logf("comparing the first %d frames of %d clips (every frame: %s=1)", frames, len(clips), candidateAllFramesEnv)
+		}
+		for name, why := range excluded {
+			t.Logf("%s not compared: %s", name, why)
 		}
 		for _, c := range clips {
-			want, have := frameHashes(t, emb, c), frameHashes(t, cand, c)
+			want, have := frameHashes(t, emb, c, frames), frameHashes(t, cand, c, frames)
 			if want != have {
 				t.Errorf("%s decodes differently:\nembedded:\n%s\ncandidate:\n%s", filepath.Base(c), want, have)
 				continue
@@ -138,6 +148,26 @@ func TestCandidateEngine(t *testing.T) {
 			t.Logf("%s: %d bytes, SHA-256 %x; %s", e.name, len(data), sha256.Sum256(data), sei)
 		}
 	})
+}
+
+// TestCandidateClipSelection: TestCandidateEngine's decode comparison takes every committed test
+// video and its first candidateFrames frames by default; with every frame asked for
+// (QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1), it takes every frame of every clip except those excluded,
+// each excluded clip with its reason. It needs no engine.
+func TestCandidateClipSelection(t *testing.T) {
+	all, err := filepath.Glob(clip("*.m[kp][v4]"))
+	if err != nil || len(all) == 0 {
+		t.Fatalf("no committed test videos: %v", err)
+	}
+	clips, frames, excluded := candidateClips(false)
+	if !slices.Equal(clips, all) || frames != candidateFrames || len(excluded) != 0 {
+		t.Errorf("default: %q, %d frames, excluded %v; want every clip, %d frames, none excluded", clips, frames, excluded, candidateFrames)
+	}
+	clips, frames, excluded = candidateClips(true)
+	if frames != 0 || slices.Contains(clips, clip("skip.mkv")) || len(clips) != len(all)-1 ||
+		!strings.Contains(excluded["skip.mkv"], "ten minutes") {
+		t.Errorf("all frames: %q, %d frames, excluded %v; want every clip but skip.mkv, all frames, skip.mkv's reason", clips, frames, excluded)
+	}
 }
 
 // gunzip decompresses a gzipped module.
@@ -210,21 +240,52 @@ func engineOutput(t *testing.T, e *engine, opt string) string {
 	return strings.TrimSpace(out.String())
 }
 
-// candidateFrames is how many frames of each committed test video TestCandidateEngine compares: every
-// frame of the HEVC clips, and the first of the skip-picture clips, which qrvt refuses, and whose
-// full decode in the engine had not finished after ten minutes when tried.
+// candidateFrames is how many frames of each committed test video TestCandidateEngine compares by
+// default: every frame of the HEVC clips, and the first of the skip-picture clips, which qrvt
+// refuses, and whose full decode in the engine had not finished after ten minutes when tried.
 const candidateFrames = 48
 
-// frameHashes decodes up to candidateFrames video frames of a file with engine e and returns
-// ffmpeg's framehash listing: each frame's timestamp, duration, size and SHA-256, without the line
-// naming the software version.
-func frameHashes(t *testing.T, e *engine, path string) string {
+// candidateAllFramesEnv, set to 1, has TestCandidateEngine compare every frame of every committed
+// test video but those in candidateExcluded (designer's ruling, M8 PR 2c).
+const candidateAllFramesEnv = "QRVT_ENGINE_CANDIDATE_ALL_FRAMES"
+
+// candidateExcluded are the committed test videos not compared in full, by file name, each with its
+// reason.
+var candidateExcluded = map[string]string{
+	"skip.mkv": "its full decode is the hostile case and does not finish in ten minutes",
+}
+
+// candidateClips returns the committed test videos TestCandidateEngine decodes, how many frames of
+// each (0 for every frame), and the clips left out with their reasons.
+func candidateClips(allFrames bool) (clips []string, frames int, excluded map[string]string) {
+	all, _ := filepath.Glob(clip("*.m[kp][v4]"))
+	if !allFrames {
+		return all, candidateFrames, nil
+	}
+	excluded = map[string]string{}
+	for _, c := range all {
+		if why, ok := candidateExcluded[filepath.Base(c)]; ok {
+			excluded[filepath.Base(c)] = why
+			continue
+		}
+		clips = append(clips, c)
+	}
+	return clips, 0, excluded
+}
+
+// frameHashes decodes the first frames video frames of a file (every frame for 0) with engine e and
+// returns ffmpeg's framehash listing: each frame's timestamp, duration, size and SHA-256, without
+// the line naming the software version.
+func frameHashes(t *testing.T, e *engine, path string, frames int) string {
 	t.Helper()
 	var out bytes.Buffer
 	err := run(t.Context(), e, job{prog: "ffmpeg", input: path, stdout: &out, progress: progOutput,
 		args: func(in, _ string) []string {
-			return []string{"-v", "error", "-i", in, "-map", "0:v:0", "-frames:v", fmt.Sprint(candidateFrames),
-				"-f", "framehash", "-hash", "sha256", "pipe:1"}
+			args := []string{"-v", "error", "-i", in, "-map", "0:v:0"}
+			if frames > 0 {
+				args = append(args, "-frames:v", fmt.Sprint(frames))
+			}
+			return append(args, "-f", "framehash", "-hash", "sha256", "pipe:1")
 		}})
 	if err != nil {
 		t.Fatalf("%s: %v", filepath.Base(path), err)
