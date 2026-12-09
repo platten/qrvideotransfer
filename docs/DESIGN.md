@@ -4242,7 +4242,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   probing the video stream alone, by a whitelist that also names the audio codecs phones write, or
   by reading the container's codec from its header before ffprobe runs, and at what cost to
   recordings it now reads? A file whose video is in another codec is then refused, as now, with
-  `video.UnsupportedCodecError`.
+  `video.UnsupportedCodecError`. The real answer is a minimal engine build (x264, zlib, the H.264
+  and HEVC decoders and the containers only) from `tools/ffmpreg` (section 12, "Rebuild"), which
+  would need spike S1 re-measured and every video test run on it (designer's ruling, for PR 4).
 - **Whitelist native decoder names for `--ffmpeg system`? (a question, from M7's video review
   follow-up; not a commitment).** `-codec_whitelist` matches decoder names, so a native ffmpeg
   without the built-in `h264` or `hevc` decoder (one that decodes H.264 only through an external
