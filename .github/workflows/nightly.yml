@@ -44,7 +44,11 @@ jobs:
       # fuzzing cumulative. The committed seeds are in each package's testdata/fuzz/.
       - name: Locate the fuzz cache
         id: gocache
-        run: echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+        # Assigned first, not substituted inline in echo, whose status check-workflows' shellcheck
+        # SC2312 refuses as masked.
+        run: |
+          gocache=$(go env GOCACHE)
+          echo "dir=$gocache/fuzz" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.gocache.outputs.dir }}

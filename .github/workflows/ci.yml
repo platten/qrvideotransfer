@@ -279,7 +279,10 @@ jobs:
         shell: bash
         run: |
           export PATH="$HOME/.local/go1.27.4/bin:$HOME/.local/bin:$PATH"
-          test "$(go env GOVERSION)" = go1.27.4
+          # Each output assigned first, then compared, not substituted inline in test, whose status
+          # check-workflows' shellcheck SC2312 refuses as masked.
+          goversion=$(go env GOVERSION)
+          test "$goversion" = go1.27.4
           gopath=$(go env GOPATH)
           export PATH="$gopath/bin:$PATH"
           go run ./tools/dev check-tools # Go, git and every tool pinned in tools/dev, by version
@@ -290,7 +293,8 @@ jobs:
           grep -q libx265 <<< "$encoders"
           wasmtime_version=$(wasmtime --version)
           grep -q ' 50\.0\.1' <<< "$wasmtime_version"
-          test "$(zig version)" = 0.17.1
+          zig_version=$(zig version)
+          test "$zig_version" = 0.17.1
           if [ "$RUNNER_OS" = Linux ]; then
             command -v qemu-aarch64-static || command -v qemu-aarch64 || test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
           fi
