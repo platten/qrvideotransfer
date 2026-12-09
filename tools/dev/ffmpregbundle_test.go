@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -254,7 +255,61 @@ func TestCheckSourceBundle(t *testing.T) {
 	}
 }
 
-// TestFetchSourcesTarHash:an archive pin is the SHA-256 of the uncompressed tar stream, so the
+// releaseBundleGuard is the designer's guard (M8 PR 2c, option b): once the wasi-sdk digest is
+// filled, release.yml must have a step producing the source bundle that check-dist requires, so
+// the digest alone cannot unblock a release that check-dist would then refuse. "Producing" is a run
+// command, comments removed and continued lines joined, that calls tools/ffmpreg/fetch-sources.sh
+// with -b.
+func releaseBundleGuard(pins, releaseYml []byte) error {
+	ps, err := parsePins(pins)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(ps, func(p pin) bool { return p.kind == "image" })
+	if i < 0 {
+		return errors.New("pins has no image entry")
+	}
+	if ps[i].pin == "sha256:"+unpinned {
+		return nil
+	}
+	cmds, _ := commands(lines(releaseYml))
+	for _, c := range cmds {
+		if strings.Contains(c, "tools/ffmpreg/fetch-sources.sh") && slices.Contains(strings.Fields(c), "-b") {
+			return nil
+		}
+	}
+	return fmt.Errorf("the wasi-sdk digest is filled (%s) but release.yml has no step running tools/ffmpreg/fetch-sources.sh -b, "+
+		"so check-dist would refuse every release: the digest and the source-bundle step land together (the engine swap)", ps[i].pin)
+}
+
+// TestReleaseBundleGuard: the repository's pins and release.yml pass the guard; a filled digest
+// with no bundle step fails it, and passes once release.yml produces the bundle.
+func TestReleaseBundleGuard(t *testing.T) {
+	pins, err := os.ReadFile(filepath.Join(ffmpregDir, "pins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := releaseBundleGuard(pins, rel); err != nil {
+		t.Error(err)
+	}
+	filled := []byte(strings.Replace(string(pins), "sha256:"+unpinned, "sha256:"+strings.Repeat("ab", 32), 1))
+	if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n      - run: go run ./tools/dev check-dist dist\n")); err == nil {
+		t.Error("a filled digest with no bundle step passed")
+	}
+	step := "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          sh tools/ffmpreg/fetch-sources.sh -o \"$RUNNER_TEMP/src\" \\\n            -b \"dist/qrvt_${V}_ffmpreg-source.tar.gz\"\n"
+	if err := releaseBundleGuard(filled, []byte(step)); err != nil {
+		t.Errorf("a filled digest with a bundle step: %v", err)
+	}
+	if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n      # - run: sh tools/ffmpreg/fetch-sources.sh -b x\n")); err == nil {
+		t.Error("a commented-out bundle step passed")
+	}
+}
+
+// TestFetchSourcesTarHash: an archive pin is the SHA-256 of the uncompressed tar stream, so the
 // same archive compressed at another gzip level (gzip -n -1, gzip -n -9) still matches its pin; a
 // changed tar stream fails, naming both git versions and -r.
 func TestFetchSourcesTarHash(t *testing.T) {
