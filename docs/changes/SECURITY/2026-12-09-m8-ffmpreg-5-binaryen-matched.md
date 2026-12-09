@@ -1,0 +1,1 @@
+Section 8 (M8's ffmpeg rebuild, PR 2c): binaryen's pinned SHA-256 matched the `.sha256` file its release publishes, compared by one run of `ffmpreg-pins` on 2026-12-09; section 8 and binaryen's note in `tools/ffmpreg/pins` say so instead of "not yet compared".

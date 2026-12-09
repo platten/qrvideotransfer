@@ -239,8 +239,8 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   container builds; `fetch-sources.sh` refuses to run until it is filled. The git inputs are
   pinned by commit as read from the upstream repositories on 2026-12-09, and the x264 pin is its
   stable branch's head on that day. `ffmpreg-pins` also fetches the `.sha256` file binaryen's
-  release publishes and compares it with the download (a mismatch fails it); the pins record
-  whether it matched, and until that run they say it is not yet compared. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
+  release publishes and compares it with the download (a mismatch fails it); binaryen's pin
+  matched upstream's `.sha256` on 2026-12-09. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
   (`QRVT_ENGINE_CANDIDATE`, run by the hand-started `ffmpreg-rebuild.yml` workflow, which only
   uploads an artifact): the same imports, exports and `-buildconf`, the behaviour and sandbox tests
   passing on it, and the same frames at the same timestamps for the committed test videos (the
