@@ -111,21 +111,23 @@ bounded() {
 	b_pid=$!
 	# The watchdog, without set -e (a pkill that finds no child must not end it). Its sleeps run in
 	# the background so that the TERM it gets when the command ends interrupts its wait at once; a
-	# TERM that arrives before a sleep's process ID is known sets b_stop, checked right after.
+	# TERM that arrives before a sleep's process ID is known sets b_stop, checked right after. A sleep
+	# is ended with SIGKILL: until it execs, the forked child is a copy of this subshell holding its
+	# TERM trap, and under dash a TERM that lands then is caught by that copy and lost.
 	(
 		set +e
 		b_sleep='' b_stop=''
-		trap 'if [ -n "$b_sleep" ]; then kill "$b_sleep" 2>/dev/null; exit 0; fi; b_stop=1' TERM
+		trap 'if [ -n "$b_sleep" ]; then kill -KILL "$b_sleep" 2>/dev/null; exit 0; fi; b_stop=1' TERM
 		sleep "$b_limit" &
 		b_sleep=$!
-		if [ -n "$b_stop" ]; then kill "$b_sleep" 2>/dev/null; exit 0; fi
+		if [ -n "$b_stop" ]; then kill -KILL "$b_sleep" 2>/dev/null; exit 0; fi
 		wait "$b_sleep" || exit 0
 		: >"$b_mark/expired"
 		kill -TERM "$b_pid" 2>/dev/null || exit 0
 		b_sleep=''
 		sleep 10 &
 		b_sleep=$!
-		if [ -n "$b_stop" ]; then kill "$b_sleep" 2>/dev/null; exit 0; fi
+		if [ -n "$b_stop" ]; then kill -KILL "$b_sleep" 2>/dev/null; exit 0; fi
 		wait "$b_sleep" || exit 0
 		command -v pkill >/dev/null 2>&1 && pkill -KILL -P "$b_pid"
 		kill -KILL "$b_pid"
@@ -140,7 +142,8 @@ bounded() {
 	wait "$b_pid" || b_status=$?
 	trap - INT TERM
 	# The watchdog's sleep first, by its parent, then the watchdog, whose trap also covers a sleep
-	# not yet forked.
+	# not yet forked, or one this TERM missed before its exec. These pkills stay TERM: the watchdog
+	# may also be running pkill on the command's children, which must not be cut short.
 	if command -v pkill >/dev/null 2>&1; then pkill -P "$b_dog" 2>/dev/null || true; fi
 	kill "$b_dog" 2>/dev/null || true
 	wait "$b_dog" 2>/dev/null || true
