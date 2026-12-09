@@ -4033,7 +4033,7 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
      ```
 
      It is the second recurrence of the flake quarantined at M5's exit (M8, "The setup-script
-     test's flake"), now on main at a5dcf31: the third failure under sh in a long run, each a
+     test's flake"), now on main at a5dcf31: the second failure under sh in a long run, each a
      watchdog's sleep outliving `bounded` (the one dash failure on CI, a `tmp.*` folder in the
      marker folder's place, may be a different fault). The machine was not fully quiet: two reviewers' short
      test runs overlapped the run. No M7 change touched `setup.sh` or the test. By the designer's
@@ -4250,11 +4250,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   test unable to flake, fixing `setup.sh` if a sleep does outlive `bounded`; then return the test
   to the always-on suite. **Recurred at M7's exit (a5dcf31, 2026-12-08)**, under sh in the
   combined long run (M7, "M7's exit"): "a watchdog's sleep 71530390 outlived bounded by 5 s".
-  It has now failed three times in long runs under sh, each with a watchdog's sleep outliving
-  `bounded`, which makes a small real defect in `setup.sh` more likely than a pure test-timing
-  flake. It also failed once under dash on CI, differently (a `tmp.*` folder in the marker
-  folder's place, above), which may be a different fault. **M8 resolves it before the release candidate:** find the cause
-  and fix the script, or show that the test is wrong and fix the test.
+  It has failed twice in long runs under sh (M5's exit and M7's exit), each with a watchdog's
+  sleep outliving `bounded`; once under dash on CI, differently (a `tmp.*` folder in the marker
+  folder's place, above), which may be a different fault; and once on the Intel macOS runner in
+  CI's race step, a shell dying of the interrupt before its trap was set, the residual the test
+  now retries. Two identical failures under sh are enough for M8 to resolve it before the
+  release candidate: find the cause and fix the script, or show that the test is wrong and fix
+  the test.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
   then passed its 15-minute limit at 7047ce1 with no test failed (`internal/payload` 528 s), and
