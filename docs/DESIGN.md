@@ -4233,6 +4233,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
+- **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
+  request).** Its round trip checks the decoder against its own output, so a traceback fault the
+  decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
+  today). A check that holds for any maximum-likelihood decoder: the re-encoded output must
+  correlate with the input soft bits at least as well as the all-zero message's codeword does.
+- **M8 tidy: the path-depth refusal's text names 64 as a literal (from the same review).**
+  `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
+  `maxComponents`, so a change of the constant would leave the message wrong; the documented
+  number is pinned by `TestPathDepthDocumented`, the message is not.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
