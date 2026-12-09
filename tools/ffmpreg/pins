@@ -10,9 +10,10 @@
 #   checksum=<url>     a download's published checksum file: ffmpreg-pins fetches it after the
 #                      download, reads the SHA-256 it lists for the download's file name, and prints
 #                      "<name> upstream-sha256=<hex> match" or "MISMATCH" (which fails it).
-#   archive=<sha256>   a git input's archive: the SHA-256 of the <name>.tar.gz fetch-sources.sh
-#   git=<version>      makes from the pinned commit (git archive --format=tar --prefix=<name>/,
-#                      through gzip -n), and the git version that made it.
+#   archive=<sha256>   a git input's archive: the SHA-256 of the uncompressed tar stream
+#   git=<version>      fetch-sources.sh makes from the pinned commit (git archive --format=tar
+#                      --prefix=<name>/ with tar.umask 0022 and no user or system configuration;
+#                      stored through gzip -n), and the git version that recorded it.
 # Every download (kind file) has a note saying where upstream publishes a checksum or signature
 # for it and whether the pin matched it, or "first fetch, no upstream checksum" where upstream
 # publishes none; tools/dev's TestFfmpregPinNotes requires it.
@@ -24,11 +25,12 @@
 # kind file:    a download, stored as <name>.tar.gz; the pin is the file's SHA-256 (64 hex).
 #
 # The archives: a git input reaches the build, and the source bundle, as a plain archive of its
-# pinned commit with no .git folder. An archive's SHA-256 is tied to the git version that made it
-# (and to gzip): the same commit gives the same bytes only with the same git. After a git upgrade,
-# a mismatch fails closed, and the archive pins are re-derived from the commits with
-# fetch-sources.sh -r, never edited to match. Re-checking a sources folder, or an unpacked bundle,
-# checks these hashes only, and never runs git in it.
+# pinned commit with no .git folder. git writes the commit's time as every entry's time, so
+# nothing local enters the tar. The trust order: a fresh fetch is anchored on the commit id, which
+# git verifies; the tar stream's hash then lets an existing archive or bundle be re-checked
+# without running git. If a different git ever writes a different tar for the same commit, the
+# check fails closed, naming both git versions: confirm the commit, then re-derive the archive
+# pins with fetch-sources.sh -r, never edit them to match. gzip does not enter the hash.
 #
 # The version files: an archive has no git history for the version scripts that read it, so
 # fetch-sources.sh writes each project's own version file into its archive from the pinned

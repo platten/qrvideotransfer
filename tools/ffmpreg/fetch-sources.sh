@@ -13,13 +13,14 @@
 #   checked, then written out with git archive --format=tar --prefix=<name>/ <commit>, through
 #   gzip -n, and the clone is discarded. For opus and ffmpeg, the project's own version file is
 #   added from the pinned version (opus's package_version, ffmpeg's VERSION), since an archive
-#   has no git history for their version scripts to read. The archive's SHA-256 is checked
-#   against the pin's archive=<sha256>, which also names, as git=<version>, the git that made it.
-#   The same commit gives the same archive bytes only with the same git (and gzip): after a git
-#   upgrade a mismatch fails closed, and the archive pins are to be re-derived from the commits
-#   (-r), not edited to match.
+#   has no git history for their version scripts to read. The SHA-256 of the uncompressed tar
+#   stream is checked against the pin's archive=<sha256>, beside git=<version>, the git that
+#   recorded it; gzip does not enter it. A different git could write a different tar for the same
+#   commit: then the check fails closed, naming both git versions, and the archive pins are to be
+#   re-derived with -r after confirming the commit, never edited to match.
 # - An entry already in dir (a sources folder, or an unpacked source bundle given back to build.sh
-#   -s) is checked by its SHA-256 only; git is never run on it.
+#   -s) is checked by its tar stream's SHA-256 (or a download by its SHA-256) only; git is never
+#   run on it.
 # - The container image is not fetched: the Dockerfile names it by its pinned digest, which the
 #   container tool checks when it pulls it.
 #
@@ -142,13 +143,22 @@ version_file() {
     esac
 }
 
+# tarsha prints the SHA-256 of a gzipped file's uncompressed stream: an archive pin does not
+# depend on gzip.
+tarsha() {
+    gzip -t "$1" || die "$1 is not a gzip file"
+    gzip -dc "$1" >"$work/stream.tar"
+    sha256 "$work/stream.tar"
+    rm -f "$work/stream.tar"
+}
+
 # fetch_git <name> <tag or branch> <url> <commit> <with tag> <archive pin> <pinned git version>
 fetch_git() {
     file="$out/$1.tar.gz"
     if [ "$record" = no ] && [ -e "$file" ]; then
-        got=$(sha256 "$file")
-        [ "$got" = "$6" ] || die "$file has SHA-256 $got, pinned $6 (made by git version $7): an archive's hash is tied to the git version that made it; re-derive the archive pins from the commits (fetch-sources.sh -r) rather than editing them"
-        echo "$1: $file checked, SHA-256 $6"
+        got=$(tarsha "$file")
+        [ "$got" = "$6" ] || die "$file's tar stream has SHA-256 $got, pinned $6 with git version $7; it was made by another archive or another git, not run here. A different git can write a different tar for the same commit: confirm the commit, then re-derive the archive pins with fetch-sources.sh -r rather than editing them"
+        echo "$1: $file checked, tar SHA-256 $6"
         return
     fi
     tmp="$work/$1"
@@ -165,22 +175,25 @@ fetch_git() {
     got=$(pgit -C "$tmp/repo" rev-parse "$4^{commit}")
     [ "$got" = "$4" ] || die "$1: fetched $got, pinned $4"
     add=$(version_file "$1" "$2" "$tmp/add")
+    # The tar stream is as independent of this machine as git allows: no user or system
+    # configuration (pgit), tar.umask set here, a fixed --prefix and --format=tar. git writes the
+    # commit's time as every entry's time, so no local time leaks in.
     if [ -n "$add" ]; then
-        pgit -C "$tmp/repo" archive --format=tar --prefix="$1/" --add-file="$add" -o "$tmp/$1.tar" "$4"
+        pgit -c tar.umask=0022 -C "$tmp/repo" archive --format=tar --prefix="$1/" --add-file="$add" -o "$tmp/$1.tar" "$4"
     else
-        pgit -C "$tmp/repo" archive --format=tar --prefix="$1/" -o "$tmp/$1.tar" "$4"
+        pgit -c tar.umask=0022 -C "$tmp/repo" archive --format=tar --prefix="$1/" -o "$tmp/$1.tar" "$4"
     fi
+    got=$(sha256 "$tmp/$1.tar")
     gzip -n "$tmp/$1.tar"
-    got=$(sha256 "$tmp/$1.tar.gz")
     gitver=$(git --version)
     gitver=${gitver#git version }
     if [ "$record" = yes ]; then
         mv "$tmp/$1.tar.gz" "$file"
         echo "$1 archive=$got git=$gitver"
     else
-        [ "$got" = "$6" ] || die "$1: the archive of $4 has SHA-256 $got, pinned $6 (made by git version $7; this is git version $gitver): an archive's hash is tied to the git version that made it; re-derive the archive pins from the commits (fetch-sources.sh -r) rather than editing them"
+        [ "$got" = "$6" ] || die "$1: the tar stream of $4 has SHA-256 $got with git version $gitver, pinned $6 with git version $7. A different git can write a different tar for the same commit: confirm the commit, then re-derive the archive pins with fetch-sources.sh -r rather than editing them"
         mv "$tmp/$1.tar.gz" "$file"
-        echo "$1: $3 $2 at $4, archive SHA-256 $got"
+        echo "$1: $3 $2 at $4, tar SHA-256 $got"
     fi
     rm -rf "$tmp"
 }

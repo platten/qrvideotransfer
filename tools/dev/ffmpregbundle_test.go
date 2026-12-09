@@ -197,14 +197,92 @@ func TestFetchSourcesBundle(t *testing.T) {
 	if out, err := fetchSources(t, path, "-p", p1, "-o", filepath.Join(dir, "src-a")); err != nil {
 		t.Errorf("re-checking the sources: %v\n%s", err, out)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "src-a", "zz.tar.gz"), []byte("changed"), 0o644); err != nil {
+	var changed bytes.Buffer
+	zw := gzip.NewWriter(&changed)
+	_, _ = zw.Write([]byte("changed"))
+	_ = zw.Close()
+	if err := os.WriteFile(filepath.Join(dir, "src-a", "zz.tar.gz"), changed.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out, err = fetchSources(t, path, "-p", p1, "-o", filepath.Join(dir, "src-a"))
-	if err == nil || !strings.Contains(out, "git version") || !strings.Contains(out, "re-derive") || strings.Contains(out, "git was run") {
+	if err == nil || !strings.Contains(out, "git version x") || !strings.Contains(out, "re-derive") || strings.Contains(out, "git was run") {
 		t.Errorf("a changed archive gave %v:\n%s", err, out)
 	}
 	if !slices.Contains(names, "./ffmpreg/fetch-sources.sh") {
 		t.Errorf("the bundle lacks the scripts: %q", names)
+	}
+}
+
+// TestFetchSourcesTarHash: an archive pin is the SHA-256 of the uncompressed tar stream, so the
+// same archive compressed at another gzip level (gzip -n -1, gzip -n -9) still matches its pin; a
+// changed tar stream fails, naming both git versions and -r.
+func TestFetchSourcesTarHash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fetch-sources.sh is a POSIX shell script")
+	}
+	bare, c0, _ := localRepo(t)
+	dir := t.TempDir()
+	write := func(name, archive, gitv string) string {
+		p := filepath.Join(dir, name)
+		l := "zz git main file://" + filepath.ToSlash(bare) + " " + c0 + " archive=" + archive + " git=" + gitv + "\n"
+		if err := os.WriteFile(p, []byte(l), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	out, err := fetchSources(t, "", "-r", "-p", write("pins0", unpinned, unpinned), "-o", filepath.Join(dir, "rec"))
+	if err != nil {
+		t.Fatalf("-r: %v\n%s", err, out)
+	}
+	f := strings.Fields(strings.TrimSpace(out[strings.Index(out, "zz archive="):]))
+	pin := strings.TrimPrefix(f[1], "archive=")
+	gz, err := os.ReadFile(filepath.Join(dir, "rec", "zz.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sha256Hex(raw); got != pin {
+		t.Fatalf("-r printed archive=%s; the uncompressed tar's SHA-256 is %s", pin, got)
+	}
+	pins := write("pins", pin, "9.9.9")
+	for _, level := range []int{gzip.BestSpeed, gzip.BestCompression} {
+		var b bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&b, level)
+		_, _ = zw.Write(raw)
+		_ = zw.Close()
+		src := filepath.Join(dir, "lvl")
+		if err := os.MkdirAll(src, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "zz.tar.gz"), b.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := fetchSources(t, "", "-p", pins, "-o", src); err != nil {
+			t.Errorf("gzip level %d: %v\n%s", level, err, out)
+		}
+	}
+	// A different tar stream for the same commit fails closed, naming both git versions and -r.
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	_, _ = zw.Write(append(raw, 0))
+	_ = zw.Close()
+	if err := os.WriteFile(filepath.Join(dir, "lvl", "zz.tar.gz"), b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = fetchSources(t, "", "-p", pins, "-o", filepath.Join(dir, "lvl"))
+	if err == nil || !strings.Contains(out, "9.9.9") || !strings.Contains(out, "-r") {
+		t.Errorf("a different tar stream gave %v:\n%s", err, out)
+	}
+	// A fresh fetch whose tar stream differs from the pin names this git and the pinned one.
+	out, err = fetchSources(t, "", "-p", write("pins2", strings.Repeat("0", 64), "9.9.9"), "-o", filepath.Join(dir, "fresh"))
+	if err == nil || !strings.Contains(out, "9.9.9") || !strings.Contains(out, "git version 2.") || !strings.Contains(out, "-r") {
+		t.Errorf("a fresh fetch whose tar differs from the pin gave %v:\n%s", err, out)
 	}
 }
