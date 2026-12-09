@@ -22,6 +22,9 @@ import (
 // ciCheckName is the one required check of ci.yml, its result job.
 const ciCheckName = "ci result"
 
+// errNoCIResult is ciResult's error when the commit has no `ci result` check run.
+var errNoCIResult = errors.New("no " + ciCheckName + " check run")
+
 // checkRun is the part of a REST check run that ciResult reads.
 type checkRun struct {
 	ID         int64     `json:"id"`
@@ -49,7 +52,7 @@ func ciResult(body []byte, sha string) (string, error) {
 		}
 	}
 	if len(runs) == 0 {
-		return "", fmt.Errorf("no %s check run for %s yet", ciCheckName, sha)
+		return "", fmt.Errorf("%w for %s yet", errNoCIResult, sha)
 	}
 	latest := slices.MaxFunc(runs, func(a, b checkRun) int {
 		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.ID, b.ID))
@@ -71,14 +74,20 @@ func waitCIResult(fetch func() ([]byte, error), sha string, wait, every time.Dur
 			return err
 		}
 		conclusion, err := ciResult(body, sha)
+		const rerun = "then re-run the release (re-run this workflow run, or push the tag again)"
 		switch {
 		case err == nil && conclusion == "success":
 			fmt.Printf("ci-result: %s of %s is success\n", ciCheckName, sha)
 			return nil
 		case err == nil:
-			return fmt.Errorf("%s of %s is %s; refusing to release", ciCheckName, sha, conclusion)
+			return fmt.Errorf("refusing to release %s: its latest %s check run concluded %s; fix or re-run ci for %s on main, %s",
+				sha, ciCheckName, conclusion, sha, rerun)
+		case waited >= wait && errors.Is(err, errNoCIResult):
+			return fmt.Errorf("refusing to release %s: its %s check run was not found within %s; check that ci ran on %s (a push to main), %s",
+				sha, ciCheckName, wait, sha, rerun)
 		case waited >= wait:
-			return fmt.Errorf("%w after waiting %s; refusing to release", err, wait)
+			return fmt.Errorf("refusing to release %s: its %s check run was not concluded within %s (%v); wait for ci to finish on main, %s",
+				sha, ciCheckName, wait, err, rerun)
 		}
 		fmt.Printf("ci-result: %v; waiting\n", err)
 		sleep(every)
