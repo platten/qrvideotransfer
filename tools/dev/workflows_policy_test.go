@@ -279,10 +279,10 @@ func TestWorkflowStepIfReadsOwnEnv(t *testing.T) {
 func TestWorkflowNoExpressionInRun(t *testing.T) {
 	job := policyHeader + "on: [push]\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n"
 	for name, step := range map[string]string{
-		"inline":  "      - run: echo \"${{ github.ref_name }}\"\n",
-		"block":   "      - name: s\n        run: |\n          set -e\n          echo \"releasing ${{ inputs.tag }}\"\n",
-		"folded":  "      - run: >-\n          go run ./tools/dev ci-result\n          -sha ${{ github.sha }}\n",
-		"comment": "      - run: |\n          # ${{ github.event.head_commit.message }}\n          echo hi\n",
+		"inline":   "      - run: echo \"${{ github.ref_name }}\"\n",
+		"block":    "      - name: s\n        run: |\n          set -e\n          echo \"releasing ${{ inputs.tag }}\"\n",
+		"folded":   "      - run: >-\n          go run ./tools/dev ci-result\n          -sha ${{ github.sha }}\n",
+		"comment":  "      - run: |\n          # ${{ github.event.head_commit.message }}\n          echo hi\n",
 		"2nd step": policyCheckout + "      - name: x\n        env:\n          A: 1\n        run: |\n          echo ${{github.ref}}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
