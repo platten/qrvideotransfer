@@ -15,7 +15,8 @@ filled, `fetch-sources.sh` refuses to run.
 
 - `pins`: every input with its URL, version and SHA-256, image digest or commit, and for each
   download a note on upstream's checksum. Fill a download pin with
-  `go run ./tools/dev ffmpreg-pins -dir <folder outside the repository>`, and a git pin with
+  `go run ./tools/dev ffmpreg-pins -dir <folder outside the repository>`, which also fetches the
+  checksum file a note names (`checksum=<url>`) and prints whether it matched, and a git pin with
   `git ls-remote`.
 - `fetch-sources.sh [-o dir] [-b bundle.tar.gz]`: downloads every pinned source, checks it against
   its pin, and builds nothing. With `-b` it also writes the per-release source bundle,
@@ -28,8 +29,9 @@ filled, `fetch-sources.sh` refuses to run.
   QRVT_ENGINE_CANDIDATE=<dir>/ffmpreg.wasm.gz go test -run TestCandidateEngine ./internal/video
   ```
 
-  Set `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1` as well to compare every frame. The hand-started
-  `ffmpreg-rebuild.yml` workflow does the build and the comparison.
+  Set `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1` as well to compare every frame. That switch is for a
+  local comparison only: the hand-started `ffmpreg-rebuild.yml` workflow builds and runs the
+  default comparison (the first 48 frames of each clip), and does not set it.
 - `Dockerfile`, `environ`, `install_binaryen.sh` and `build_*.sh`: go-ffmpreg v0.6.22's build,
   changed only where a pin replaces a clone or an unchecked download. The base image is named by
   digest, and every step after the package install runs without network.

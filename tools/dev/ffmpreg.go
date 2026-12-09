@@ -18,9 +18,11 @@ import (
 // (DESIGN.md section 12, "Rebuild").
 
 // ffmpregPin is one entry of tools/ffmpreg/pins: five fields separated by spaces, then an optional
-// note, the rest of the line.
+// note, the rest of the line. A word of the note of the form checksum=<url> names the checksum
+// file upstream publishes for a download.
 type ffmpregPin struct {
 	name, kind, version, url, pin, note string
+	checksum                            string
 	line                                int
 }
 
@@ -38,8 +40,13 @@ func parsePins(data []byte) ([]ffmpregPin, error) {
 		if len(f) < 5 {
 			return nil, fmt.Errorf("pins line %d has %d fields, want 5 and an optional note: %q", i+1, len(f), l)
 		}
-		pins = append(pins, ffmpregPin{name: f[0], kind: f[1], version: f[2], url: f[3], pin: f[4],
-			note: strings.Join(f[5:], " "), line: i + 1})
+		p := ffmpregPin{name: f[0], kind: f[1], version: f[2], url: f[3], pin: f[4], note: strings.Join(f[5:], " "), line: i + 1}
+		for _, w := range f[5:] {
+			if u, ok := strings.CutPrefix(w, "checksum="); ok {
+				p.checksum = strings.TrimRight(u, ";,")
+			}
+		}
+		pins = append(pins, p)
 	}
 	return pins, nil
 }
@@ -88,13 +95,19 @@ func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w 
 		return fmt.Errorf("-dir %s is inside the repository (%s); give a folder outside it", dir, root)
 	}
 	for _, p := range pins {
-		if p.kind == "file" && !strings.HasPrefix(p.url, "https://") {
-			return fmt.Errorf("pins line %d: %s is not https", p.line, p.url)
+		if p.kind != "file" {
+			continue
+		}
+		for _, u := range []string{p.url, p.checksum} {
+			if u != "" && !strings.HasPrefix(u, "https://") {
+				return fmt.Errorf("pins line %d: %s is not https", p.line, u)
+			}
 		}
 	}
 	if err := os.MkdirAll(d, 0o755); err != nil {
 		return err
 	}
+	var mismatched []string
 	for _, p := range pins {
 		if p.kind != "file" {
 			continue
@@ -109,8 +122,45 @@ func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w 
 		if _, err := fmt.Fprintf(w, "%s %s sha256=%s size=%d\n", p.name, p.url, sum, len(b)); err != nil {
 			return err
 		}
+		if p.checksum == "" {
+			continue
+		}
+		up, err := upstreamSHA256(c, p.checksum, delay)
+		if err != nil {
+			return fmt.Errorf("%s: upstream checksum: %w", p.name, err)
+		}
+		verdict := "match"
+		if up != sum {
+			verdict = "MISMATCH"
+			mismatched = append(mismatched, p.name)
+		}
+		if _, err := fmt.Fprintf(w, "%s upstream-sha256=%s %s\n", p.name, up, verdict); err != nil {
+			return err
+		}
+	}
+	if len(mismatched) > 0 {
+		return fmt.Errorf("the SHA-256 of %s differs from upstream's published checksum", strings.Join(mismatched, ", "))
 	}
 	return nil
+}
+
+// checksumFileLimit caps a published checksum file: one line, or a few.
+const checksumFileLimit = 64 << 10
+
+// upstreamSHA256 fetches a published checksum file with fetchCapped and returns its first SHA-256:
+// the first word that is 64 hex digits, lower-cased.
+func upstreamSHA256(c *http.Client, url string, delay time.Duration) (string, error) {
+	b, _, err := fetchCapped(c, url, delay, checksumFileLimit)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range strings.Fields(string(b)) {
+		f = strings.ToLower(strings.TrimPrefix(f, "*"))
+		if len(f) == 64 && strings.Trim(f, "0123456789abcdef") == "" {
+			return f, nil
+		}
+	}
+	return "", fmt.Errorf("%s holds no SHA-256", url)
 }
 
 // moduleRoot returns the directory of the main module's go.mod.

@@ -107,7 +107,61 @@ func TestFfmpregPinsTaskRefusals(t *testing.T) {
 	}
 }
 
-// TestFetchHashed: fetchHashed returns the body and its SHA-256, with fetchVerified's size cap, and
+// TestFfmpregPinsUpstreamChecksum: a download pin whose note names checksum=<url> has that file
+// fetched after the tarball, its first SHA-256 read, and "<name> upstream-sha256=<hex> match" or
+// "... MISMATCH" printed; a mismatch, or a checksum file with no SHA-256 in it, fails the task. The
+// checksum file is written nowhere.
+func TestFfmpregPinsUpstreamChecksum(t *testing.T) {
+	body := []byte("binaryen archive")
+	sum := fmt.Sprintf("%x", sha256.Sum256(body))
+	for _, c := range []struct {
+		name, checksum, want string
+		ok                   bool
+	}{
+		{"match", sum + "  binaryen-version_132-x86_64-linux.tar.gz\n", "b upstream-sha256=" + sum + " match\n", true},
+		{"match-upper", strings.ToUpper(sum) + " *b.tar.gz\n", "b upstream-sha256=" + sum + " match\n", true},
+		{"mismatch", strings.Repeat("ab", 32) + "  b.tar.gz\n", "b upstream-sha256=" + strings.Repeat("ab", 32) + " MISMATCH\n", false},
+		{"malformed", "<html>not a checksum</html>\n", "", false},
+		{"short", sum[:40] + "  b.tar.gz\n", "", false},
+		{"oversize", sum + "  b.tar.gz\n" + strings.Repeat("x", checksumFileLimit), "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/b.tar.gz":
+					_, _ = w.Write(body)
+				case "/b.tar.gz.sha256":
+					_, _ = w.Write([]byte(c.checksum))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			p, err := parsePins([]byte("b file 1 " + srv.URL + "/b.tar.gz " + unpinned + " checksum=" + srv.URL + "/b.tar.gz.sha256 upstream publishes a .sha256 asset\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p) != 1 || p[0].checksum != srv.URL+"/b.tar.gz.sha256" {
+				t.Fatalf("parsed %+v, want the checksum URL", p)
+			}
+			dir := t.TempDir()
+			var out strings.Builder
+			err = fetchPinnedTarballs(srv.Client(), p, dir, t.TempDir(), &out, 0)
+			if (err == nil) != c.ok {
+				t.Errorf("error %v, want success %v", err, c.ok)
+			}
+			first := fmt.Sprintf("b %s/b.tar.gz sha256=%s size=%d\n", srv.URL, sum, len(body))
+			if out.String() != first+c.want {
+				t.Errorf("printed:\n%s\nwant:\n%s", out.String(), first+c.want)
+			}
+			if es, _ := os.ReadDir(dir); len(es) != 1 {
+				t.Errorf("-dir holds %d entries, want the tarball only", len(es))
+			}
+		})
+	}
+}
+
+// TestFetchHashed:fetchHashed returns the body and its SHA-256, with fetchVerified's size cap, and
 // fetchVerified still refuses a body whose SHA-256 is not the pinned one.
 func TestFetchHashed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("body")) }))

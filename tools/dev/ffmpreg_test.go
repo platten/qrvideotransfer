@@ -87,6 +87,10 @@ func TestFfmpregPinNotes(t *testing.T) {
 			if !strings.Contains(p.note, "upstream") {
 				t.Errorf("pins line %d: %s has no note on upstream's checksum: %q", p.line, p.name, p.note)
 			}
+			// binaryen's releases publish <archive>.sha256, which ffmpreg-pins compares.
+			if p.name == "binaryen" && p.checksum != p.url+".sha256" {
+				t.Errorf("pins line %d: binaryen names checksum %q, want %s.sha256", p.line, p.checksum, p.url)
+			}
 		case "image":
 			if p.pin == "sha256:"+unpinned && !strings.Contains(p.note, "owner") {
 				t.Errorf("pins line %d: %s's placeholder digest has no note that it waits on the owner: %q", p.line, p.name, p.note)

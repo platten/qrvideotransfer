@@ -7,7 +7,9 @@
 #   <name> <kind> <version> <url> <pin> [note]
 # Every download (kind file) has a note saying where upstream publishes a checksum or signature
 # for it and whether the pin matched it, or "first fetch, no upstream checksum" where upstream
-# publishes none; tools/dev's TestFfmpregPinNotes requires it.
+# publishes none; tools/dev's TestFfmpregPinNotes requires it. A word checksum=<url> in the note
+# names upstream's published checksum file: ffmpreg-pins fetches it after the download, reads its
+# first SHA-256, and prints "<name> upstream-sha256=<hex> match" or "MISMATCH" (which fails it).
 # kind image:   a container image; the pin is its sha256 manifest digest (sha256:<64 hex>), which
 #               the Dockerfile's FROM repeats.
 # kind git-tag: a git repository at a tag; the pin is the full commit the tag names (40 hex).
@@ -17,8 +19,10 @@
 #
 # A pin not yet recorded is the placeholder TO-BE-PINNED: fetch-sources.sh refuses to run, and
 # tools/dev's TestFfmpregPinsComplete lists it and skips, until every one is filled. Every source
-# was pinned on 2026-12-09 (git ls-remote, and one run of ffmpreg-pins); only the base image's
-# digest is still the placeholder, waiting on the owner's answer about container builds. To fill
+# was pinned on 2026-12-09: the git inputs by commit as read from the upstream repositories that
+# day (git ls-remote; a tag's peeled commit), x264 at its stable branch's head that day, and the
+# downloads by one run of ffmpreg-pins. Only the base image's digest is still the placeholder,
+# waiting on the owner's answer about container builds. To fill
 # or renew a pin, on a machine with network:
 #   git ls-remote <url> refs/tags/<version> 'refs/tags/<version>^{}'   (git-tag: the peeled commit)
 #   git ls-remote <url> refs/heads/<version>                            (git: the branch head)
@@ -34,7 +38,7 @@
 # resolves has not been checked here.
 
 wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED waits on the owner's answer about container builds
-binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset; not fetched, so not compared
+binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset, checksum=https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz.sha256 not yet compared (ffmpreg-pins compares it)
 zlib git-tag v1.3.2 https://github.com/madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 tag v1.3.2, peeled commit, ls-remote 2026-12-09
 png git-tag v1.6.58 https://github.com/pnggroup/libpng 3061454d980de7d53608f594194cfac722721d2a tag v1.6.58, peeled commit, ls-remote 2026-12-09
 x264 git stable https://code.videolan.org/videolan/x264 b35605ace3ddf7c1a5d67a2eb553f034aef41d55 head of refs/heads/stable on 2026-12-09; the shipped module's revision could not be determined

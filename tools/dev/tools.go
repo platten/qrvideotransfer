@@ -282,6 +282,16 @@ func fetchVerified(c *http.Client, url, sum string, delay time.Duration) ([]byte
 // 512 MiB, and returns it with its SHA-256 instead of checking one: for recording a pin first
 // (ffmpreg-pins).
 func fetchHashed(c *http.Client, url string, delay time.Duration) ([]byte, string, error) {
+	return fetchCapped(c, url, delay, 512<<20)
+}
+
+// fetchCapped is fetchHashed reading at most limit bytes; a body longer than that is an error
+// when limit is under fetchHashed's 512 MiB (a small file such as a published checksum).
+func fetchCapped(c *http.Client, url string, delay time.Duration, limit int64) ([]byte, string, error) {
+	read := limit
+	if limit < 512<<20 {
+		read = limit + 1
+	}
 	var lastErr error
 	for attempt := range 4 {
 		if attempt > 0 {
@@ -292,7 +302,7 @@ func fetchHashed(c *http.Client, url string, delay time.Duration) ([]byte, strin
 			lastErr = err
 			continue
 		}
-		b, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))
+		b, err := io.ReadAll(io.LimitReader(resp.Body, read))
 		_ = resp.Body.Close()
 		if err == nil && resp.StatusCode != http.StatusOK {
 			err = fmt.Errorf("%s: %s", url, resp.Status)
@@ -300,6 +310,9 @@ func fetchHashed(c *http.Client, url string, delay time.Duration) ([]byte, strin
 		if err != nil {
 			lastErr = err
 			continue
+		}
+		if int64(len(b)) > limit {
+			return nil, "", fmt.Errorf("%s: longer than %d bytes", url, limit)
 		}
 		h := sha256.Sum256(b)
 		return b, hex.EncodeToString(h[:]), nil
