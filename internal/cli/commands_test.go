@@ -528,8 +528,12 @@ func TestPassphrases(t *testing.T) {
 	})
 	t.Run("decode no terminal", func(t *testing.T) {
 		_, _, err := run(t, &fakeAPI{askPass: true}, nil, "decode", f.r1, "-o", f.dir)
-		if err == nil || !strings.Contains(err.Error(), "the transfer is encrypted") {
+		if err == nil || !strings.Contains(err.Error(), "the transfer is encrypted: give --passphrase-file, or run qrvt in a terminal to be asked") {
 			t.Errorf("error %v", err)
+		}
+		// docs/guide/troubleshooting.md: no passphrase was tried, so exit 1, not 4.
+		if got := ExitCode(err); got != exitFailure {
+			t.Errorf("exit code %d, want %d as the troubleshooting page says", got, exitFailure)
 		}
 	})
 }
