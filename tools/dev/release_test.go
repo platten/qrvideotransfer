@@ -593,8 +593,12 @@ func TestReleaseTaskChecksTheStamp(t *testing.T) {
 	if err := runRelease(findWithCosign, record); err == nil || len(ran) != 0 {
 		t.Errorf("a GoReleaser rewritten after its stamp: %v, ran %q", err, ran)
 	}
-	// And the real task finds cosign itself: with no stamped cosign it refuses.
-	if err := runRelease(find, record); err == nil || !strings.Contains(err.Error(), "cosign") {
+	// And the real task finds cosign itself: with GoReleaser stamped again but no stamped cosign,
+	// it refuses.
+	if err := writeStamp(toolNamed("goreleaser"), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRelease(find, record); err == nil || !strings.Contains(err.Error(), "cosign") || len(ran) != 0 {
 		t.Errorf("with no installed cosign the release task gave %v", err)
 	}
 }

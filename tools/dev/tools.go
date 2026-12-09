@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,6 +36,31 @@ type tool struct {
 	versionArgs []string
 	asset       func(goos, goarch string) string
 	sha256      map[string]string // by "goos/goarch"
+	// raw: the release asset is the binary itself, not an archive holding it.
+	raw bool
+	// releaseOnly: used only by the release workflow, so install-tools and check-tools take it
+	// only when -only names it, never by default.
+	releaseOnly bool
+}
+
+// toBePinned is the placeholder of a checksum not yet recorded (M8: a pin that has to be fetched
+// and checked on a machine with the network). TestPinnedToolsCoverTargets accepts it in place of
+// 64 hex digits; install-tools refuses to install under it, and the release's verify job refuses
+// to release while one remains (check-pins).
+const toBePinned = "TO-BE-PINNED"
+
+// toolPlaceholders lists, as "tool goos/goarch", every checksum of ts still toBePinned, sorted.
+func toolPlaceholders(ts []tool) []string {
+	var left []string
+	for _, t := range ts {
+		for key, sum := range t.sha256 {
+			if sum == toBePinned {
+				left = append(left, t.name+" "+key)
+			}
+		}
+	}
+	slices.Sort(left)
+	return left
 }
 
 func ghAsset(repo, tag, name string) string {
@@ -95,6 +121,27 @@ var tools = []tool{
 		},
 	},
 	{
+		// Keyless signer of the release's checksum file, which GoReleaser runs from PATH; only the
+		// release workflow uses it (R6 F12, M8). Its release assets are the binaries themselves.
+		// There is no windows/arm64 binary; that platform runs the amd64 one under emulation. The
+		// checksums are placeholders until they are fetched and checked (toBePinned).
+		name: "cosign", version: "3.1.4", versionArgs: []string{"version"}, raw: true, releaseOnly: true,
+		asset: func(goos, goarch string) string {
+			name := fmt.Sprintf("cosign-%s-%s", goos, goarch)
+			if goos == "windows" {
+				name = "cosign-windows-amd64.exe"
+			}
+			return ghAsset("sigstore/cosign", "v3.1.4", name)
+		},
+		sha256: map[string]string{
+			"linux/amd64":   toBePinned,
+			"linux/arm64":   toBePinned,
+			"darwin/arm64":  toBePinned,
+			"windows/amd64": toBePinned,
+			"windows/arm64": toBePinned,
+		},
+	},
+	{
 		name: "actionlint", version: "1.7.12", versionArgs: []string{"-version"},
 		asset: func(goos, goarch string) string {
 			return ghAsset("rhysd/actionlint", "v1.7.12", fmt.Sprintf("actionlint_1.7.12_%s_%s.%s", goos, goarch, archive(goos)))
@@ -151,10 +198,17 @@ func toolNamed(name string) tool {
 	panic("no pinned tool " + name)
 }
 
-// selectTools returns the tools named in a comma-separated list, or all of them for "".
+// selectTools returns the tools named in a comma-separated list, or for "" every tool but the
+// release tools (releaseOnly), which only a list that names them selects.
 func selectTools(list string) ([]tool, error) {
 	if strings.TrimSpace(list) == "" {
-		return tools, nil
+		var dev []tool
+		for _, t := range tools {
+			if !t.releaseOnly {
+				dev = append(dev, t)
+			}
+		}
+		return dev, nil
 	}
 	var out []tool
 	for _, n := range strings.Split(list, ",") {
@@ -238,7 +292,7 @@ func verifiedTool(t tool, dir string) (string, error) {
 		return "", fmt.Errorf("%s was not installed by install-tools (no %s)", bin, filepath.Base(stampPath(bin)))
 	}
 	pin, sum, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
-	if pin != pinOf(t) || pinOf(t) == "sha256 " {
+	if pin != pinOf(t) || pinOf(t) == "sha256 " || pinOf(t) == "sha256 "+toBePinned {
 		return "", fmt.Errorf("%s was installed for %q, not the current pin %q", bin, pin, pinOf(t))
 	}
 	got, err := fileSHA256(bin)
@@ -338,6 +392,11 @@ func extractBinary(data []byte, name string, zipped bool, out string) error {
 	if r == nil {
 		return fmt.Errorf("archive has no %s", name)
 	}
+	return writeBinary(r, out)
+}
+
+// writeBinary writes r to out, executable, through a temporary file renamed into place.
+func writeBinary(r io.Reader, out string) error {
 	tmp := out + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
@@ -372,13 +431,22 @@ func installTool(c *http.Client, t tool, dir string) error {
 	if !ok {
 		return fmt.Errorf("%s: no pinned release asset for %s", t.name, key)
 	}
+	if sum == toBePinned {
+		return fmt.Errorf("%s: the checksum for %s is still %s; it is not installed until it is recorded", t.name, key, toBePinned)
+	}
 	url := t.asset(runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(os.Stderr, "+ download %s\n", url)
 	data, err := fetchVerified(c, url, sum, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	if err := extractBinary(data, exe(t.name), strings.HasSuffix(url, ".zip"), filepath.Join(dir, exe(t.name))); err != nil {
+	out := filepath.Join(dir, exe(t.name))
+	if t.raw {
+		err = writeBinary(bytes.NewReader(data), out)
+	} else {
+		err = extractBinary(data, exe(t.name), strings.HasSuffix(url, ".zip"), out)
+	}
+	if err != nil {
 		return err
 	}
 	return writeStamp(t, dir)
