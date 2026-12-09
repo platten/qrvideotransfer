@@ -189,14 +189,35 @@ func TestFetchSourcesBundle(t *testing.T) {
 			}
 		}
 	}
-	// Re-checking a sources folder runs no git: a git first on PATH that fails is never called.
-	fake := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fake, "git"), []byte("#!/bin/sh\necho git was run >&2\nexit 99\n"), 0o755); err != nil {
+	// The archives' entries have git's tar.umask 0022 modes, 0644 and 0755, whatever this machine's
+	// umask and git default (0002) are: the archive pins were recorded with them (addendum A3).
+	for name, f := range map[string][]byte{"opus": files["./opus.tar.gz"], "zz": files["./zz.tar.gz"]} {
+		ahs, _ := tarEntries(t, f)
+		for _, h := range ahs {
+			if h.Typeflag != tar.TypeReg {
+				continue
+			}
+			want := int64(0o644)
+			if strings.HasSuffix(h.Name, "autogen.sh") {
+				want = 0o755
+			}
+			if h.Mode&0o7777 != want {
+				t.Errorf("%s archive: %s has mode %o, want %o", name, h.Name, h.Mode&0o7777, want)
+			}
+		}
+	}
+	// Re-checking a sources folder runs no git: a git first on PATH, which fails and leaves a
+	// marker, is never called, not even masked by || true (addendum A2).
+	fake, marker := t.TempDir(), filepath.Join(t.TempDir(), "git-ran")
+	if err := os.WriteFile(filepath.Join(fake, "git"), []byte("#!/bin/sh\n: >'"+marker+"'\necho git was run >&2\nexit 99\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	path := fake + string(os.PathListSeparator) + os.Getenv("PATH")
 	if out, err := fetchSources(t, path, "-p", p1, "-o", filepath.Join(dir, "src-a")); err != nil {
 		t.Errorf("re-checking the sources: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("re-checking the sources ran git")
 	}
 	var changed bytes.Buffer
 	zw := gzip.NewWriter(&changed)
