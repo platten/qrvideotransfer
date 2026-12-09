@@ -248,6 +248,81 @@ func TestReleaseVerifyJob(t *testing.T) {
 	}
 }
 
+// R6 F13: SECURITY.md section 8 names the identity that signs releases, as the workflows make it.
+// A keyless cosign certificate's identity is the workflow file that signs at the ref it ran from
+// (GitHub's job_workflow_ref): release.yml at the tag for a tag pushed by hand, and release.yml at
+// main when release-please, which runs on pushes to main, calls it. The section gives both, the
+// verify-blob command whose identity regexp admits exactly those, the issuer, the provenance
+// check, and marks where the owner will name the Apple and Authenticode identities.
+func TestSecurityNamesReleaseSigner(t *testing.T) {
+	rel := strings.Join(workflowLines(t, "release.yml"), "\n")
+	rp := workflowLines(t, "release-please.yml")
+	const repo, workflow = "platten/qrvideotransfer", ".github/workflows/release.yml"
+	var identities []string
+	if strings.Contains(rel, "on:\n  push:\n    tags: [\"v*\"]\n") {
+		identities = append(identities, "https://github.com/"+repo+"/"+workflow+"@refs/tags/v")
+	}
+	if strings.Contains(rel, "\n  workflow_call:\n") && slices.Contains(rp, "    branches: [main]") &&
+		slices.Contains(rp, "    uses: ./"+workflow) {
+		identities = append(identities, "https://github.com/"+repo+"/"+workflow+"@refs/heads/main")
+	}
+	if len(identities) != 2 {
+		t.Fatalf("release.yml's triggers give identities %q, want the tag push and release-please's call", identities)
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "SECURITY.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i, j := strings.Index(s, "\n## 8. "), strings.Index(s, "\n## 9. ")
+	if i < 0 || j < i {
+		t.Fatal("SECURITY.md has no section 8 before section 9")
+	}
+	raw := s[i:j]
+	sec := strings.Join(strings.Fields(raw), " ")
+	for _, want := range append(identities,
+		"cosign verify-blob",
+		"--certificate-oidc-issuer https://token.actions.githubusercontent.com",
+		"--bundle checksums.txt.sigstore.json",
+		"gh attestation verify <file> --repo "+repo,
+		"to be named by the owner",
+	) {
+		if !strings.Contains(sec, want) {
+			t.Errorf("SECURITY.md section 8 lacks %q", want)
+		}
+	}
+	m := regexp.MustCompile(`--certificate-identity-regexp '([^']+)'`).FindStringSubmatch(sec)
+	if m == nil {
+		t.Fatal("SECURITY.md section 8 gives no --certificate-identity-regexp '...'")
+	}
+	re, err := regexp.Compile(m[1])
+	if err != nil {
+		t.Fatalf("the identity regexp %q: %v", m[1], err)
+	}
+	for _, id := range []string{identities[0] + "1.0.0", identities[0] + "1.2.3-rc.1", identities[1]} {
+		if !re.MatchString(id) {
+			t.Errorf("the identity regexp %q refuses %s", m[1], id)
+		}
+	}
+	for _, id := range []string{
+		"https://github.com/" + repo + "/.github/workflows/ci.yml@refs/heads/main",
+		"https://github.com/" + repo + "/" + workflow + "@refs/heads/feature",
+		"https://github.com/" + repo + "/" + workflow + "@refs/pull/1/merge",
+		"https://github.com/someone/qrvideotransfer/" + workflow + "@refs/heads/main",
+		"https://github.com/" + repo + "/" + workflow + "@refs/heads/main.evil",
+		"x" + identities[1],
+	} {
+		if re.MatchString(id) {
+			t.Errorf("the identity regexp %q admits %s", m[1], id)
+		}
+	}
+	for _, who := range []string{"Apple", "Authenticode"} {
+		if !regexp.MustCompile(`<!-- OWNER:[^>]*` + who + `[^>]*-->`).MatchString(raw) {
+			t.Errorf("SECURITY.md section 8 has no <!-- OWNER: ... --> comment for the %s identity", who)
+		}
+	}
+}
+
 // R6 F11: release.yml runs on a pushed v* tag and when release-please calls it with a tag input;
 // every checkout names that tag, and the check that the tag is on main reads the tag's commit,
 // never GITHUB_SHA, which is main's head in a called workflow.
