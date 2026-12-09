@@ -1,0 +1,195 @@
+package main
+
+// Tests of the release workflows' shape (M8, SECURITY.md section 8, DESIGN.md section 17): the
+// release-please token (R6 F11), how the release tools are installed (R6 F12), the identity that
+// signs releases (R6 F13) and the verify job that runs before anything is published (RA).
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// workflowLines returns a workflow's lines, comments removed, after checking that it passes the
+// workflow policy.
+func workflowLines(t *testing.T, name string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probs := workflowProblems(name, b, true); len(probs) != 0 {
+		t.Errorf("%s breaks the workflow policy: %q", name, probs)
+	}
+	var out []string
+	for _, l := range lines(b) {
+		out = append(out, stripComment(l))
+	}
+	return out
+}
+
+// jobOf returns the lines of one job of a workflow's jobs block (the job key at column 2 and every
+// line up to the next job), or nil.
+func jobOf(ls []string, job string) []string {
+	var out []string
+	in := false
+	for _, l := range ls {
+		switch {
+		case l == "  "+job+":":
+			in = true
+			out = append(out, l)
+		case in && strings.TrimSpace(l) != "" && indentOf(l) <= 2:
+			return out
+		case in:
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// stepsOf splits a job's lines into its steps, each as its lines.
+func stepsOf(job []string) [][]string {
+	var steps [][]string
+	for _, s := range workflowSteps(job) {
+		var step []string
+		for _, i := range s {
+			step = append(step, job[i])
+		}
+		steps = append(steps, step)
+	}
+	return steps
+}
+
+// stepWith returns the index and text of the first step whose text contains want, or -1.
+func stepWith(steps [][]string, want string) (int, string) {
+	for i, st := range steps {
+		if s := strings.Join(st, "\n"); strings.Contains(s, want) {
+			return i, s
+		}
+	}
+	return -1, ""
+}
+
+// releaseTagRef is the ref every checkout of release.yml names: the tag release-please passes when
+// it calls the workflow, or the pushed tag.
+const releaseTagRef = "ref: refs/tags/${{ inputs.tag || github.ref_name }}"
+
+// R6 F11: release-please's action never falls back to the default token. A tag that token
+// creates starts no workflow, so the fallback made a release with no files; release-please now
+// calls release.yml itself.
+func TestReleasePleaseNoTokenFallback(t *testing.T) {
+	ls := workflowLines(t, "release-please.yml")
+	tokens := 0
+	for i, l := range ls {
+		if m := regexp.MustCompile(`^\s*token\s*:\s*(.*)$`).FindStringSubmatch(l); m != nil {
+			tokens++
+			if regexp.MustCompile(`\|\|\s*github\.token`).MatchString(m[1]) || strings.Contains(m[1], "secrets.GITHUB_TOKEN") {
+				t.Errorf("release-please.yml line %d falls back to the default token: %s", i+1, strings.TrimSpace(l))
+			}
+		}
+	}
+	if tokens == 0 {
+		t.Error("release-please.yml gives release-please no token input")
+	}
+	// The policy test is on the text, so a refusal of the form itself is checked too.
+	if !regexp.MustCompile(`\|\|\s*github\.token`).MatchString("${{ secrets.X || github.token }}") {
+		t.Fatal("the fallback pattern does not match its own example")
+	}
+}
+
+// R6 F11: release-please calls release.yml as a reusable workflow, only when it reports a release
+// created, with the tag it created, the permissions release.yml's jobs need and the repository's
+// secrets; the owner's RELEASE_PLEASE_ENABLED gate stays on the release-please job.
+func TestReleasePleaseCallsRelease(t *testing.T) {
+	ls := workflowLines(t, "release-please.yml")
+	rp := strings.Join(jobOf(ls, "release-please"), "\n")
+	if rp == "" {
+		t.Fatal("release-please.yml has no release-please job")
+	}
+	for _, want := range []string{
+		"vars.RELEASE_PLEASE_ENABLED == 'true'",
+		"      release_created: ${{ steps.release.outputs.release_created }}",
+		"      tag_name: ${{ steps.release.outputs.tag_name }}",
+		"        id: release",
+	} {
+		if !strings.Contains(rp, want) {
+			t.Errorf("the release-please job lacks %q", want)
+		}
+	}
+	call := strings.Join(jobOf(ls, "release"), "\n")
+	if call == "" {
+		t.Fatal("release-please.yml has no release job calling release.yml")
+	}
+	for _, want := range []string{
+		"    needs: release-please",
+		"    if: needs.release-please.outputs.release_created == 'true'",
+		"    uses: ./.github/workflows/release.yml",
+		"      tag: ${{ needs.release-please.outputs.tag_name }}",
+		"    secrets: inherit",
+		"      contents: write",
+		"      id-token: write",
+		"      attestations: write",
+		"      checks: read",
+	} {
+		if !strings.Contains(call, want) {
+			t.Errorf("the release job lacks %q:\n%s", want, call)
+		}
+	}
+	// Only that job calls it, and nothing else in the file does.
+	if n := strings.Count(strings.Join(ls, "\n"), "uses: ./.github/workflows/release.yml"); n != 1 {
+		t.Errorf("release-please.yml calls release.yml %d times, want once", n)
+	}
+	if !slices.Contains(ls, "    branches: [main]") {
+		t.Error("release-please.yml does not run on pushes to main only")
+	}
+}
+
+// R6 F11: release.yml runs on a pushed v* tag and when release-please calls it with a tag input;
+// every checkout names that tag, and the check that the tag is on main reads the tag's commit,
+// never GITHUB_SHA, which is main's head in a called workflow.
+func TestReleaseWorkflowCall(t *testing.T) {
+	ls := workflowLines(t, "release.yml")
+	s := strings.Join(ls, "\n")
+	for _, want := range []string{
+		"on:\n  push:\n    tags: [\"v*\"]\n  workflow_call:\n    inputs:\n      tag:\n",
+		"        required: true\n        type: string\n",
+		"  group: release-${{ inputs.tag || github.ref_name }}\n",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("release.yml lacks %q", want)
+		}
+	}
+	for _, l := range ls {
+		if m := regexp.MustCompile(`^  ([A-Za-z0-9_-]+):$`).FindStringSubmatch(l); m != nil && slices.Contains(ls, "jobs:") {
+			job := jobOf(ls, m[1])
+			if !slices.Contains(job, "    runs-on: ubuntu-24.04") {
+				continue // not a job: a key of on, permissions or concurrency
+			}
+			checkouts := 0
+			for _, st := range stepsOf(job) {
+				if text := strings.Join(st, "\n"); strings.Contains(text, "uses: actions/checkout@") {
+					checkouts++
+					if !strings.Contains(text, releaseTagRef) {
+						t.Errorf("a checkout in job %s does not name the tag (%s):\n%s", m[1], releaseTagRef, text)
+					}
+				}
+			}
+			if checkouts != 1 {
+				t.Errorf("job %s checks out %d times, want once, the tag", m[1], checkouts)
+			}
+		}
+	}
+	_, onMain := stepWith(stepsOf(jobOf(ls, "goreleaser")), "Check that the tagged commit is on main")
+	if onMain == "" {
+		t.Fatal("release.yml has no on-main check")
+	}
+	if strings.Contains(onMain, "GITHUB_SHA") || strings.Contains(onMain, "github.sha") {
+		t.Errorf("the on-main check reads GITHUB_SHA:\n%s", onMain)
+	}
+	if !strings.Contains(onMain, `git rev-parse "refs/tags/${TAG}^{commit}"`) || !strings.Contains(onMain, "TAG: ${{ inputs.tag || github.ref_name }}") {
+		t.Errorf("the on-main check does not read the tag's commit:\n%s", onMain)
+	}
+}
