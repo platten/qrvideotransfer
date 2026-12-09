@@ -1863,7 +1863,9 @@ passphrase, bad or missing signature, unsafe archive, limit exceeded, unsupporte
 (SECURITY.md section 5) is a `*LimitError` too: its name, the value rounded up and the limit rounded
 down, no `Flag`, and the engine's `video.LimitError` wrapped (an unexported field and `Unwrap`), whose
 message it keeps; before, it was returned as the engine's own error. The new sentinel
-`ErrReportPath` is wrapped by the refusal of a report path. **Behaviour change, ruled by the
+`ErrReportPath` is wrapped by the refusal of a report path; since M8 the refusal of a path that names
+no file also wraps the internal resolver's `payload.ErrNotAFileName`, its text unchanged (additive,
+designer's ruling). **Behaviour change, ruled by the
 designer:** `Decode` refuses a `Report` path inside `OutputDir` (resolved as the kernel resolves it,
 symbolic links followed before `..` is applied: `payload.ResolveBeside`), an existing folder, an
 existing file unless `Overwrite` is set, or a base name of `.` or `..` or a trailing separator,
@@ -2660,10 +2662,16 @@ linux/amd64. darwin/arm64 and Windows were not run.
   were CPU-bound and parallel, at most four times that, about 2 hours; the eight are a part of
   those packages, so the expected figure is well under that, about 30 to 60 minutes. The job's
   limit, 120 minutes (the step 110, `go test` 105), caps it at the two hours allowed. The fuzz job,
-  in parallel, takes 5 minutes for each of the 13 targets, about 65 to 70 minutes with its builds
-  (300-minute limit, unchanged). So the nightly should end within about 70 minutes, and never
+  in parallel, takes 5 minutes for each of the 14 targets, about 70 to 75 minutes with its builds
+  (300-minute limit, unchanged). So the nightly should end within about 75 minutes, and never
   run past two hours on the long-only job's account; the first nightly run's real figures replace
-  this estimate.
+  this estimate. The fuzz job's 70 to 75 minutes and the nightly's about 75 are estimates too,
+  until the first nightly on main with the fourteenth target gives a measured time. The limits
+  keep ample room for that target, and neither changes: the nightly's fuzz step, 5 minutes for
+  each of the 14 targets, about 70 minutes plus builds, is about a quarter of its 280-minute limit
+  (the job 300); the pull request's short fuzz step, 10 s each, about 2.3 minutes, is far within
+  its 25-minute limit (the job 30), and the whole fuzz (short) job took 3 min 35 s with 13 targets
+  in PR #93's CI run.
   Every test that reads
   `QRVT_LONG_TESTS` (directly, or through `geomLong`, `geomLongSize`, `longTests`, `rateLong` or LDPC's `long`),
   with what only its long version asserts:
@@ -2799,7 +2807,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `BenchmarkExtractWorstCase` once on each of the five runners (SECURITY.md section 5, "Extraction
   work").
 - **Fuzz corpora** (M7's first pull request): every Fuzz target has a committed corpus, within 64
-  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 13 corpora, 37,004 bytes. They are
+  KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 14 corpora, 37,300 bytes, since M8
+  added `FuzzViterbi`'s 296 (13 and 37,004 at M7). They are
   built and rebuilt with `tools/dev fuzz-corpus` (SECURITY.md section 9.1). They run as seeds in
   every test step: measured locally, pinned to 4 CPUs, they add about 5.3 s to `internal/pipeline`
   (17 entries of `FuzzDecode`, a whole decode each, about 0.3 s; skipped under race as before), and
@@ -4062,9 +4071,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   `--json=t`, `T`, `TRUE` or `True` was parsed was printed as text; every spelling pflag reads as
   true now gives the JSON error line (`TestJSONSpellings`). **Not changed:** the command line's
   warning code `ReadableKey` and payload's `KeyReadable` differ; the first is public in `--json`
-  output, so it stays (designer's ruling). No FORMAT change; no golden changed. **The refused
-  codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix merged):**
-  the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
+  output, so it stays (designer's ruling). **Done in M8:** payload's internal code became
+  `ReadableKey` too (M8, "Done: M8's code tidies"). No FORMAT change; no golden changed. **The
+  refused codec (designer's ruling (b) on R1 S3, taken by this pull request after the video fix
+  merged):** the probe's `video.UnsupportedCodecError` becomes the root's additive `UnsupportedCodecError`
   naming the codec, which wraps it, and the command line refuses it as input it does not read, exit
   5, as an unsupported version is, with guidance that names the codec found (quoted, cut to 32
   bytes), says qrvt reads H.264 and HEVC recordings only, that nothing was written, and to change
@@ -4198,6 +4208,43 @@ removed from help or reported as not available, whichever is additive and safe; 
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
+- **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
+  test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
+  (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as
+  `TestLimitsDocumented` reads the exported ones (0444d41): `TestPathDepthDocumented`
+  (`internal/payload`, the 64-component path depth in its row and in "Extraction work");
+  `TestMemoryModelDocumented` (`internal/pipeline`: the vision workers' half of 640 MiB at 6 x
+  width x height bytes and 4 MiB each, the 6 workers at 3840 x 2160 and 1 at 7680 x 4320, and the
+  grid stage's 640 MiB, 600 bytes a data cell and 16 MiB); `TestFastPathLimitsDocumented`
+  (`internal/video` under the `unsandboxedhevc` tag: `fastMaxPixels`, 7680 x 4320, `fastMaxDPB`,
+  6, `video.FastPathCopySize`, 64 MiB, and `video.FastPathPictureTime`, 10 s). Each failed with
+  its documented number changed. (2) **The figures derived from the vision workers' 96 MiB cache
+  are checked** (673cee2): `TestWorkerCacheDocumented` checks section 5's 576 MiB (the 4K
+  decode's workers times the 96), 480 MiB (those workers times the 79.6 MiB measured, to 10 MiB)
+  and 560 MiB (16 workers, which `decodeWorkers` allows at 1920 x 1080, times the 35 MiB
+  measured), and section 9.5's 40 MiB (half the 79.6, to 10 MiB), 240 MiB (the 4K workers times
+  40) and about 2.1 GiB (the 1,917 MiB measured with a full store at the grid-cell limit plus the
+  240, to a tenth of a GiB, the same figure in sections 5 and 9.5). The 79.6 and 35 MiB and the
+  1,917 MiB are measurements, not derivable from the 96 MiB: the test reads them as stated, holds
+  each worker figure within the 96 and checks what is derived from them. (3) **`FuzzViterbi`**
+  (`internal/fec/conv`, 7653e32): arbitrary soft bits, odd lengths included; no panic, len/2
+  output bits, each 0 or 1, the last 6 zero, and the decoded message's clean code decodes back to
+  it; a committed seed corpus of 4 entries, 296 bytes, within the budget of section 9.1 (no budget
+  change). It failed on every seed of two soft bits or more with the traceback started from a state
+  other than 0. (4) **`checkReport`'s unreachable case is gone** (ab14ce5, c909d38):
+  `payload.ResolveBeside` returns `ErrInsideFolder` or `ErrNotAFileName` only, so every error but
+  the first is now refused
+  as naming no file, with the same text, wrapping the resolver's error (additive: `errors.Is`
+  now also finds `payload.ErrNotAFileName`); the third case, which returned any other resolver
+  error unwrapped, is gone, and a new resolver error is still refused
+  (`TestCheckReportResolveErrors`). (5) **One rune-boundary cut** (4540926, 35e572a):
+  `video.QuoteCodec` quotes a codec name cut to 32 bytes on a character boundary, used by the
+  root's `quoteCodec` and the command line's `codecGuidance` (`TestQuoteCodec`; the codec tests
+  unchanged). (6) **One readable-key warning code** (6ba853a, 5f051f7; designer's ruling, option
+  (ii)): payload's internal `WarnKeyReadable`, `KeyReadable`, became `WarnReadableKey`,
+  `ReadableKey`, the code the command line makes public in `--json` (M7's CLI fix review left them
+  different). Only payload's own tests call `ReadPrivateKeyFile`, so no output changed, and the
+  public code is unchanged (`TestKeyFilePermissions`).
 - **Performance, noted and not tuned (from M7's measurements, designer's ruling).** An ordinary
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
@@ -4241,9 +4288,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   which process the sampler read in a failing run (for example by logging the sampled pid's
   executable and parent beside the figure), then fix the sampler and assert the bound under race
   again.
-- **M8 tidy: the rune-boundary cut is written twice (from the CLI fix pull request's review, L4).**
-  Cutting a codec name to 32 bytes on a character boundary is written in the root's `errors.go`
-  (`quoteCodec`) and again in `internal/cli/errors.go` (`codecGuidance`); one shared helper would do.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
@@ -4296,15 +4340,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   nightly job on ubuntu-24.04 alone (section 17): macOS and Windows run the always-on set, which
   holds the same bounds at the smaller sizes; the long sizes' memory and time are Linux figures
   and `TestFoldersWorstCaseLong` is Linux-only by its build constraint.
-- **M8 tidy: pin the unpinned limits of SECURITY.md section 5 (from M7's exit).**
-  `TestLimitsDocumented` reads back the exported limits the root package can reach; these are
-  stated but not read back against the code: the unexported path depth (64 components); the grid
-  stage's 600 bytes a data cell and 16 MiB; `fastMaxPixels` and `fastMaxDPB` (7680 x 4320 and 6
-  pictures, under the `unsandboxedhevc` tag); the vision workers' sentence (640 MiB, about 6 x
-  width x height and 4 MiB a worker); and the exported `video.FastPathCopySize` (twice the input
-  plus 64 MiB) and `video.FastPathPictureTime` (10 s), which exist only under the
-  `unsandboxedhevc` tag, so the root test cannot reach them (a tagged test in `internal/video`
-  could).
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
   brand in the instructions for what to record.
@@ -4313,12 +4348,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
-- **M8 tidy: Viterbi has no fuzz target of its own (from M7's exit).** It is exercised only
-  through `FuzzDecodeHeader`, while SECURITY.md section 9.1's row names Viterbi and LDPC decoding
-  from arbitrary soft bits.
-- **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
-  review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
-  fix PR left it uncovered and explained.
 - **M8 tidy: the long-security step keeps only filtered lines of a failing log (from M8's CI
   hygiene review, N2).** The nightly's "Long-only security tests" step prints only the lines its
   grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
@@ -4335,6 +4364,21 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
   Windows race step failed before any test"). So far it has happened once, in one `-full` pass,
   and the rerun passed. Record further occurrences here.
+- **M8 tidy: run `TestNightlyLongSecurityStepRuns`' script under a minimal, explicit environment
+  (from the review of M8's first pull request).** The test passes the developer's whole
+  environment through (`os.Environ()`), so an exported `status` variable in a developer's shell
+  would change the script's `${status:-0}` and could fail the clean case; it can never make a bad
+  case pass. Run the script under a minimal, explicit environment instead. No change in that pull
+  request (designer's ruling).
+- **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
+  request).** Its round trip checks the decoder against its own output, so a traceback fault the
+  decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
+  today). A check that holds for any maximum-likelihood decoder: the re-encoded output must
+  correlate with the input soft bits at least as well as the all-zero message's codeword does.
+- **M8 tidy: the path-depth refusal's text names 64 as a literal (from the same review).**
+  `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
+  `maxComponents`, so a change of the constant would leave the message wrong; the documented
+  number is pinned by `TestPathDepthDocumented`, the message is not.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -4346,10 +4390,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   bumped (M7's review fixes).** `allocBytes` and `allocPtrBytes` copy the runtime's size classes
   and its 8-byte malloc header for pointer-holding objects over 512 bytes; a toolchain that changes
   either changes what the soft-bit store's records and soft bits really hold.
-- **M8 tidy: the figures derived from the vision workers' 96 MiB cache are not pinned (M7's review
-  fixes).** `TestWorkerCacheDocumented` pins the 96 MiB of SECURITY.md section 5, but not what is
-  derived from it there (576, 480 and 560 MiB) or in section 9.5 (40 and 240 MiB, and the process
-  figure of about 2.1 GiB); a change to the cache figure must update them by hand.
 - **Main red at a61ce43 (2026-12-02): a setup-script test, not the product.** Main's push run
   46871795577 failed in the race step of the other packages on ubuntu-24.04-arm:
   `TestSetupShBoundedCleansUp/dash` (`tools/dev`) found a `tmp.*` folder where it expected the

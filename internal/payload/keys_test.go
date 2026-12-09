@@ -166,7 +166,8 @@ func TestKeyFilePermissions(t *testing.T) {
 		if err != nil || k == nil {
 			t.Fatal(err)
 		}
-		if len(warns) != 1 || warns[0].Code != WarnKeyReadable || warns[0].Path != name+".key" {
+		// The code is the command line's public one, ReadableKey (M8, the designer's ruling).
+		if len(warns) != 1 || warns[0].Code != "ReadableKey" || warns[0].Path != name+".key" {
 			t.Fatalf("mode %v: warnings %+v", mode, warns)
 		}
 	}

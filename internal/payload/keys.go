@@ -106,7 +106,7 @@ func writeNew(name string, b []byte, perm os.FileMode) error {
 	return errors.Join(err, f.Close())
 }
 
-// ReadPrivateKeyFile reads a private key file. It returns a [WarnKeyReadable] warning when the file
+// ReadPrivateKeyFile reads a private key file. It returns a [WarnReadableKey] warning when the file
 // is readable or writable by anyone other than its owner. Windows has no such permission bits; the
 // check is skipped there.
 func ReadPrivateKeyFile(path string) (ed25519.PrivateKey, []Warning, error) {
@@ -120,7 +120,7 @@ func ReadPrivateKeyFile(path string) (ed25519.PrivateKey, []Warning, error) {
 	}
 	var warns []Warning
 	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
-		warns = append(warns, Warning{WarnKeyReadable, path,
+		warns = append(warns, Warning{WarnReadableKey, path,
 			fmt.Sprintf("the private key file has mode %v; it should be readable by its owner only (chmod 600)", st.Mode().Perm())})
 	}
 	return k, warns, nil

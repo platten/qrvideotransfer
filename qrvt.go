@@ -106,6 +106,9 @@ func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 // ErrReportPath: before any work, and again
 // when the report is written, which creates the file exclusively, or, with Overwrite, renames a
 // new file over the old. A refusal at that point comes after the files were placed; they stay.
+// Since M8 the refusal of a path that names no file (a base name of "." or "..", or a trailing
+// separator) wraps the internal path resolver's error besides ErrReportPath, which errors.Is
+// still matches; its text is unchanged.
 func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 	if o.StateDir != "" {
 		return nil, fmt.Errorf("%w: resuming with a state folder (--state-dir)", ErrNotImplemented)
@@ -161,16 +164,17 @@ func Decode(ctx context.Context, o DecodeOptions) (*DecodeReport, error) {
 // symbolic links followed, then made absolute) and refuses it inside the output folder out, an
 // existing file there unless overwrite, an existing folder, or a base name that names no file
 // (ErrReportPath), or one whose folder does not exist, as the command line does. It returns the
-// resolved path, which is the one to write.
+// resolved path, which is the one to write. ResolveBeside's only other error is ErrNotAFileName,
+// whose text the refusal ends with; any error but ErrInsideFolder is refused that way, wrapping it,
+// so that no error of the resolver can let a path through (M8: a third case, for an error no input
+// reached, is gone).
 func checkReport(report, out string, overwrite bool) (string, error) {
 	resolved, folderExists, err := payload.ResolveBeside(report, out)
 	switch {
 	case errors.Is(err, payload.ErrInsideFolder):
 		return "", fmt.Errorf("%w: %s is inside the output folder %s; write the report elsewhere", ErrReportPath, report, out)
-	case errors.Is(err, payload.ErrNotAFileName):
-		return "", fmt.Errorf("%w: %s does not name a file", ErrReportPath, report)
 	case err != nil:
-		return "", err
+		return "", fmt.Errorf("%w: %s %w", ErrReportPath, report, err)
 	case !folderExists:
 		return "", fmt.Errorf("%w: %s: the folder %s does not exist", ErrReportPath, report, filepath.Dir(report))
 	}

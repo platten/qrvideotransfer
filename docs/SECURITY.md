@@ -129,6 +129,13 @@ Implementation defaults, each a named constant with a test that exceeds it:
 | HEVC fast path (opt-in only): copy size | Twice the input file's size plus 64 MiB for the copy instance's temporary directory (`video.FastPathCopySize`), checked once a second; beyond it the copy is cancelled and the decode stops with an error naming the limit. A legitimate copy is smaller than the input, plus about 70 bytes of timestamps per picture |
 | HEVC fast path (opt-in only): decode time | 10 s per picture, counted from its first slice (`video.FastPathPictureTime`). The decoder cannot be cancelled, so at the first picture that exceeds the limit the whole decode stops with an error naming the limit; no abandoned decoder is left running while work continues. Does not apply to the default path |
 
+The table's figures are read back from this section and compared with the code, so that neither can
+change without the other: the exported limits by the root package's `TestLimitsDocumented`, and, in
+their own packages, the path depth (`TestPathDepthDocumented`), the vision workers' and the grid
+stage's memory model (`TestMemoryModelDocumented`), the vision workers' cache and what is derived from
+it here and in section 9.5 (`TestWorkerCacheDocumented`), and the HEVC fast path's limits
+(`TestFastPathLimitsDocumented`, under the `unsandboxedhevc` tag) (M8).
+
 A decode that reaches a limit stops with an error that names the limit and, where one exists, the flag
 that raises it. Two limits have a flag in version 1: the unpacked size (`--max-size`) and the manifest
 (`--max-entries`, up to 1,000,000 entries and 64 MiB). Every limit is a `LimitError` of the root
@@ -248,7 +255,7 @@ target has a committed corpus (M7) under its package's `testdata/fuzz/<Target>/`
 every `go test` and by the fuzz runs. The budget: at most 64 KiB per target and 1 MiB in all,
 counted in bytes of file content; `tools/dev`'s `TestFuzzCorpusBudget` fails a target without a
 corpus and either limit exceeded. At M7 the 13 corpora held 37,004 bytes, the largest 9,441
-(`FuzzFastPathNAL`). The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
+(`FuzzFastPathNAL`); M8 added `FuzzViterbi`'s, so 14 corpora hold 37,300 bytes. The corpora are rebuilt with `go run ./tools/dev fuzz-corpus`: for each target
 one fuzzing run from its seeds and committed corpus, with the fuzzer's cache in a fresh temporary
 folder, so that it holds only the inputs that run kept for new coverage, minimised by the fuzzer;
 the smallest are added, ties by name, while the target stays within `-budget` (32 KiB by default,
@@ -263,7 +270,7 @@ it is a finding, reported and ruled before anything changes, not committed as a 
 | --- | --- |
 | Header decoding from arbitrary soft bits | No panic; a result only with a valid CRC |
 | Descriptor parsing and plan derivation | No panic; no allocation before validation. Asserted in bytes allocated (`TestDescriptorNoAllocBeforeValidation`, and in `FuzzParseDescriptor` for every input), on the hostile descriptors and on descriptors claiming each field's largest value: refusing allocates at most 1 KiB (the error), accepting nothing, and an accepted descriptor's plan at most its shard order, 4 (K + M) bytes, plus 16 KiB |
-| Viterbi and LDPC decoding from arbitrary soft bits | No panic; terminates within the iteration cap |
+| Viterbi and LDPC decoding from arbitrary soft bits (Viterbi: `FuzzViterbi` in `internal/fec/conv`, M8; before, only through the header's target) | No panic; terminates within the iteration cap. Viterbi has no iterations, one trellis step per two soft bits; `FuzzViterbi` also requires half as many output bits as soft bits, the last 6 zero, and the decoded message's own code to decode back to it |
 | Calibration plan recovery from arbitrary frame headers (`FuzzRecoverPlan` in `internal/calib`, DESIGN.md section 13) | No panic; a header is accepted only as a frame of the plan returned: the plan `NewPlan` gives for grid x cell, which shows that segment, whose header for that frame index is the header given; every refusal wraps `ErrNotCalibration`. The work is bounded by the plan's 36 slots, whatever the header claims, and nothing is allocated per pixel |
 | Stream header, manifest and key-file parsing | No panic; rejects everything FORMAT.md forbids |
 | Unpacking arbitrary archive bytes into a temporary root | No file created outside the root; no panic |
