@@ -123,7 +123,7 @@ func TestFfmpregPinsUpstreamChecksum(t *testing.T) {
 		{"mismatch", strings.Repeat("ab", 32) + "  b.tar.gz\n", "b upstream-sha256=" + strings.Repeat("ab", 32) + " MISMATCH\n", false},
 		{"malformed", "<html>not a checksum</html>\n", "", false},
 		{"short", sum[:40] + "  b.tar.gz\n", "", false},
-		{"oversize", sum + "  b.tar.gz\n" + strings.Repeat("x", checksumFileLimit), "", false},
+		{"oversize", sum + "  b.tar.gz\n" + strings.Repeat("x", maxChecksums), "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

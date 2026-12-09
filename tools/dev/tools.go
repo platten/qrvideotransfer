@@ -372,6 +372,16 @@ func fetchVerified(c *http.Client, url, sum string, delay time.Duration) ([]byte
 	return b, nil
 }
 
+// fetchHashed downloads url (fetchCapped, at most maxAsset bytes, refusing a larger body) and
+// returns it with its SHA-256 instead of checking one: for recording a pin first (ffmpreg-pins).
+func fetchHashed(c *http.Client, url string, delay time.Duration) ([]byte, string, error) {
+	b, err := fetchCapped(c, url, maxAsset, delay)
+	if err != nil {
+		return nil, "", err
+	}
+	return b, sha256Hex(b), nil
+}
+
 func sha256Hex(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])

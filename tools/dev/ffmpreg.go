@@ -144,13 +144,10 @@ func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w 
 	return nil
 }
 
-// checksumFileLimit caps a published checksum file: one line, or a few.
-const checksumFileLimit = 64 << 10
-
-// upstreamSHA256 fetches a published checksum file with fetchCapped and returns its first SHA-256:
-// the first word that is 64 hex digits, lower-cased.
+// upstreamSHA256 fetches a published checksum file with fetchCapped, refusing one over
+// maxChecksums, and returns its first SHA-256: the first word that is 64 hex digits, lower-cased.
 func upstreamSHA256(c *http.Client, url string, delay time.Duration) (string, error) {
-	b, _, err := fetchCapped(c, url, delay, checksumFileLimit)
+	b, err := fetchCapped(c, url, maxChecksums, delay)
 	if err != nil {
 		return "", err
 	}
@@ -176,8 +173,8 @@ func moduleRoot() (string, error) {
 	return filepath.Dir(mod), nil
 }
 
-// ffmpregPins is the ffmpreg-pins task.
-func ffmpregPins(args []string) error {
+// ffmpregPinsTask is the ffmpreg-pins task.
+func ffmpregPinsTask(args []string) error {
 	fs := newFlags("ffmpreg-pins")
 	dir := fs.String("dir", "", "folder outside the repository to download into (required)")
 	_ = fs.Parse(args) // ExitOnError: never returns an error

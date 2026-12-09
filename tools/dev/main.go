@@ -70,7 +70,7 @@ var tasks = map[string]func(args []string) error{
 	"site":             site,
 	"testvideos":       testVideos,
 	"realdevice":       realdevice,
-	"ffmpreg-pins":     ffmpregPins,
+	"ffmpreg-pins":     ffmpregPinsTask,
 }
 
 func main() {
