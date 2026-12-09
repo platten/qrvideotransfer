@@ -4346,6 +4346,17 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   lands together with the wasi-sdk digest and the engine swap, and `tools/dev`'s
   `TestReleaseBundleGuard` fails if the digest is filled without it. Whether a bundle ships with
   each release, rather than a written offer of the source, is the owner's open question.
+- **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).**
+  `check-dist` compares only the bundle's `ffmpreg/pins` with the tag's; it could also re-hash each
+  `<name>.tar.gz` in Go, with no git and no network (a download's SHA-256, an archive's gunzipped
+  tar stream), so that a hand-made or stale bundle with the right pins file fails. Lands with the
+  engine swap and the source-bundle step.
+- **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
+  The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
+  action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be
+  unused, and the three `jobPermissionWidenings` entries could go. A question for PR 6's delta
+  security review, with no change now; a test that no allow-list entry is stale (each still
+  matches a widening) goes with it.
 - **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as
