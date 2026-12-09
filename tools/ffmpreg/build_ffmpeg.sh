@@ -31,8 +31,12 @@ ${WASI_SYSROOT}/lib/wasm32-wasip1/crt1-command.o)
 export PKG_CONFIG_PATH='/vendor/lib/pkgconfig'
 
 # Apply our own changes
-# (qrvt: with patch, not git apply, so that no build script runs git)
-patch -p1 --forward < /ffmpeg.patch
+# (qrvt: with patch, not git apply, so that no build script runs git;
+# unconfirmed until the first build, so the build fails loudly unless
+# the patch applies completely and creates its two new files)
+patch -p1 --forward < /ffmpeg.patch || { echo 'build_ffmpeg.sh: ffmpeg.patch did not apply' >&2; exit 1; }
+[ -f fftools/ffmpreg.c ] || { echo 'build_ffmpeg.sh: ffmpeg.patch did not create fftools/ffmpreg.c' >&2; exit 1; }
+[ -f fftools/ffprobe.h ] || { echo 'build_ffmpeg.sh: ffmpeg.patch did not create fftools/ffprobe.h' >&2; exit 1; }
 
 # Configure build parameters
 ./configure --cc="$CC" \

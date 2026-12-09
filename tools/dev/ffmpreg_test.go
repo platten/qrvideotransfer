@@ -121,6 +121,42 @@ func TestCheckPinsSkipsComments(t *testing.T) {
 	}
 }
 
+// TestFfmpregPatchStepChecked: build_ffmpeg.sh applies ffmpeg.patch with patch, checks patch's exit
+// status itself, and then checks that every file the patch creates exists, each failing the build
+// with a message (designer's ruling, M8 PR 2c: patch is unconfirmed until the first build).
+func TestFfmpregPatchStepChecked(t *testing.T) {
+	p, err := os.ReadFile(filepath.Join(ffmpregDir, "ffmpeg.patch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created []string
+	ls := lines(p)
+	for i, l := range ls {
+		if strings.HasPrefix(l, "new file mode") && i > 0 {
+			if f := strings.Fields(ls[i-1]); len(f) == 4 && f[0] == "diff" {
+				created = append(created, strings.TrimPrefix(f[3], "b/"))
+			}
+		}
+	}
+	if len(created) != 2 {
+		t.Fatalf("ffmpeg.patch creates %q, want its two new files", created)
+	}
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "build_ffmpeg.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !regexp.MustCompile(`(?m)^patch -p1 --forward < /ffmpeg\.patch \|\| \{ echo '[^']+' >&2; exit 1; \}$`).MatchString(s) {
+		t.Error("build_ffmpeg.sh does not fail with a message when patch exits non-zero")
+	}
+	for _, f := range created {
+		re := `(?m)^\[ -f ` + regexp.QuoteMeta(f) + ` \] \|\| \{ echo '[^']+' >&2; exit 1; \}$`
+		if !regexp.MustCompile(re).MatchString(s) {
+			t.Errorf("build_ffmpeg.sh does not check that the patch created %s", f)
+		}
+	}
+}
+
 // networkTool is a call of a tool that reaches the network, in any form: a word wget, curl or git
 // anywhere in a line's code, so that "git -c k=v clone" and "$(command -v curl)" are found too.
 var networkTool = regexp.MustCompile(`(^|[^A-Za-z0-9_.-])(wget|curl|git)($|[^A-Za-z0-9_-])`)
