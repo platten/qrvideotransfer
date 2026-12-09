@@ -1812,7 +1812,7 @@ type Profile struct {
     Width, Height int        // video pixels
     Cell          int        // 4, 8, 12 or 16
     FPS           int
-    Modulation    Modulation // Gray4, Gray2, RGB8, Gray8
+    Modulation    Modulation // Gray4, Gray2, RGB8; Gray8 is not in version 1: refused with ErrNotImplemented
     Protection    Protection // Fast, Normal, Robust
     ParityPercent int        // 5..100
 }
@@ -1834,7 +1834,7 @@ type EncodeOptions struct {
 type DecodeOptions struct {
     Recordings       []string
     OutputDir        string
-    StateDir         string
+    StateDir         string   // not in version 1: refused with ErrNotImplemented unless ""
     Passphrase       func() (string, error)
     VerifyKeys       [][]byte // non-empty: the transfer must be signed by one of these
     MaxSize          int64
@@ -2359,7 +2359,7 @@ takes seconds. Other `tools/dev` tasks: `licenses` (licence compatibility), `vul
 over the release build), `check-workflows` (the
 action-pinning and permissions policy, then actionlint), `release-snapshot` (the whole release without
 publishing, then a check that every target and package format was produced), `sign-windows` (called
-by GoReleaser), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
+by GoReleaser), `signing-mode` (the release workflow's signing modes, section 17), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
 section 13), `fuzz-corpus` (builds the committed fuzz corpora, SECURITY.md section 9.1) and
 `testvideos` (regenerates the committed synthetic "as filmed" clips and their
 manifest, or with `-o` writes every clip to a folder; section 15, test videos). Only the long
@@ -2839,8 +2839,11 @@ linux/amd64. darwin/arm64 and Windows were not run.
   `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
   command split by a line continuation or a folded run scalar before checking it, reads a quoted
   `uses` key, and sees `pull_request_target` in a flow mapping. It stays a line-based check of
-  workflows in this repository's style, not a YAML parser. release.yml installs osslsigncode, which
-  receives the Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
+  workflows in this repository's style, not a YAML parser. Since M8 it also refuses a step's `if`
+  that reads `env.X` (or `env['X']`) where only that step's own `env` defines X: GitHub evaluates
+  the `if` before the step's env exists, so it always reads empty there, as release.yml's
+  osslsigncode step once did. release.yml installs osslsigncode, which signs with the
+  Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
   tool in GOBIN the pin and the installed binary's SHA-256 (`<tool>.qrvt-pin`), and every task
@@ -2861,7 +2864,17 @@ linux/amd64. darwin/arm64 and Windows were not run.
   on Windows) holding the binary, LICENSE, NOTICE and README; checksums; a keyless cosign signature of
   the checksum file; an SPDX SBOM per archive; build provenance (`actions/attest`) for every file in
   the checksum file; Homebrew cask, Scoop manifest and winget pull request; deb, rpm and apk packages;
-  macOS notarisation and Windows signing. Steps whose secrets are absent are skipped. The release
+  macOS notarisation and Windows signing. Steps whose secrets are absent are skipped. **Signing
+  modes (M8, designer's ruling).** Each signing channel is all or none: release.yml's step
+  "Signing mode" (`id: signing`, no `if`, every signing secret in its env) runs `go run
+  ./tools/dev signing-mode`, which turns Windows on only when `WINDOWS_SIGN_PFX_BASE64` and
+  `WINDOWS_SIGN_PASSWORD` are both set and macOS only when all five `MACOS_*` secrets are, prints
+  both modes, and writes `windows=on|off` and `macos=on|off` to `$GITHUB_OUTPUT`; a partial set
+  is a `::error::` naming the missing secrets, never a value, and fails the release before
+  anything is built. The osslsigncode install runs on `steps.signing.outputs.windows == 'on'`
+  and receives no secret; GoReleaser gets `SIGN_WINDOWS=1` and `SIGN_MACOS=1` only when on, and
+  `.goreleaser.yaml`'s Windows post-hook and macOS notarisation test those, not the secrets'
+  names. `release-snapshot` sets both empty, so a snapshot never signs. The release
   build's Go build tags are defined once, as `RELEASE_TAGS` in `.goreleaser.yaml` (`noasm,nounsafe`),
   and `tools/dev build` uses the same set.
 - **Change logs**: every change to DESIGN, FORMAT, SECURITY or IMPLEMENTATION_PROMPT is recorded in
