@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -18,8 +19,10 @@ import (
 
 // TestPinnedToolsCoverTargets checks that every downloaded tool has a pinned checksum for each of
 // the five development platforms, and none for another (macOS Intel is not supported), and that
-// its URL names the version.
+// its URL names the version. A checksum is well formed when it is 64 lowercase hex digits or,
+// until it is recorded, exactly the placeholder TO-BE-PINNED (TestToolPinsComplete lists those).
 func TestPinnedToolsCoverTargets(t *testing.T) {
+	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	for _, tl := range tools {
 		if tl.asset == nil {
 			if !strings.HasSuffix(tl.pkg, "@v"+tl.version) {
@@ -33,13 +36,134 @@ func TestPinnedToolsCoverTargets(t *testing.T) {
 		for _, tg := range targets {
 			key := tg[0] + "/" + tg[1]
 			sum := tl.sha256[key]
-			if len(sum) != 64 {
-				t.Errorf("%s: no SHA-256 for %s", tl.name, key)
+			if !hex64.MatchString(sum) && sum != toBePinned {
+				t.Errorf("%s: SHA-256 for %s is %q, want 64 hex digits or exactly %s", tl.name, key, sum, toBePinned)
 			}
 			if u := tl.asset(tg[0], tg[1]); !strings.HasPrefix(u, "https://github.com/") || !strings.Contains(u, tl.version) {
 				t.Errorf("%s: URL %q is not a versioned GitHub release asset", tl.name, u)
 			}
 		}
+	}
+}
+
+// TestToolPinsComplete: every downloaded tool's checksums are recorded. It is skipped, listing them,
+// while any is still the placeholder TO-BE-PINNED, and the release's verify job refuses to release
+// until none is (check-pins).
+func TestToolPinsComplete(t *testing.T) {
+	if left := toolPlaceholders(tools); len(left) > 0 {
+		t.Skipf("%d tool pins are still %s:\n  %s", len(left), toBePinned, strings.Join(left, "\n  "))
+	}
+}
+
+// TestCosignPinned: cosign, which signs the release's checksum file, is pinned like the other
+// downloaded tools (R6 F12): sigstore/cosign's v3.1.4 release, whose assets are the binaries
+// themselves, not archives. There is no windows/arm64 binary; that platform runs the amd64 one
+// under emulation, as with shellcheck. It is a release tool: install-tools installs it only when
+// -only names it, so a developer's install never needs it.
+func TestCosignPinned(t *testing.T) {
+	tl := toolNamed("cosign")
+	if tl.version != "3.1.4" || !slices.Equal(tl.versionArgs, []string{"version"}) || tl.pkg != "" || !tl.raw || !tl.releaseOnly {
+		t.Fatalf("cosign %s, version args %q, pkg %q, raw %v, release only %v; want 3.1.4 from its release binaries, version, release only",
+			tl.version, tl.versionArgs, tl.pkg, tl.raw, tl.releaseOnly)
+	}
+	const base = "https://github.com/sigstore/cosign/releases/download/v3.1.4/"
+	want := map[string]string{
+		"linux/amd64":   "cosign-linux-amd64",
+		"linux/arm64":   "cosign-linux-arm64",
+		"darwin/arm64":  "cosign-darwin-arm64",
+		"windows/amd64": "cosign-windows-amd64.exe",
+		"windows/arm64": "cosign-windows-amd64.exe",
+	}
+	for _, tg := range targets {
+		key := tg[0] + "/" + tg[1]
+		if got := tl.asset(tg[0], tg[1]); got != base+want[key] {
+			t.Errorf("cosign asset for %s = %q, want %q", key, got, base+want[key])
+		}
+	}
+	if want := base + "cosign_checksums.txt"; tl.checksums != want {
+		t.Errorf("cosign's upstream checksums file is %q, want %q", tl.checksums, want)
+	}
+	if tl.sha256["windows/arm64"] != tl.sha256["windows/amd64"] {
+		t.Error("windows/arm64 and windows/amd64 download the same cosign binary but pin different checksums")
+	}
+	// What cosign version prints.
+	if out := "GitVersion:    v3.1.4\nGitCommit:     abc\n"; !hasVersionToken(out, tl.version) {
+		t.Errorf("%q does not match version %s", out, tl.version)
+	}
+	for _, sel := range []string{"", "goreleaser,syft"} {
+		got, err := selectTools(sel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range got {
+			if g.name == "cosign" {
+				t.Errorf("selectTools(%q) includes cosign, a release tool", sel)
+			}
+		}
+	}
+	if got, err := selectTools("goreleaser,syft,cosign"); err != nil || len(got) != 3 || got[2].name != "cosign" {
+		t.Errorf("selectTools names cosign: %v, %v", got, err)
+	}
+}
+
+// TestInstallRefusesPlaceholder: install-tools never downloads a tool whose checksum for this
+// platform is still TO-BE-PINNED, nor accepts an installed copy stamped under it.
+func TestInstallRefusesPlaceholder(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
+	defer srv.Close()
+	tl := tool{
+		name: "fake-tool", version: "1.0.0", raw: true,
+		asset:  func(goos, goarch string) string { return srv.URL + "/fake-tool" },
+		sha256: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: toBePinned},
+	}
+	dir := t.TempDir()
+	if err := installTool(srv.Client(), tl, dir); err == nil || !strings.Contains(err.Error(), toBePinned) {
+		t.Fatalf("a placeholder checksum gave %v", err)
+	}
+	if calls.Load() != 0 {
+		t.Errorf("install-tools downloaded a tool with no recorded checksum")
+	}
+	bin := filepath.Join(dir, exe("fake-tool"))
+	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStamp(tl, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedTool(tl, dir); err == nil {
+		t.Error("verifiedTool accepted a copy stamped under a placeholder pin")
+	}
+}
+
+// TestInstallRaw: a tool whose release asset is the binary itself is written as it was downloaded
+// and checked, executable, and stamped.
+func TestInstallRaw(t *testing.T) {
+	data := []byte("#!/bin/sh\necho raw\n")
+	h := sha256.Sum256(data)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(data) }))
+	defer srv.Close()
+	tl := tool{
+		name: "raw-tool", version: "1.0.0", raw: true,
+		asset:  func(goos, goarch string) string { return srv.URL + "/raw-tool-" + goos + "-" + goarch },
+		sha256: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(h[:])},
+	}
+	dir := t.TempDir()
+	if err := installTool(srv.Client(), tl, dir); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, exe("raw-tool"))
+	b, err := os.ReadFile(bin)
+	if err != nil || !bytes.Equal(b, data) {
+		t.Fatalf("installed %q, %v; want the downloaded bytes", b, err)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(bin); fi.Mode().Perm()&0o100 == 0 {
+			t.Errorf("the raw binary is not executable: %v", fi.Mode())
+		}
+	}
+	if p, err := verifiedTool(tl, dir); err != nil || p != bin {
+		t.Errorf("verifiedTool = %q, %v", p, err)
 	}
 }
 
@@ -78,10 +202,13 @@ func TestShellcheckPinned(t *testing.T) {
 // TestPinnedAssetHashes downloads. No workflow sets it, so CI never downloads them.
 const pinnedAssetsVar = "QRVT_FETCH_PINNED_ASSETS"
 
-// TestPinnedAssetHashes downloads, through install-tools' own download code (fetchVerified), the
+// TestPinnedAssetHashes downloads, through install-tools' own download code (fetchCapped), the
 // release asset of each of the five targets of every tool that QRVT_FETCH_PINNED_ASSETS names, and
-// checks it against its pinned SHA-256. It neither extracts nor runs one, so it confirms the pins
-// of platforms the machine running it cannot run. It is skipped unless the variable is set.
+// logs each one's actual SHA-256 against its pin, failing on a mismatch (a TO-BE-PINNED pin among
+// them, whose line shows the digest to record). For a tool that names its release's checksums
+// file, it also fetches that file and logs each asset's upstream line (assetReport). It neither
+// extracts nor runs one, so it confirms the pins of platforms the machine running it cannot run.
+// It is skipped unless the variable is set.
 func TestPinnedAssetHashes(t *testing.T) {
 	list := os.Getenv(pinnedAssetsVar)
 	if list == "" {
@@ -97,23 +224,91 @@ func TestPinnedAssetHashes(t *testing.T) {
 			t.Errorf("%s has no release asset; go install checks it", tl.name)
 			continue
 		}
-		seen := map[string]string{} // URL to SHA-256: one asset may serve two targets
-		for _, tg := range targets {
-			key := tg[0] + "/" + tg[1]
-			url, sum := tl.asset(tg[0], tg[1]), tl.sha256[key]
-			if prev, ok := seen[url]; ok {
-				if prev != sum {
-					t.Errorf("%s %s: %s is pinned to %s and to %s", tl.name, key, url, prev, sum)
-				}
-				continue
-			}
-			seen[url] = sum
-			if _, err := fetchVerified(c, url, sum, 5*time.Second); err != nil {
-				t.Errorf("%s %s: %v", tl.name, key, err)
-			} else {
-				t.Logf("ok %s %s %s sha256 %s", tl.name, key, url, sum)
-			}
+		report, problems := assetReport(c, tl, 5*time.Second)
+		for _, l := range report {
+			t.Log(l)
 		}
+		for _, p := range problems {
+			t.Error(p)
+		}
+	}
+}
+
+// TestAssetReport: the report TestPinnedAssetHashes logs for one tool, against a local server:
+// each distinct asset downloaded once, its actual SHA-256 against the pin (match or MISMATCH, a
+// placeholder pin a MISMATCH that shows the digest to record), and, for a tool that names its
+// release's checksums file, each asset's upstream line by file name (match, MISMATCH or absent).
+func TestAssetReport(t *testing.T) {
+	files := map[string][]byte{"/v1/t-linux": []byte("linux binary"), "/v1/t-win.exe": []byte("windows binary"), "/v1/t-darwin": []byte("darwin binary")}
+	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	linux, win, darwin := sum(files["/v1/t-linux"]), sum(files["/v1/t-win.exe"]), sum(files["/v1/t-darwin"])
+	wrong := strings.Repeat("e", 64)
+	files["/v1/sums.txt"] = []byte(linux + "  t-linux\n" + wrong + "  t-win.exe\n" + strings.Repeat("f", 64) + "  t-other\n")
+	var gets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gets.Add(1)
+		b, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	tl := tool{
+		name: "t", version: "1.0.0", raw: true, checksums: srv.URL + "/v1/sums.txt",
+		asset: func(goos, goarch string) string {
+			return map[string]string{"linux": srv.URL + "/v1/t-linux", "darwin": srv.URL + "/v1/t-darwin", "windows": srv.URL + "/v1/t-win.exe"}[goos]
+		},
+		sha256: map[string]string{
+			"linux/amd64": linux, "linux/arm64": linux, "darwin/arm64": toBePinned,
+			"windows/amd64": win, "windows/arm64": strings.Repeat("0", 64),
+		},
+	}
+	report, problems := assetReport(srv.Client(), tl, 0)
+	text := strings.Join(report, "\n")
+	for _, want := range []string{
+		"t linux/amd64 " + srv.URL + "/v1/t-linux sha256=" + linux + " pin=" + linux + " match",
+		"t darwin/arm64 " + srv.URL + "/v1/t-darwin sha256=" + darwin + " pin=" + toBePinned + " MISMATCH",
+		"t windows/amd64 " + srv.URL + "/v1/t-win.exe sha256=" + win + " pin=" + win + " match",
+		"t windows/arm64 " + srv.URL + "/v1/t-win.exe sha256=" + win + " pin=" + strings.Repeat("0", 64) + " MISMATCH",
+		"t-linux upstream=" + linux + " match",
+		"t-win.exe upstream=" + wrong + " MISMATCH",
+		"t-darwin upstream=- absent",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report lacks %q:\n%s", want, text)
+		}
+	}
+	// Pins: darwin and windows/arm64; upstream: t-win.exe and t-darwin.
+	if len(problems) != 4 {
+		t.Errorf("%d problems, want 4: %q", len(problems), problems)
+	}
+	// Three assets and the checksums file, each fetched once.
+	if n := gets.Load(); n != 4 {
+		t.Errorf("%d requests, want 4", n)
+	}
+	// Without a checksums file, only the pins are reported.
+	tl.checksums = ""
+	if report, _ := assetReport(srv.Client(), tl, 0); strings.Contains(strings.Join(report, "\n"), "upstream=") {
+		t.Errorf("a tool without a checksums file gave upstream lines: %q", report)
+	}
+	// A checksums file that cannot be fetched is a problem, not a pass.
+	tl.checksums = srv.URL + "/v1/absent.txt"
+	if _, problems := assetReport(srv.Client(), tl, 0); !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "absent.txt") }) {
+		t.Errorf("an unfetchable checksums file gave %q", problems)
+	}
+}
+
+// TestFetchCapped: a download larger than its cap is refused, not cut short.
+func TestFetchCapped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(make([]byte, 100)) }))
+	defer srv.Close()
+	if b, err := fetchCapped(srv.Client(), srv.URL, 100, 0); err != nil || len(b) != 100 {
+		t.Errorf("at the cap: %d bytes, %v", len(b), err)
+	}
+	if _, err := fetchCapped(srv.Client(), srv.URL, 99, 0); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("over the cap: %v", err)
 	}
 }
 
@@ -122,8 +317,15 @@ func TestSelectTools(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].name != "golangci-lint" || got[1].name != "actionlint" {
 		t.Fatalf("selectTools = %v, %v", got, err)
 	}
-	if all, err := selectTools(""); err != nil || len(all) != len(tools) {
-		t.Fatalf("selectTools(\"\") = %d tools, %v; want all %d", len(all), err, len(tools))
+	// "" is every tool but the release tools, which -only must name.
+	dev := 0
+	for _, tl := range tools {
+		if !tl.releaseOnly {
+			dev++
+		}
+	}
+	if all, err := selectTools(""); err != nil || len(all) != dev || dev == len(tools) {
+		t.Fatalf("selectTools(\"\") = %d tools, %v; want the %d of %d that are not release tools", len(all), err, dev, len(tools))
 	}
 	if _, err := selectTools("nonesuch"); err == nil {
 		t.Fatal("an unknown tool name gave no error")

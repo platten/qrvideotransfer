@@ -1,0 +1,1 @@
+Section 17 (M8's docs): the website is built from the user guide and a landing page by `go run ./tools/dev site` and links to this design, the format specification and the security document on GitHub; publication to GitHub Pages (`pages.yml`) is off until the owner enables it; "an architecture guide" dropped, since none exists.

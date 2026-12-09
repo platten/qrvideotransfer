@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,6 +36,34 @@ type tool struct {
 	versionArgs []string
 	asset       func(goos, goarch string) string
 	sha256      map[string]string // by "goos/goarch"
+	// raw: the release asset is the binary itself, not an archive holding it.
+	raw bool
+	// releaseOnly: used only by the release workflow, so install-tools and check-tools take it
+	// only when -only names it, never by default.
+	releaseOnly bool
+	// checksums is the URL of the release's own checksums file, if it publishes one: the
+	// pinned-asset check (TestPinnedAssetHashes) compares each download against it.
+	checksums string
+}
+
+// toBePinned is the placeholder of a checksum not yet recorded (M8: a pin that has to be fetched
+// and checked on a machine with the network). TestPinnedToolsCoverTargets accepts it in place of
+// 64 hex digits; install-tools refuses to install under it, and the release's verify job refuses
+// to release while one remains (check-pins).
+const toBePinned = "TO-BE-PINNED"
+
+// toolPlaceholders lists, as "tool goos/goarch", every checksum of ts still toBePinned, sorted.
+func toolPlaceholders(ts []tool) []string {
+	var left []string
+	for _, t := range ts {
+		for key, sum := range t.sha256 {
+			if sum == toBePinned {
+				left = append(left, t.name+" "+key)
+			}
+		}
+	}
+	slices.Sort(left)
+	return left
 }
 
 func ghAsset(repo, tag, name string) string {
@@ -95,6 +124,29 @@ var tools = []tool{
 		},
 	},
 	{
+		// Keyless signer of the release's checksum file, which GoReleaser runs from PATH; only the
+		// release workflow uses it (R6 F12, M8). Its release assets are the binaries themselves.
+		// windows/arm64 uses the amd64 .exe, run under emulation; whether the release has a
+		// windows-arm64 binary was not checked. The checksums match cosign's published
+		// cosign_checksums.txt, fetched and compared on 2026-12-09 (TestPinnedAssetHashes).
+		name: "cosign", version: "3.1.4", versionArgs: []string{"version"}, raw: true, releaseOnly: true,
+		checksums: ghAsset("sigstore/cosign", "v3.1.4", "cosign_checksums.txt"),
+		asset: func(goos, goarch string) string {
+			name := fmt.Sprintf("cosign-%s-%s", goos, goarch)
+			if goos == "windows" {
+				name = "cosign-windows-amd64.exe"
+			}
+			return ghAsset("sigstore/cosign", "v3.1.4", name)
+		},
+		sha256: map[string]string{
+			"linux/amd64":   "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa",
+			"linux/arm64":   "ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2",
+			"darwin/arm64":  "9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4",
+			"windows/amd64": "cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a",
+			"windows/arm64": "cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a",
+		},
+	},
+	{
 		name: "actionlint", version: "1.7.12", versionArgs: []string{"-version"},
 		asset: func(goos, goarch string) string {
 			return ghAsset("rhysd/actionlint", "v1.7.12", fmt.Sprintf("actionlint_1.7.12_%s_%s.%s", goos, goarch, archive(goos)))
@@ -151,10 +203,17 @@ func toolNamed(name string) tool {
 	panic("no pinned tool " + name)
 }
 
-// selectTools returns the tools named in a comma-separated list, or all of them for "".
+// selectTools returns the tools named in a comma-separated list, or for "" every tool but the
+// release tools (releaseOnly), which only a list that names them selects.
 func selectTools(list string) ([]tool, error) {
 	if strings.TrimSpace(list) == "" {
-		return tools, nil
+		var dev []tool
+		for _, t := range tools {
+			if !t.releaseOnly {
+				dev = append(dev, t)
+			}
+		}
+		return dev, nil
 	}
 	var out []tool
 	for _, n := range strings.Split(list, ",") {
@@ -238,7 +297,7 @@ func verifiedTool(t tool, dir string) (string, error) {
 		return "", fmt.Errorf("%s was not installed by install-tools (no %s)", bin, filepath.Base(stampPath(bin)))
 	}
 	pin, sum, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
-	if pin != pinOf(t) || pinOf(t) == "sha256 " {
+	if pin != pinOf(t) || pinOf(t) == "sha256 " || pinOf(t) == "sha256 "+toBePinned {
 		return "", fmt.Errorf("%s was installed for %q, not the current pin %q", bin, pin, pinOf(t))
 	}
 	got, err := fileSHA256(bin)
@@ -266,32 +325,14 @@ func find(t tool) (string, error) {
 	return p, nil
 }
 
-// fetchVerified downloads url, retrying transient failures, and checks its SHA-256.
-func fetchVerified(c *http.Client, url, sum string, delay time.Duration) ([]byte, error) {
-	b, got, err := fetchHashed(c, url, delay)
-	if err != nil {
-		return nil, err
-	}
-	if got != sum {
-		return nil, fmt.Errorf("%s: SHA-256 is %s, want %s", url, got, sum)
-	}
-	return b, nil
-}
+// Download caps: a release asset, and a release's checksums file.
+const (
+	maxAsset     = 512 << 20
+	maxChecksums = 1 << 20
+)
 
-// fetchHashed downloads url as fetchVerified does, retrying transient failures and reading at most
-// 512 MiB, and returns it with its SHA-256 instead of checking one: for recording a pin first
-// (ffmpreg-pins).
-func fetchHashed(c *http.Client, url string, delay time.Duration) ([]byte, string, error) {
-	return fetchCapped(c, url, delay, 512<<20)
-}
-
-// fetchCapped is fetchHashed reading at most limit bytes; a body longer than that is an error
-// when limit is under fetchHashed's 512 MiB (a small file such as a published checksum).
-func fetchCapped(c *http.Client, url string, delay time.Duration, limit int64) ([]byte, string, error) {
-	read := limit
-	if limit < 512<<20 {
-		read = limit + 1
-	}
+// fetchCapped downloads url, retrying transient failures, and refuses a body over limit bytes.
+func fetchCapped(c *http.Client, url string, limit int64, delay time.Duration) ([]byte, error) {
 	var lastErr error
 	for attempt := range 4 {
 		if attempt > 0 {
@@ -302,7 +343,7 @@ func fetchCapped(c *http.Client, url string, delay time.Duration, limit int64) (
 			lastErr = err
 			continue
 		}
-		b, err := io.ReadAll(io.LimitReader(resp.Body, read))
+		b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		_ = resp.Body.Close()
 		if err == nil && resp.StatusCode != http.StatusOK {
 			err = fmt.Errorf("%s: %s", url, resp.Status)
@@ -312,12 +353,95 @@ func fetchCapped(c *http.Client, url string, delay time.Duration, limit int64) (
 			continue
 		}
 		if int64(len(b)) > limit {
-			return nil, "", fmt.Errorf("%s: longer than %d bytes", url, limit)
+			return nil, fmt.Errorf("%s: larger than %d bytes", url, limit)
 		}
-		h := sha256.Sum256(b)
-		return b, hex.EncodeToString(h[:]), nil
+		return b, nil
 	}
-	return nil, "", lastErr
+	return nil, lastErr
+}
+
+// fetchVerified downloads url (fetchCapped) and checks its SHA-256.
+func fetchVerified(c *http.Client, url, sum string, delay time.Duration) ([]byte, error) {
+	b, err := fetchCapped(c, url, maxAsset, delay)
+	if err != nil {
+		return nil, err
+	}
+	if got := sha256Hex(b); got != sum {
+		return nil, fmt.Errorf("%s: SHA-256 is %s, want %s", url, got, sum)
+	}
+	return b, nil
+}
+
+func sha256Hex(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// assetReport downloads, with fetchCapped, each distinct release asset of tl's five targets and
+// reports, for each target, "<tool> <goos/goarch> <url> sha256=<actual> pin=<pin> match|MISMATCH";
+// a mismatch, a TO-BE-PINNED pin among them, is a problem. When tl names its release's checksums
+// file, it fetches that too and reports each asset once, by file name, as
+// "<asset> upstream=<hex> match|MISMATCH|absent" against the downloaded bytes; a mismatch, an
+// absent line or a file that cannot be fetched is a problem. It is the pinned-asset check's core,
+// run by TestPinnedAssetHashes against the network and by TestAssetReport against a local server.
+func assetReport(c *http.Client, tl tool, delay time.Duration) (report, problems []string) {
+	got := map[string]string{} // URL to the actual SHA-256, or "" when the download failed
+	var urls []string
+	for _, tg := range targets {
+		key := tg[0] + "/" + tg[1]
+		url, pin := tl.asset(tg[0], tg[1]), tl.sha256[key]
+		sum, seen := got[url]
+		if !seen {
+			b, err := fetchCapped(c, url, maxAsset, delay)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s %s: %v", tl.name, key, err))
+			} else {
+				sum = sha256Hex(b)
+			}
+			got[url] = sum
+			urls = append(urls, url)
+		}
+		if sum == "" {
+			continue
+		}
+		status := "match"
+		if sum != pin {
+			status = "MISMATCH"
+			problems = append(problems, fmt.Sprintf("%s %s: %s has SHA-256 %s, pinned %s", tl.name, key, url, sum, pin))
+		}
+		report = append(report, fmt.Sprintf("%s %s %s sha256=%s pin=%s %s", tl.name, key, url, sum, pin, status))
+	}
+	if tl.checksums == "" {
+		return report, problems
+	}
+	b, err := fetchCapped(c, tl.checksums, maxChecksums, delay)
+	if err != nil {
+		return report, append(problems, fmt.Sprintf("%s checksums file: %v", tl.name, err))
+	}
+	upstream := map[string]string{}
+	for _, l := range lines(b) {
+		if f := strings.Fields(l); len(f) == 2 {
+			upstream[strings.TrimPrefix(f[1], "*")] = f[0]
+		}
+	}
+	for _, url := range urls {
+		if got[url] == "" {
+			continue
+		}
+		name := path.Base(url)
+		up, ok := upstream[name]
+		switch {
+		case !ok:
+			report = append(report, name+" upstream=- absent")
+			problems = append(problems, fmt.Sprintf("%s: %s has no line for %s", tl.name, tl.checksums, name))
+		case up == got[url]:
+			report = append(report, name+" upstream="+up+" match")
+		default:
+			report = append(report, name+" upstream="+up+" MISMATCH")
+			problems = append(problems, fmt.Sprintf("%s: %s lists %s for %s, downloaded %s", tl.name, tl.checksums, up, name, got[url]))
+		}
+	}
+	return report, problems
 }
 
 // extractBinary writes the archive member whose base name is name to out, executable.
@@ -362,6 +486,11 @@ func extractBinary(data []byte, name string, zipped bool, out string) error {
 	if r == nil {
 		return fmt.Errorf("archive has no %s", name)
 	}
+	return writeBinary(r, out)
+}
+
+// writeBinary writes r to out, executable, through a temporary file renamed into place.
+func writeBinary(r io.Reader, out string) error {
 	tmp := out + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
@@ -396,13 +525,22 @@ func installTool(c *http.Client, t tool, dir string) error {
 	if !ok {
 		return fmt.Errorf("%s: no pinned release asset for %s", t.name, key)
 	}
+	if sum == toBePinned {
+		return fmt.Errorf("%s: the checksum for %s is still %s; it is not installed until it is recorded", t.name, key, toBePinned)
+	}
 	url := t.asset(runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(os.Stderr, "+ download %s\n", url)
 	data, err := fetchVerified(c, url, sum, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	if err := extractBinary(data, exe(t.name), strings.HasSuffix(url, ".zip"), filepath.Join(dir, exe(t.name))); err != nil {
+	out := filepath.Join(dir, exe(t.name))
+	if t.raw {
+		err = writeBinary(bytes.NewReader(data), out)
+	} else {
+		err = extractBinary(data, exe(t.name), strings.HasSuffix(url, ".zip"), out)
+	}
+	if err != nil {
 		return err
 	}
 	return writeStamp(t, dir)

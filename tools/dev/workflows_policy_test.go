@@ -68,7 +68,7 @@ func TestWorkflowPrivilegedTriggers(t *testing.T) {
 	ok := policyHeader + "on:\n  push:\n  pull_request:\n  schedule:\n    - cron: \"1 2 * * *\"\n  workflow_dispatch:\n" +
 		"  release:\n    types: [published]\n  pull_request_review:\n  merge_group:\n" +
 		"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      issues: write\n      discussions: write\n" +
-		"    steps:\n      - run: echo \"${{ github.event.issue_comment }}\"\n"
+		"    steps:\n      - run: echo \"$C\"\n        env:\n          C: ${{ github.event.issue_comment }}\n"
 	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
 		t.Errorf("allowed triggers gave problems: %q", got)
 	}
@@ -265,10 +265,35 @@ func TestWorkflowStepIfReadsOwnEnv(t *testing.T) {
 		})
 	}
 	ok := steps("      - if: env.JOBVAR != '' && steps.x.outputs.y == 'on'\n        env:\n          SECRET: ${{ secrets.S }}\n        run: echo hi\n" +
-		"      - name: next\n        env:\n          SECRET: 1\n        run: echo \"${{ env.SECRET }}\"\n" +
+		"      - name: next ${{ env.SECRET }}\n        env:\n          SECRET: 1\n        run: echo \"$SECRET\"\n" +
 		"      - if: env.SECRET2 != ''\n        run: echo hi\n      - env:\n          SECRET2: 1\n        run: echo there\n")
 	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
 		t.Errorf("an if reading the job's env, or another step's, gave problems: %q", got)
+	}
+}
+
+// L6 (designer's ruling on 2b): no run script holds a ${{ }} expression. GitHub writes the value
+// into the script's text before the shell reads it, so a tag name, a branch or an input could be
+// read as shell code; values reach scripts through env. A comment line of the script counts too,
+// since GitHub substitutes there as well. Expressions elsewhere in a step (env, with, if) pass.
+func TestWorkflowNoExpressionInRun(t *testing.T) {
+	job := policyHeader + "on: [push]\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n"
+	for name, step := range map[string]string{
+		"inline":   "      - run: echo \"${{ github.ref_name }}\"\n",
+		"block":    "      - name: s\n        run: |\n          set -e\n          echo \"releasing ${{ inputs.tag }}\"\n",
+		"folded":   "      - run: >-\n          go run ./tools/dev ci-result\n          -sha ${{ github.sha }}\n",
+		"comment":  "      - run: |\n          # ${{ github.event.head_commit.message }}\n          echo hi\n",
+		"2nd step": policyCheckout + "      - name: x\n        env:\n          A: 1\n        run: |\n          echo ${{github.ref}}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectProblem(t, job+step, "${{ }} expression in a run script")
+		})
+	}
+	ok := job + "      - name: s\n        if: ${{ github.ref_name != '' }}\n        run: |\n          echo \"$TAG\"\n        env:\n          TAG: ${{ github.ref_name }}\n" +
+		"      - uses: owner/repo@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1.2.3\n        with:\n          args: ${{ github.sha }}\n" +
+		"      - run: echo done\n        timeout-minutes: ${{ 5 }}\n"
+	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
+		t.Errorf("expressions outside run scripts gave problems: %q", got)
 	}
 }
 
@@ -333,7 +358,7 @@ func TestReleaseSigningMode(t *testing.T) {
 	if strings.Contains(s, "secrets.") {
 		t.Errorf("the osslsigncode step receives a secret it does not use:\n%s", s)
 	}
-	gr, s := find(func(s string) bool { return strings.Contains(s, "uses: goreleaser/goreleaser-action@") })
+	gr, s := find(func(s string) bool { return strings.Contains(s, "run: go run ./tools/dev release\n") })
 	if gr < 0 {
 		t.Fatal("release.yml has no GoReleaser step")
 	}

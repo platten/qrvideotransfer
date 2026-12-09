@@ -77,6 +77,37 @@ func releaseSnapshot(args []string) error {
 	return nil
 }
 
+// releaseTask is the release task, the release workflow's GoReleaser step (R6 F12, M8): it runs
+// `goreleaser release --clean` with the copies of GoReleaser, syft and cosign that install-tools
+// verified (runRelease). The workflow's environment carries the tag, the tokens and the signing
+// switches through to GoReleaser.
+func releaseTask(args []string) error {
+	_ = newFlags("release").Parse(args) // ExitOnError: never returns an error
+	return runRelease(find, run)
+}
+
+// runRelease finds GoReleaser, syft and cosign with find, as check-workflows finds actionlint,
+// and runs GoReleaser's release with run, syft's and cosign's folders first on PATH, since
+// GoReleaser runs both from PATH. A tool find refuses stops it before anything runs.
+func runRelease(find func(tool) (string, error), run func(env []string, name string, args ...string) error) error {
+	gr, err := find(toolNamed("goreleaser"))
+	if err != nil {
+		return err
+	}
+	var dirs []string
+	for _, name := range []string{"syft", "cosign"} {
+		p, err := find(toolNamed(name))
+		if err != nil {
+			return err
+		}
+		if d := filepath.Dir(p); !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	path := "PATH=" + strings.Join(append(dirs, os.Getenv("PATH")), string(os.PathListSeparator))
+	return run([]string{path}, gr, "release", "--clean")
+}
+
 // releaseSnapshotEnv is the environment release-snapshot adds for GoReleaser: syft's folder first on
 // PATH, since GoReleaser runs syft from PATH, and SIGN_WINDOWS and SIGN_MACOS empty, so that a
 // snapshot never signs, whatever the caller's environment holds.

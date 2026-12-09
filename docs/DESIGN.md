@@ -2860,8 +2860,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
   and nothing runs on `pull_request_target`; a `tools/dev` test enforces this and CI also checks each
   comment's tag against the pinned commit. Since M7's security review of CI and release the same
   policy (`tools/dev` `workflows.go`, SECURITY.md section 8) also requires a sha256 digest on every
-  job container and service image and an exact `version` for goreleaser-action, and refuses an apt
-  install without an exact version, a job-level `read-all` or `write-all`, and the triggers that
+  job container and service image and an exact `version` for goreleaser-action (which no workflow
+  uses since M8), and refuses an apt install without an exact version, a job-level `read-all` or
+  `write-all`, and the triggers that
   run with the repository's secrets on an event any user or fork can cause (`workflow_run`,
   `issue_comment`, `issues`, `discussion`, `discussion_comment`, `fork`, `watch`). It joins a
   command split by a line continuation or a folded run scalar before checking it, reads a quoted
@@ -2870,7 +2871,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
   that reads `env.X` (or `env['X']`) where only that step's own `env` defines X: GitHub evaluates
   the `if` before the step's env exists, so it always reads empty there. release.yml's
   osslsigncode step read one, and would, as far as GitHub documents the evaluation order, have
-  seen it empty; not observed. release.yml installs osslsigncode, which signs with the
+  seen it empty; not observed. Since M8's release PR 2b it refuses a `${{ }}` expression in a run
+  script, its comment lines included: GitHub writes the value into the script's text before the
+  shell reads it, so values reach scripts through `env`; no workflow held one when the rule was
+  added. release.yml installs osslsigncode, which signs with the
   Authenticode certificate, from Ubuntu 24.04's package (2.8-2) downloaded from
   Launchpad and checked against its pinned SHA-256, with dpkg, which fetches nothing else. The
   pinned developer tools are used only as `install-tools` installed them: it records beside each
@@ -2888,7 +2892,7 @@ linux/amd64. darwin/arm64 and Windows were not run.
   11).
 - **Release**: release-please (`release-please.yml`) keeps the changelog and version from conventional
   commits; merging its pull request creates the `v*` tag and the GitHub release. It stays off until the
-  owner enables it. A `v*` tag runs GoReleaser (`release.yml`, `.goreleaser.yaml`): tar.gz archives (zip
+  owner enables it. release.yml runs GoReleaser (`.goreleaser.yaml`) for a `v*` tag: tar.gz archives (zip
   on Windows) holding the binary, LICENSE, NOTICE and README; checksums; a keyless cosign signature of
   the checksum file; an SPDX SBOM per archive; build provenance (`actions/attest`) for every file in
   the checksum file; Homebrew cask, Scoop manifest and winget pull request; deb, rpm and apk packages;
@@ -2905,6 +2909,70 @@ linux/amd64. darwin/arm64 and Windows were not run.
   names. `release-snapshot` sets both empty, so a snapshot never signs. The release
   build's Go build tags are defined once, as `RELEASE_TAGS` in `.goreleaser.yaml` (`noasm,nounsafe`),
   and `tools/dev build` uses the same set.
+  **How release.yml starts (M8, R6 F11, designer's option (a)).** One path: a pushed `v*` tag.
+  release-please's token is exactly `${{ secrets.RELEASE_PLEASE_TOKEN }}`, with no fallback to
+  the default token, whose tag would start no workflow, and no secret was added; the job's first
+  step fails with "RELEASE_PLEASE_TOKEN is not set; release-please would create a release that
+  starts no workflow" when it is absent, reading the token through its env in the script. The tag
+  release-please pushes with that token starts release.yml, as a tag pushed by hand does.
+  release.yml's triggers are that push alone (`TestReleaseTriggers` pins both workflows' `on`
+  blocks). M8's release PR 2b first had release-please call release.yml as a reusable workflow
+  as well; the independent review found that every release-please release then ran release.yml
+  twice, once by the call and once by the tag's push, and the designer reversed that ruling as
+  their own error: the call, its tag input, its named secrets and the checks grant are gone. Every
+  job checks out `refs/tags/${{ github.ref_name }}`, the full ref, so that a branch of the same name
+  is never checked out; the on-main check reads that tag's commit; the concurrency group is one
+  per tag and `GORELEASER_CURRENT_TAG` is the tag. release-please tags `v<version>` without a
+  component prefix: `include-component-in-tag: false` in `release-please-config.json`, which had
+  no such setting, so its default would have tagged `qrvt-v<version>`, which the `v*` trigger does
+  not match (`TestReleasePleaseTagFormat`). `RELEASE_PLEASE_ENABLED` still decides whether
+  release-please runs at all; enabling it, the `release` environment's protection and the `v*` tag
+  ruleset are the owner's decisions, and M8 changes none of them. For the owner, the `release`
+  environment should require a reviewer's approval before the goreleaser job runs, hold the
+  signing and publishing secrets as environment secrets rather than repository ones, and limit
+  its deployments to `v*` tags.
+  **The release tools (M8, R6 F12).** release.yml uses no tool-installing action: one step runs
+  `go run ./tools/dev install-tools -only goreleaser,syft,cosign`, each release asset checked
+  against its pinned SHA-256 and stamped, and the GoReleaser step runs `go run ./tools/dev
+  release`, which finds GoReleaser by its stamp (as check-workflows finds actionlint and
+  shellcheck), puts the stamped syft's and cosign's folders first on PATH, where GoReleaser runs
+  them, and runs `goreleaser release --clean`. cosign 3.1.4 is pinned in `tools/dev` from its
+  release's binaries (not archives; windows/arm64 takes the amd64 binary, under emulation), as a
+  release tool that `install-tools` and `check-tools` take only when `-only` names it, so no
+  developer's install needs it. Its five checksums were the placeholder `TO-BE-PINNED` until they
+  were fetched and checked on a machine with the network (filled on 2026-12-09, each matching
+  cosign's published `cosign_checksums.txt`; whether a windows-arm64 binary exists was not
+  checked). A placeholder is handled so: the always-on pin test accepts 64 hex
+  digits or exactly that placeholder, `TestToolPinsComplete` skips while one remains and lists
+  them, `install-tools` refuses to download under one, and a copy stamped under one is never used.
+  They are recorded by one run of the pinned-asset check (`TestPinnedAssetHashes` with
+  `QRVT_FETCH_PINNED_ASSETS=cosign`), which logs each download's SHA-256 against its pin and,
+  since cosign names its release's `cosign_checksums.txt`, each asset's upstream line
+  (`<asset> upstream=<hex> match|MISMATCH|absent`); a download is capped at 512 MiB and a
+  checksums file at 1 MiB, refused beyond.
+  **The verify job (M8, RA).** The goreleaser job `needs: verify`. verify runs on ubuntu-24.04
+  with contents and checks read, no secret and no environment. It checks out the tag; refuses a tag
+  that is not `v<major>.<minor>.<patch>` with an optional pre-release suffix (`go run ./tools/dev
+  check-tag`, L3); requires the latest attempt of the tag's commit's `ci result` check run
+  (ci.yml's one required check), among those GitHub Actions made (app `github-actions`; another
+  app's run of that name neither passes nor blocks, L2), to have concluded `success`, nothing else
+  passing, not `neutral` or `skipped` (M1), read through the REST API with the job's token (`go
+  run ./tools/dev ci-result -sha <commit> -wait 120m`; a refusal names the commit, the conclusion
+  or that none came within the wait, and what to do next; ci runs on the same push to main as
+  release-please's tag, so the task waits
+  while the check run is missing or running, up to ci's longest job limit, 110 minutes, plus the
+  result job's 5 and a margin, and stops at once on any other conclusion; the step's limit is 125
+  minutes); refuses while any pin is `TO-BE-PINNED` (`check-pins`: the tool checksums, and every
+  line of `tools/ffmpreg/pins` once M8's next pull request adds it; an absent file passes); and
+  runs `go run ./tools/dev test -short`, the tests with the release tags, as a smoke run under a
+  20-minute limit, the size of CI's coverage steps on that runner, to be re-derived from the
+  first releases' timings. After GoReleaser, `go run ./tools/dev check-dist dist` runs
+  release-snapshot's `checkDist` over the real release's files. **The identity that signs**
+  (R6 F13) is stated in SECURITY.md section 8: the keyless cosign certificate names release.yml at
+  `refs/tags/<tag>`, the one form now that a tag push is the one path, expected until the first
+  release's or dry run's certificate confirms it. A request that fails, a 5xx among them, ends
+  ci-result at once rather than being retried (review N2): it fails closed, and the release is
+  re-run.
 - **Change logs**: every change to DESIGN, FORMAT, SECURITY or IMPLEMENTATION_PROMPT is recorded in
   a file of its own, `docs/changes/<document>/YYYY-MM-DD-<topic>.md` (`go run ./tools/dev changelog
   add <document> <topic> "<text>"`), so two branches never edit the same lines and no change-log
@@ -3010,9 +3078,11 @@ linux/amd64. darwin/arm64 and Windows were not run.
     anything on macOS (amd64 or arm64), running the windows/arm64 binaries, native arm64 timing on
     the arm runners, race runs on linux/arm64 and darwin, and `internal/video`'s race tests on
     Windows. The task prints this list.
-- **Docs**: a website built from `docs/` and published to GitHub Pages on each release
-  (`pages.yml`, a skeleton until M8), containing the user guide, this design, the format specification
-  and an architecture guide.
+- **Docs**: a website built from the user guide (`docs/guide/`) and a landing page (`docs/site/`)
+  by `go run ./tools/dev site`, linking to this design, the format specification and the security
+  document on GitHub. `site.yml` builds the site on manual dispatch only, with read-only
+  permissions, and publishes nothing. Publication to GitHub Pages (`pages.yml`) is off until the
+  owner enables it.
 
 GoReleaser was chosen because it covers every channel above in one configuration; the alternative is
 writing each package format by hand.
@@ -4391,6 +4461,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   nightly job on ubuntu-24.04 alone (section 17): macOS and Windows run the always-on set, which
   holds the same bounds at the smaller sizes; the long sizes' memory and time are Linux figures
   and `TestFoldersWorstCaseLong` is Linux-only by its build constraint.
+- **M8 exit checklist: confirm the release certificate's identity against the first release or dry
+  run (from M8's release PR 2b, designer's ruling).** SECURITY.md section 8 names the keyless cosign
+  identity of a release as release.yml at `refs/tags/v<version>`, the one form since a tag push is
+  the one path to a release; it has not yet been seen on a certificate of this repository and is
+  marked expected until then. Read the certificate in the
+  first release's (or dry run's) `checksums.txt.sigstore.json`, check its identity and issuer
+  against section 8's `cosign verify-blob` command, and correct section 8 if they differ.
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
   brand in the instructions for what to record.
@@ -4430,6 +4507,16 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
   `maxComponents`, so a change of the constant would leave the message wrong; the documented
   number is pinned by `TestPathDepthDocumented`, the message is not.
+- **M8 tidy: the guide's "transfer is encrypted" message on the real decode path (from the review
+  of M8's fifth pull request, A2).** On the real path the error line reads `qrvt: payload: reading
+  the passphrase: the transfer is encrypted: …`, with no advice line; troubleshooting.md quotes the
+  message without that prefix and does not say that no advice follows, and the CLI test that pins
+  its text and exit 1 uses a fake API.
+- **M8 tidy: the site task passes an invalid UTF-8 byte through raw (from the same review, A5).**
+  Text is copied a whole rune at a time since that pull request, but an invalid byte in a page is
+  written out as it is; refuse it with file:line, as the other refusals are.
+- **M8 tidy: `TestGuideQuotesTheCode` reads only troubleshooting.md (from the same review).**
+  Quotations on the other guide pages, such as calibrate.md and decode.md, are not tied to the code.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
