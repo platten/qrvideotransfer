@@ -1,7 +1,9 @@
-# Release (DESIGN.md section 17): runs GoReleaser on a pushed `v*` tag and nothing else. It never
-# runs on pull requests. The release-please workflow creates the tag and the GitHub release with
-# its notes; this workflow builds, signs and uploads the files into that release and publishes the
-# Homebrew cask, Scoop manifest and winget pull request.
+# Release (DESIGN.md section 17): runs GoReleaser for a `v*` tag and nothing else. It never runs on
+# pull requests. The release-please workflow creates the tag and the GitHub release with its notes,
+# then calls this workflow (workflow_call) with that tag; a `v*` tag pushed by hand starts it too
+# (push). Either way every job checks out the tag itself, never the ref that started the run, which
+# in a called workflow is main. This workflow builds, signs and uploads the files into that release
+# and publishes the Homebrew cask, Scoop manifest and winget pull request.
 #
 # Every secret is optional: a step whose secret is absent is skipped (see .goreleaser.yaml), so the
 # archives, packages, checksums, SBOMs, keyless cosign signature and provenance are produced even
@@ -12,12 +14,19 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: The v* tag to release, which release-please has just created
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# One run per tag, whichever trigger started it.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -34,19 +43,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
           fetch-depth: 0
 
       # Defence in depth: the control is the `v*` tag ruleset that limits who may create release
-      # tags. This step only refuses a tag whose commit is not already on main.
+      # tags. This step only refuses a tag whose commit is not already on main. It reads the tag's
+      # commit: GITHUB_SHA is main's head when release-please calls this workflow.
       - name: Check that the tagged commit is on main
         timeout-minutes: 5
         run: |
           git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not an ancestor of origin/main; refusing to release"
+          commit=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$TAG ($commit) is not an ancestor of origin/main; refusing to release"
             exit 1
           fi
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -104,6 +118,9 @@ jobs:
           version: v2.20.2
           args: release --clean
         env:
+          # The tag released, whichever trigger started the run (GitHub's own ref is main when
+          # release-please calls this workflow).
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag || github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}

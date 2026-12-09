@@ -1,11 +1,13 @@
 # release-please (DESIGN.md section 17): on each push to main it keeps a release pull request open
 # with the next version and CHANGELOG.md, derived from conventional commits. Merging that pull
-# request creates the `v*` tag and GitHub release, which starts release.yml.
+# request creates the `v*` tag and GitHub release; release-please then calls release.yml itself,
+# with that tag, as a reusable workflow.
 #
 # Disabled until the owner sets the repository variable RELEASE_PLEASE_ENABLED to `true`, so that
-# nothing is proposed or published before the first release candidate (milestone M8). The tag must
-# be created with RELEASE_PLEASE_TOKEN: a tag pushed with the default GITHUB_TOKEN does not start
-# other workflows.
+# nothing is proposed or published before the first release candidate (milestone M8). The token is
+# RELEASE_PLEASE_TOKEN and nothing else (M8, R6 F11): there is no fallback to the default token,
+# whose tag would start no workflow. A tag starts no other workflow anyway: the release runs here,
+# by the call below, and release.yml's own `push: tags` trigger is for a tag pushed by hand.
 name: release-please
 
 on:
@@ -28,9 +30,30 @@ jobs:
       contents: write # release branch, tag and release
       pull-requests: write # the release pull request
       issues: write # labels on the release pull request
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
+
+  # The release itself, only when the step above created one: release.yml with the tag it created.
+  # A called workflow's token has at most the permissions granted here: release.yml's goreleaser
+  # job needs contents, id-token and attestations write, its verify job checks read. It receives
+  # the repository's secrets (inherit), as a tag push does; its jobs name the ones they use.
+  release:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write # upload release files
+      id-token: write # keyless cosign signature and provenance
+      attestations: write # build provenance
+      checks: read # the verify job reads the tag's `ci result` check run
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
