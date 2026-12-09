@@ -65,8 +65,8 @@ camera at 24 fps or more, and a 30 fps video one at 60 fps. A phone's "60 fps" m
 - **Avoid reflections on the screen.** Glare patches erase the cells under them. In the simulator,
   `robust` survives a patch over 20% of the code, and `normal` one over 5% only when the camera has
   some pixels per cell to spare. Tilt the phone or turn off the light that reflects.
-- **Avoid clipped highlights.** If `calibrate read` or `decode` reports clipping, lower the screen's
-  brightness or the camera's exposure.
+- **Avoid clipped highlights.** If `calibrate read` reports clipping, lower the screen's brightness
+  or the camera's exposure.
 - **Avoid a long exposure.** If qrvt says no part of a capture shows a single code frame, the
   exposure is too long for the display rate: brighten the screen, film in more light, or use a lower
   display rate.

@@ -221,6 +221,33 @@ qrvt: --resolution <W>x<H>: no calibration step fits it: the video needs a cell 
 | `Recording <n> is <W>x<H> at <rate>: this may be a re-compressed copy; if so, copy the original file from the phone.` | Copy the phone's own file again, not one sent through a messaging app or service. Several recordings are listed in one warning, separated by `; ` |
 | `Stripes (moire) cross the code, <P>% of the black-to-white range on average: move the phone a little closer to or further from the screen, or tilt it slightly, and record again.` | As it says. The threshold is tested on the simulator only |
 
+## Warnings during an encode
+
+A warning does not stop the command. `encode` prints these two.
+
+**A link or special file was skipped.**
+
+```text
+skipped "<path>": only regular files and folders are packed, not <type>
+```
+
+A folder you named holds a symbolic link, a named pipe, a device or another special file. It is
+left out of the transfer; everything else is packed. `<type>` is the kind of file as Go writes it,
+for example `L---------` for a symbolic link or `p---------` for a named pipe. If the receiver needs
+what a link points to, copy that file into the folder as an ordinary file, or name it on the command
+line, and encode again.
+
+**The receiver needs a larger --max-entries.**
+
+```text
+the receiver must decode with --max-entries <N>: this transfer has <E> entries and a manifest of <B> bytes, more than the default limits of 100000 entries and 6710886 bytes
+```
+
+The transfer holds more files and folders, or a longer list of them, than `decode` accepts by
+default. Tell the receiver to add `--max-entries <N>` with the value the warning names; without it,
+their decode refuses the transfer (exit 5) and writes nothing. See
+[Limits on what is unpacked](decode.md#limits-on-what-is-unpacked).
+
 ## Warnings during a decode
 
 `decode` and `inspect` print this warning when a recording's captures blend code frames:
@@ -232,6 +259,28 @@ No part of a capture shows a single code frame: the exposure is too long for the
 It is raised only when the camera films at least twice the display rate, fewer than 90% of the
 code frames were seen and most captures blend two frames. Brighten the screen, film in more light,
 or make the video at a lower `--fps`.
+
+`decode` prints this one when the recording's captures are too large for all the workers asked for
+to fit in the decode's memory budget:
+
+```text
+<J> workers asked for; <U>, the most whose <W> x <H> captures fit the decode's memory budget, are used.
+```
+
+`<J>` is the `--jobs` value, or the CPU count when `--jobs` is 0, and `<W> x <H>` is the size of
+the recording's frames. The decode goes on with `<U>` workers, which may make it slower; nothing
+needs to be done. Give a smaller `--jobs` if you want the warning gone.
+
+The highlight clipping and dropped-frame warnings come from `calibrate read` only (see
+[Calibration warnings](#calibration-warnings)); `decode` does not raise them.
+
+## The video engine running in qrvt's own process
+
+The video engine normally runs in a separate worker process. When no worker process can be
+started, qrvt warns and runs the engine in its own process instead, with the same guarantees but 4
+to 11 times slower. The warning's text is the error that starting the worker process gave, so it
+varies. Nothing is wrong with the input, and the command carries on, only more slowly. If you see
+the warning, the error it quotes says why the worker process could not be started.
 
 ## The command line (exit 2)
 
