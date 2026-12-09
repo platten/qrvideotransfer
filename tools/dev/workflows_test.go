@@ -6,8 +6,10 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -279,6 +281,149 @@ func TestCIStackedAndCodeOutput(t *testing.T) {
 	}
 }
 
+// longSecurityTests are the long-only security tests of SECURITY.md section 9 (their bounds need
+// QRVT_LONG_TESTS=1), by package: the selection of the nightly's long-only security step (M8).
+var longSecurityTests = map[string][]string{
+	"internal/pipeline": {"TestInspectNoiseResources", "TestEvictionLoopCost", "TestHostileRecordingResources",
+		"TestLocatedRecordingResources", "TestTamperedStreamEndToEnd", "TestInterleavedSessions"},
+	"internal/calib":   {"TestAnalyzeNoiseResources"},
+	"internal/payload": {"TestFoldersWorstCaseLong"},
+}
+
+// testFuncs returns the names of the Test functions declared in a package's _test.go files, of
+// every build constraint.
+func testFuncs(t *testing.T, pkg string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pkg), "*_test.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("%s tests: %v", pkg, err)
+	}
+	var names []string
+	fset := token.NewFileSet()
+	for _, f := range files {
+		file, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	return names
+}
+
+// TestNightlyLongSecurityStep: the nightly's "Long-only security tests" step runs exactly the
+// long-only security tests, each declared in one of the step's packages only (one -run list serves
+// all three), with QRVT_LONG_TESTS=1 and -v, on ubuntu-24.04 alone, fails on a skip, and counts
+// that many passes (SECURITY.md section 9; DESIGN.md section 17).
+func TestNightlyLongSecurityStep(t *testing.T) {
+	var want, pkgs []string
+	for pkg, tests := range longSecurityTests {
+		pkgs = append(pkgs, "./"+pkg+"/")
+		want = append(want, tests...)
+		for other := range longSecurityTests {
+			for _, name := range testFuncs(t, other) {
+				if other != pkg && slices.Contains(tests, name) {
+					t.Errorf("%s is declared in %s, want it in %s only", name, other, pkg)
+				}
+			}
+		}
+		for _, name := range tests {
+			if !slices.Contains(testFuncs(t, pkg), name) {
+				t.Errorf("%s has no %s", pkg, name)
+			}
+		}
+	}
+	slices.Sort(want)
+	slices.Sort(pkgs)
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "nightly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	j := strings.Index(s, "\n  long-security:\n")
+	if j < 0 {
+		t.Fatal("nightly.yml has no long-security job")
+	}
+	job := s[j+1:]
+	if k := regexp.MustCompile(`\n  [a-z-]+:\n`).FindStringIndex(job[1:]); k != nil {
+		job = job[:k[0]+1]
+	}
+	if !strings.Contains(job, "    runs-on: ubuntu-24.04\n") || strings.Contains(job, "matrix") {
+		t.Error("the long-security job runs other than on ubuntu-24.04 alone")
+	}
+	i := strings.Index(job, "      - name: Long-only security tests\n")
+	if i < 0 {
+		t.Fatal("the long-security job has no Long-only security tests step")
+	}
+	step := job[i:]
+	m := regexp.MustCompile(`go test -count=1 -v -timeout \d+m \\\n\s+-run '\^\(([A-Za-z0-9|]+)\)\$' \\\n\s+((?:\./[a-z/]+/ )+)>`).FindStringSubmatch(step)
+	if m == nil {
+		t.Fatalf("the step has no go test -count=1 -v ... -run '^(...)$' over its packages:\n%s", step)
+	}
+	got, gotPkgs := strings.Split(m[1], "|"), strings.Fields(m[2])
+	slices.Sort(got)
+	slices.Sort(gotPkgs)
+	if !slices.Equal(got, want) || !slices.Equal(gotPkgs, pkgs) {
+		t.Errorf("the step runs %v in %v, want %v in %v", got, gotPkgs, want, pkgs)
+	}
+	n := strconv.Itoa(len(want))
+	for _, line := range []string{
+		"if grep -q -- '--- SKIP' \"$out\"; then", `if [ "$passed" -ne ` + n + ` ]; then`,
+		"long-only security tests passed, want " + n + `"`, "          QRVT_LONG_TESTS: \"1\"\n",
+	} {
+		if !strings.Contains(step, line) {
+			t.Errorf("the step lacks %q", line)
+		}
+	}
+}
+
+// TestNightlyLongSecurityStepRuns runs the long-security step's script, read from nightly.yml,
+// under bash -e as the runner does, with a fake go first on PATH that prints a canned log and
+// exits with a given status: a subtest's skip, seven passes, or a failing go test must fail the
+// step, and eight clean passes must pass it.
+func TestNightlyLongSecurityStepRuns(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if runtime.GOOS == "windows" || err != nil {
+		t.Skip("needs bash, and a fake go that is a shell script")
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "nightly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	s = s[strings.Index(s, "      - name: Long-only security tests\n"):]
+	s = s[strings.Index(s, "        run: |\n")+len("        run: |\n") : strings.Index(s, "        env:\n")]
+	script := strings.ReplaceAll("\n"+s, "\n          ", "\n")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\ncat \"$FAKE_LOG\"\nexit \"$FAKE_STATUS\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pass := strings.Repeat("--- PASS: TestX (1.00s)\n", 8)
+	for _, c := range []struct {
+		name, log, status string
+		ok                bool
+	}{
+		{"subtest-skip", pass + "    --- SKIP: TestX/y (0.00s)\nok  \tx\t1s\n", "0", false},
+		{"seven", strings.Repeat("--- PASS: TestX (1.00s)\n", 7) + "ok  \tx\t1s\n", "0", false},
+		{"go-fails", pass + "FAIL\tx\t1s\n", "1", false},
+		{"clean", pass + "ok  \tx\t1s\n", "0", true},
+	} {
+		log := filepath.Join(dir, c.name+".txt")
+		if err := os.WriteFile(log, []byte(c.log), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"RUNNER_TEMP="+dir, "FAKE_LOG="+log, "FAKE_STATUS="+c.status)
+		if out, err := cmd.CombinedOutput(); (err == nil) != c.ok {
+			t.Errorf("%s: the step's exit error %v, want success %v:\n%s", c.name, err, c.ok, out)
+		}
+	}
+}
+
 // costRatioTests returns the tests of internal/vision that call geomCostRatio, the hostile
 // cost-ratio tests, sorted.
 func costRatioTests(t *testing.T) []string {
@@ -352,6 +497,80 @@ func TestHostileCostStep(t *testing.T) {
 		if !strings.Contains(step, line) {
 			t.Errorf("the Hostile-cost ratios step lacks %q", line)
 		}
+	}
+}
+
+// TestActionlintCommand: check-workflows runs actionlint with the pinned shellcheck it found, by
+// path, not one on PATH, and with shellcheck's optional SC2312 (check-extra-masked-returns) on
+// through SHELLCHECK_OPTS, which shellcheck reads from the environment actionlint passes on.
+func TestActionlintCommand(t *testing.T) {
+	env, args := actionlintCommand("/gobin/shellcheck")
+	if !slices.Equal(args, []string{"-shellcheck", "/gobin/shellcheck"}) {
+		t.Errorf("actionlint args %q, want -shellcheck and the found path", args)
+	}
+	if !slices.Equal(env, []string{"SHELLCHECK_OPTS=--enable=check-extra-masked-returns"}) {
+		t.Errorf("actionlint env %q, want SC2312 (check-extra-masked-returns) enabled", env)
+	}
+	// The step before check-workflows in ci.yml installs both.
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "run: go run ./tools/dev install-tools -only actionlint,shellcheck,go-licenses,govulncheck\n"; !strings.Contains(string(b), want) {
+		t.Errorf("ci.yml lacks %q", strings.TrimSpace(want))
+	}
+}
+
+// TestRunActionlint: check-workflows' own actionlint run (runActionlint, which checkWorkflows calls
+// with the real find and run) runs the found actionlint with the found shellcheck and with
+// SHELLCHECK_OPTS, so that SC2312 reaches the real workflows and not only actionlintCommand's tests.
+func TestRunActionlint(t *testing.T) {
+	fakeFind := func(tl tool) (string, error) { return "/gobin/" + tl.name, nil }
+	var gotEnv, gotCmd []string
+	fakeRun := func(env []string, name string, args ...string) error {
+		gotEnv, gotCmd = env, append([]string{name}, args...)
+		return nil
+	}
+	if err := runActionlint(fakeFind, fakeRun); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/gobin/actionlint", "-shellcheck", "/gobin/shellcheck"}; !slices.Equal(gotCmd, want) {
+		t.Errorf("check-workflows ran %q, want %q", gotCmd, want)
+	}
+	if !slices.Contains(gotEnv, "SHELLCHECK_OPTS=--enable=check-extra-masked-returns") {
+		t.Errorf("check-workflows ran actionlint with env %q, want SC2312 (check-extra-masked-returns) enabled", gotEnv)
+	}
+	missing := func(tl tool) (string, error) { return "", errors.New(tl.name + " missing") }
+	if err := runActionlint(missing, fakeRun); err == nil {
+		t.Error("runActionlint ran with no actionlint found")
+	}
+}
+
+// TestShellcheckMaskedReturns runs the pinned actionlint as check-workflows does, with the pinned
+// shellcheck, over two fixtures: it refuses a command substitution inline in a here-string
+// (SC2312), and accepts the same check with the output assigned first. It needs both tools
+// installed by install-tools, and is skipped without them.
+func TestShellcheckMaskedReturns(t *testing.T) {
+	al, err := find(toolNamed("actionlint"))
+	if err != nil {
+		t.Skip(err)
+	}
+	sc, err := find(toolNamed("shellcheck"))
+	if err != nil {
+		t.Skip(err)
+	}
+	env, args := actionlintCommand(sc)
+	lint := func(fixture string) (string, error) {
+		cmd := exec.Command(al, append(slices.Clone(args), filepath.Join("testdata", "shellcheck", fixture))...)
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := lint("masked.yml"); err == nil || !strings.Contains(out, "SC2312") {
+		t.Errorf("actionlint accepted grep -q x <<< \"$(date)\" (err %v):\n%s", err, out)
+	}
+	if out, err := lint("assigned.yml"); err != nil {
+		t.Errorf("actionlint refused the assigned form: %v\n%s", err, out)
 	}
 }
 

@@ -1,0 +1,12 @@
+# A command substitution inline in a here-string: grep reads what date printed, and a failure of
+# date is lost. check-workflows refuses it with shellcheck's SC2312 on (TestShellcheckMaskedReturns).
+name: masked
+on: push
+permissions:
+  contents: read
+jobs:
+  masked:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: bash
+        run: grep -q x <<< "$(date)"

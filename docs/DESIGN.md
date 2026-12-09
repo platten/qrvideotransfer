@@ -2517,8 +2517,61 @@ linux/amd64. darwin/arm64 and Windows were not run.
   step or to trim its always-on race cost, not another raise (section 19, M8). No test was removed
   or made long-only for it.
   **macos-26-intel dropped (owner's decision, 2026-12-01).** The figures and limits above were
-  derived with that runner present, and they stay until they are re-derived from five-runner
-  timings (section 19, M8). No limit was changed when it left.
+  derived with that runner present; no limit was changed when it left.
+  **Re-derived from the five runners (M8's CI hygiene, 2026-12-08)** by the same rule, from the
+  six green push runs on main 47493406017 (44f0120), 47521226449 (18f222e), 47545585672
+  (71c1a35), 48075821131 (efb3e14), 48116729467 (afbb039) and 48153816134 (a5dcf31), each on all
+  five runners, with step times from the API's step start and end (whole seconds). A Unix step
+  and its Windows twin are one step, so "any runner" spans both. Minutes:
+
+  | Step | Slowest median (runner) | Max, any runner | 2 x median | 1.3 x max | Limit (was) |
+  | --- | --- | --- | --- | --- | --- |
+  | Coverage, other packages | 8.12 (macos-26) | 9.75 (macos-26) | 16.24 | 12.68 | 17 (22) |
+  | Coverage gate, `internal/video` | 3.38 (macos-26) | 3.63 | 6.76 | 4.72 | 7 (7) |
+  | Tests without the release tags | 9.19 (ubuntu-24.04, its only runner) | 11.50 | 18.38 | 14.95 | 19 (17) |
+  | HEVC fast path | 3.64 (macos-26) | 4.07 | 7.28 | 5.29 | 8 (8) |
+  | Race, other packages | 10.32 (macos-26) | 17.97 (macos-26) | 20.64 | 23.36 | 24 (20) |
+  | Race, isolated packages | 12.68 (macos-26) | 13.50 | 25.36 | 17.55 | 26 (21) |
+  | Static build | 2.05 (windows-2025) | 2.45 | 4.10 | 3.19 | 10 (10, cold cache) |
+  | Lint | 1.07 (windows-11-arm) | 1.22 | 2.14 | 1.59 | 10 (10, cold cache) |
+  | Hostile-cost ratios | 1.17 (macos-26) | 2.03 | 2.34 | 2.64 | 5 (5) |
+  | Install the linter or govulncheck, import rule, vulnerability scan | under 0.4 | 0.43 | | | 5 (5) |
+
+  The race steps rise on macos-26, now the slowest runner, whose other packages' race step took
+  17.97 minutes once against its 20-minute limit; the coverage step of the other packages falls,
+  its 16.68-minute macos-26-intel outlier gone. Lint and the static build keep their cold-cache
+  10 minutes: the sample's caches were warm. **The job's limit** is 110 minutes: the race pair
+  24 + 26 plus 59 for every other step (`fixedStepsBudget`), 109, rounded up to a multiple of 5.
+  The 59 is twice ubuntu-24.04's median of the job's non-race time, the largest of any runner
+  (24.34 minutes, at most 30.40; it alone runs the untagged tests), 48.7, rounded up to 49, plus
+  the same 5 + 5 cold-cache minutes. The whole job took at most 54.8 minutes (macos-26; median
+  42.8). Only the `check` job, the one that runs on every runner, was re-derived; the other jobs'
+  limits were set on ubuntu-24.04 or by the setup scripts' own bounds, which macos-26-intel's
+  departure did not touch.
+  **The other packages' race step at 24 minutes: a recorded exception (designer's ruling, M8's
+  CI hygiene).** 2026-11-30's ruling (above) made the next rise of that step a split, not a
+  raise; the designer approved this second raise as an exception, since it follows the stated
+  rule on the current five runners (macos-26's median 10.32 minutes, largest 17.97) and the split
+  would not help. Moving `internal/payload`, the heaviest package, into the isolated race step is
+  not a list edit: `tools/dev`'s `endToEnd` list drives every split command, so `internal/payload`
+  would also move in the coverage steps and the untagged tests. Estimated with a long-pole model
+  (each run of a step as long as its slowest package) from the per-package lines of the six green
+  runs above; `internal/payload`'s race medians: macos-26 212 s, ubuntu-24.04 222,
+  ubuntu-24.04-arm 134, windows-2025 224. Minutes:
+
+  | Step | Slowest median | Max | By the rule |
+  |---|---|---|---|
+  | Race others, as run | 10.32 | 17.97 | 24 |
+  | Race others, payload moved (est.) | 9.03 | 15.98 | 21 |
+  | Race isolated, as run | 12.68 | 13.50 | 26 |
+  | Race isolated, payload moved (est.) | 16.14 | 19.52 | 33 (job 115) |
+  | Coverage, other packages, payload alone (est.) | 9.39 | 10.81 | 19 (against 17) |
+
+  By the rule the split would lower the other packages' race limit by 3 minutes and raise the
+  isolated one's by 7, the job's from 110 to 115 and the coverage step's from 17 to 19 (payload
+  alone after the other packages). So the steps stay at 24 and 26 and the job at 110 (`tools/dev`
+  `TestSplitSteps` and `TestCheckJobLimit`). Why macos-26's race step varies between 10 and 18
+  minutes is an After v1 item (section 19).
   **The vulnerability scan** installs the pinned govulncheck (`tools/dev` `install-tools -only
   govulncheck`, v1.9.0, on the manual-update list of `tools.go`) and runs it over the default
   build (`tools/dev vulncheck -default`), in place of golang/govulncheck-action v1.1.0, which
@@ -2587,13 +2640,33 @@ linux/amd64. darwin/arm64 and Windows were not run.
   step's time logged and none asserted (about 4 s on the development machine: encode 1.9 s, probe
   0.7 s, decode 1.5 s). It is the only check that a frame at that size decodes; `TestCaptureLimits`
   checks the size limit on uncompressed clips, which the probe refuses for their codec.
-  **The long run (`QRVT_LONG_TESTS=1`, `go run ./tools/dev test -long`) runs in no CI job**; the
-  nightly simulator-matrix job is still a placeholder, and a nightly long-test job is deferred to M8
-  (section 19; it was M6's until the owner removed M6 on 2026-11-30). That deferral covers the
-  placeholder too: the nightly "full simulator matrix (M3)" below is not built in M3 but decided at
-  M8 with the long-test job (designer's ruling, 2026-11-19). Until then the long-only assertions
-  are checked locally, by the per-pull-request rule and at each milestone exit (below), and by no
-  CI job. Every test that reads
+  **The whole long run (`QRVT_LONG_TESTS=1`, `go run ./tools/dev test -long`) runs in no CI
+  job. Since M8 the nightly runs its security part**: the job "long-only security tests
+  (ubuntu-24.04)" runs the eight long-only security tests of SECURITY.md section 9
+  (`TestInspectNoiseResources`, `TestEvictionLoopCost`, `TestHostileRecordingResources`,
+  `TestLocatedRecordingResources`, `TestTamperedStreamEndToEnd` and `TestInterleavedSessions` in
+  `internal/pipeline`, `TestAnalyzeNoiseResources` in `internal/calib` and
+  `TestFoldersWorstCaseLong` in `internal/payload`) with `QRVT_LONG_TESTS=1`, verbosely, and fails
+  on any skip and unless all eight pass (`tools/dev` `TestNightlyLongSecurityStep` pins the
+  selection, as `TestHostileCostStep` pins the hostile-cost step's). On Linux only: macOS and
+  Windows run the always-on set in the `check` job. The nightly's three placeholder jobs (full
+  simulator matrix, 1 GB loopback with memory assertions, benchmarks with regression alerts) were
+  removed in M8 and are After v1 notes (section 19). The rest of the long run is checked locally,
+  by the per-pull-request rule and at each milestone exit (below), and by no CI job. **The
+  nightly's length** was estimated before its first run, as an upper bound, from the local
+  long-run figures of the whole packages (the development machine, 16 threads), since the eight
+  tests were not timed alone: the long `internal/pipeline` package about 1,000 s, of which the six
+  are a part; `internal/calib` 872 s, `TestAnalyzeNoiseResources` within it;
+  `TestFoldersWorstCaseLong`, one extraction and a folder walk, minutes at most. Together at most
+  about 31 minutes of the development machine. On the 4-vCPU ubuntu-24.04 runner, if all of it
+  were CPU-bound and parallel, at most four times that, about 2 hours; the eight are a part of
+  those packages, so the expected figure is well under that, about 30 to 60 minutes. The job's
+  limit, 120 minutes (the step 110, `go test` 105), caps it at the two hours allowed. The fuzz job,
+  in parallel, takes 5 minutes for each of the 13 targets, about 65 to 70 minutes with its builds
+  (300-minute limit, unchanged). So the nightly should end within about 70 minutes, and never
+  run past two hours on the long-only job's account; the first nightly run's real figures replace
+  this estimate.
+  Every test that reads
   `QRVT_LONG_TESTS` (directly, or through `geomLong`, `geomLongSize`, `longTests`, `rateLong` or LDPC's `long`),
   with what only its long version asserts:
   - root package: `TestRoundTripMatrix`, every row with each preset's own camera and
@@ -2608,7 +2681,8 @@ linux/amd64. darwin/arm64 and Windows were not run.
     and the budgets, and one committed clip decoded).
   - root package, M4's exit: `TestCalibrationRecommends` is not in the per-pull-request long
     suite. The whole matrix needs `QRVT_CAL_MATRIX=1` besides `QRVT_LONG_TESTS=1` (or one preset
-    with `QRVT_CAL_PRESET`) and runs at milestone exits and in M8's nightly job: at M4's exit
+    with `QRVT_CAL_PRESET`) and runs at milestone exits; M8's nightly, which runs only the
+    long-only security tests (above), does not run it: at M4's exit
     `ideal` 28.5 minutes, `tripod` 34, `handheld` 37, `iphone-hdr` 36, `budget-android` 51 (x264
     recorder) and `harsh` 11, about 3.5 hours on 16 threads with the video made once (1 minute).
   - `internal/cli`: `TestFailureGuidanceEndToEnd`, each failure class end to end through the
@@ -2653,8 +2727,9 @@ linux/amd64. darwin/arm64 and Windows were not run.
     (20,000 frames per rate) and `TestShortenedErrorRate` (20,000 frames per check).
   - `internal/fec/conv`: `TestCorrectsThreeErrors`, exhaustive over three errors.
   - `spikes/pattern`: `TestAnalyseSimulated` at 96 captures.
-  - `tools/dev`, long only: `TestSetupShBoundedCleansUp`, quarantined out of CI at M5's exit as
-    timing-sensitive (section 19, M8, "The setup-script test's flake").
+  - `tools/dev`: none since M8. `TestSetupShBoundedCleansUp`, long only from M5's exit, is always
+    on again: its flake was a TERM lost by the watchdog's just-forked sleep, fixed in `setup.sh`
+    (section 19, M8, "The setup-script test's flake").
   Race-step timings are quoted only from runs that retested the packages, never from output that
   shows them as `(cached)`.
 - **The real-device harness (M5's second pull request; the owner's machine only, never in CI).**
@@ -2717,13 +2792,14 @@ linux/amd64. darwin/arm64 and Windows were not run.
   setting that differs. The results of the runs on G1's recordings are in section 19 ("The
   real-device harness").
 - **Nightly** (`nightly.yml`, also startable by hand): long fuzzing (5 minutes per target by default),
-  keeping the grown corpus in the Actions cache between nights and uploading any failing input; the full
-  simulator matrix (deferred to M8), a 1 GB loopback with memory assertions and benchmarks with
-  regression alerts run as soon as their `tools/dev` tasks exist and skip with a notice until then.
-  The full simulator matrix's step stays a placeholder until M8, under the deferral of the nightly
-  long-test job (section 19). The 1 GB loopback and the benchmarks were M6's; they are outside
-  version 1, with the scale and speed work (owner's decision, 2026-11-30), and their steps stay
-  placeholders. The workflow's skip notices still name M6 until a pull request changes it.
+  keeping the grown corpus in the Actions cache between nights and uploading any failing input; and,
+  since M8, the long-only security tests of SECURITY.md section 9 on ubuntu-24.04 (above, "The long
+  run"). Its three placeholder jobs (full simulator matrix, 1 GB loopback with memory assertions,
+  benchmarks with regression alerts), which only skipped with a notice, were removed in M8 and are
+  After v1 notes (section 19). **Extraction worst case** (`extraction-worst-case.yml`, started by
+  hand only, no schedule; until M8 a nightly job behind a dispatch input): times
+  `BenchmarkExtractWorstCase` once on each of the five runners (SECURITY.md section 5, "Extraction
+  work").
 - **Fuzz corpora** (M7's first pull request): every Fuzz target has a committed corpus, within 64
   KiB per target and 1 MiB in all (`TestFuzzCorpusBudget`); 14 corpora, 37,300 bytes, since M8
   added `FuzzViterbi`'s 296 (13 and 37,004 at M7). They are
@@ -3618,7 +3694,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   then `grep -q ... <<<`, never the inline `<<< "$(cmd)"`, which would let a failing ffmpeg or
   wasmtime pass) is kept by review alone. No unit test can see it, default shellcheck does not
   flag the inline form (SC2312 is optional), and the setup-scripts jobs only run the passing path
-  on a healthy runner.
+  on a healthy runner. **Guarded by check-workflows since M8's CI hygiene:** it runs actionlint
+  with the pinned shellcheck 0.12.0 and SC2312 on (`SHELLCHECK_OPTS=--enable=check-extra-masked-returns`),
+  which refuses the inline form in every workflow (section 19, M8, "Enable shellcheck's optional
+  SC2312?"; `TestShellcheckMaskedReturns` shows it refused), in CI in the repo-checks job.
 - **Main red at df8e9b5: `TestWatchdogUnderLoad` (2026-11-18).** Main's push run 44400775718 failed
   in the check job on macos-26-intel, step "Race tests, isolated packages (Unix)": in the capped
   case (5 instances in 3 slots) one instance was cancelled 6.0008 s after its turn plus the 2 s
@@ -4211,20 +4290,50 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
   (2026-12-08)"). Decide whether to pin shellcheck (and confirm actionlint's pin covers what it
   runs), so a runner or machine update cannot turn check-workflows red.
+  **Done in M8's CI hygiene (designer's approval of the design).** shellcheck 0.12.0 is one of
+  `tools/dev`'s pinned tools (`tools.go`), like actionlint: `install-tools` downloads
+  koalaman/shellcheck's v0.12.0 release asset for the platform and checks its SHA-256 as GitHub
+  publishes it, and `check-tools` and `find` accept only that verified copy. check-workflows runs
+  actionlint with `-shellcheck <that path>`, so a shellcheck on PATH is never used, and ci.yml's
+  repo-checks job installs it beside actionlint (`TestShellcheckPinned`, `TestActionlintCommand`).
+  The release's assets name the architecture x86_64 or aarch64 for Linux and macOS; its one
+  Windows zip is x86_64, so windows/arm64 runs that binary under emulation. check-workflows runs
+  in CI on Linux only (the repo-checks job, ubuntu-24.04); on the other platforms the pin serves
+  a developer's local check-workflows and `check-tools`, which the setup-scripts jobs run. All
+  four pinned assets (linux/amd64, linux/arm64, darwin/arm64 and the Windows zip) were confirmed
+  on 2026-12-08 by `TestPinnedAssetHashes` with `QRVT_FETCH_PINNED_ASSETS=shellcheck`, which
+  downloads each and checks its SHA-256 without extracting or running it (skipped unless that is
+  set, so CI never downloads); linux/amd64 was also confirmed by `install-tools -only shellcheck`
+  itself.
 - **Enable shellcheck's optional SC2312 in the workflow check? (from M7's CI review.)** It would
   flag a command substitution whose failure is masked, such as an inline `<<< "$(cmd)"`, which
   today only review keeps out of ci.yml (M7, "check-workflows red from a shellcheck upgrade").
-- **The nightly workflow's leftover jobs (from M7).** The nightly workflow still carries three
-  "placeholder (M6)" jobs (full simulator matrix, 1 GB loopback with memory assertions, benchmarks
-  with regression alerts), although the owner removed M6. It also has an "extraction worst case"
-  job that shows as skipped, with its matrix name unexpanded ("${{ matrix.os }}"). Decide which
-  become real jobs and which are removed, and why the extraction job skips. No change in M7.
-  **Also (M7's exit):** run the long-only security tests of SECURITY.md section 9 in the nightly
-  job (`TestInspectNoiseResources`, `TestAnalyzeNoiseResources`, `TestEvictionLoopCost`, the long
-  parts of `TestHostileRecordingResources`, `TestLocatedRecordingResources`,
-  `TestTamperedStreamEndToEnd` and `TestInterleavedSessions`, and `TestFoldersWorstCaseLong`),
-  which at M7's exit ran only in the combined long run on the development machine, on Linux; and
-  decide whether they run on Linux alone or on all three systems.
+  **Done in M8's CI hygiene (designer's ruling).** A first try with the pinned actionlint 1.7.12
+  and shellcheck 0.12.0 (`SHELLCHECK_OPTS=--enable=check-extra-masked-returns`) flagged three
+  lines that pass without it: in ci.yml's "Check the installed versions (Unix)" step, `test "$(go
+  env GOVERSION)" = go1.27.4` and `test "$(zig version)" = 0.17.1`, and in nightly.yml's "Locate
+  the fuzz cache", `echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"`. Those three lines now
+  assign the output first, then run test or echo on it, with the same checks. check-workflows
+  runs actionlint with `SHELLCHECK_OPTS=--enable=check-extra-masked-returns`, which the pinned
+  shellcheck reads from the environment actionlint passes on, and passes with it on
+  (`TestRunActionlint` checks the command check-workflows itself runs).
+  `TestShellcheckMaskedReturns` runs the pinned actionlint as check-workflows does over two
+  fixtures in
+  `tools/dev/testdata/shellcheck/`: it failed with SC2312 off (`grep -q x <<< "$(date)"`
+  accepted) and passes with it on (that line refused with SC2312, the assigned form accepted). It
+  needs both tools installed, so it is skipped in the `check` job, which installs neither; the
+  repo-checks job's check-workflows run applies the option to the real workflows.
+- **The nightly workflow's leftover jobs (from M7). Done in M8's CI hygiene.** The three
+  "placeholder (M6)" jobs are removed; the full simulator matrix, the 1 GB loopback with memory
+  assertions and the benchmarks with regression alerts are After v1 notes (below). The extraction
+  job skipped because its `if:` required a dispatch with the input `extraction_worst_case`, so
+  every scheduled run listed it as skipped, and a job skipped before its matrix expands keeps the
+  name unexpanded. It is now a workflow of its own, `extraction-worst-case.yml`, started by hand
+  only (no schedule, no input), with its matrix and steps unchanged, so its jobs run, and are
+  named, whenever it is started. The long-only security tests of SECURITY.md section 9 run in a
+  nightly job on ubuntu-24.04 alone (section 17): macOS and Windows run the always-on set, which
+  holds the same bounds at the smaller sizes; the long sizes' memory and time are Linux figures
+  and `TestFoldersWorstCaseLong` is Linux-only by its build constraint.
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
   brand in the instructions for what to record.
@@ -4233,6 +4342,22 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
+- **M8 tidy: the long-security step keeps only filtered lines of a failing log (from M8's CI
+  hygiene review, N2).** The nightly's "Long-only security tests" step prints only the lines its
+  grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
+  log in the runner's temporary directory is gone when the job ends. Print the whole log, or
+  upload it, when the step fails; ci.yml's "Hostile-cost ratios" step has the same pattern.
+- **M8 tidy: SC2312 cannot see inside the container job's `sh -euc` strings (from M8's CI hygiene
+  review, N4).** ci.yml's setup-scripts-container job runs its checks in one quoted
+  `sh -euc '...'` string, which shellcheck does not read, so its `test "$(go env GOVERSION)"`,
+  `export PATH="$(go env GOPATH)/bin:$PATH"` and `test "$(zig version)"` are not checked. They
+  cannot pass a wrong version, but SC2312 does not cover every workflow line as long as they stay
+  in that string.
+- **The Windows race step can fail before any test (from M8's first pull request).** A
+  windows/amd64 race binary can stop before running a test with a ThreadSanitizer allocation error
+  at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
+  Windows race step failed before any test"). So far it has happened once, in one `-full` pass,
+  and the rerun passed. Record further occurrences here.
 - **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
   request).** Its round trip checks the decoder against its own output, so a traceback fault the
   decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
@@ -4246,6 +4371,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
   dropped (owner's decision, 2026-12-01) and the limits stay as they are until re-derived.
+  **Done in M8's CI hygiene** (section 17, "Re-derived from the five runners"): the `check` job's
+  limit 110 minutes, the race steps 24 and 26, the untagged tests 19, the other packages'
+  coverage 17.
 - **Re-check `TestRecordHeapCounted`'s size classes and malloc header when the Go toolchain is
   bumped (M7's review fixes).** `allocBytes` and `allocPtrBytes` copy the runtime's size classes
   and its 8-byte malloc header for pointer-holding objects over 512 bytes; a toolchain that changes
@@ -4257,7 +4385,19 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `setup.sh` or of qrvt, and it recurred after the test's 2026-11-28 fix (a machine-unique
   watchdog limit). By the designer's ruling it was not rerun or diagnosed; the next pull
   request's single CI run (the synthetic clips, M5) clears main. **M8 tidy:** make or quarantine
-  `TestSetupShBoundedCleansUp` so that it cannot flake.
+  `TestSetupShBoundedCleansUp` so that it cannot flake. **One look in M8's CI hygiene, by reading
+  only (designer's ruling): not explained by the lost TERM** of the next item. That fault leaves a
+  watchdog's sleep running; it creates nothing. Nor could a lost cleanup trap leave a `tmp.*`
+  folder: each interrupt has a fresh marker folder, and the check that failed reads it while the
+  command still runs, before any cleanup. A `tmp.` prefix is what GNU `mktemp -d` names a folder
+  without a template, and the shell's `TMPDIR` is that folder, so bounded's `mktemp -d` there
+  seems to have run the system `mktemp`, not the test's wrapper first on `PATH` (`markIn`),
+  which always gives a template and the `qrvt.` prefix. One possible way, not shown: the wrapper
+  is written by the test just before the shell starts, with sh, dash and bash in parallel, so
+  another subtest's process forked at that moment can hold the file open for writing, and its
+  exec then fails with "text file busy"; dash, unlike bash, then tries the next `PATH` entry. **It
+  stays unexplained, and this item stays open for it alone**; the test is back in the always-on
+  suite (next item), so a recurrence would show again here.
 - **The setup-script test's flake: quarantined at M5's exit (2026-12-03), the fix still M8.**
   `TestSetupShBoundedCleansUp` failed a second time, under sh in M5's full long run on the
   development machine: after 20 calls of `bounded` over a command that ends at once, "a watchdog's
@@ -4284,13 +4424,64 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   CI's race step, a shell dying of the interrupt before its trap was set, the residual the test
   now retries. Two identical failures under sh are enough for M8 to resolve it before the
   release candidate: find the cause and fix the script, or show that the test is wrong and fix
-  the test.
+  the test. **Fixed in M8's CI hygiene: a defect of `setup.sh`.** The watchdog forks `sleep &`
+  while its TERM trap is set. Until the child execs `sleep` it is a copy of the watchdog subshell
+  holding that trap, and under dash (sh on Debian and Ubuntu) a TERM that reaches it then runs
+  the copy's handler, which, with no `b_sleep` of its own, only sets `b_stop`, and is lost: the
+  sleep then runs its full limit after `bounded` returns. It is met when bounded's TERM reaches the
+  watchdog within microseconds of that fork, so that the watchdog's own kill of the sleep (in its
+  trap, or in its stop check after the fork) lands before the exec; load widens the window. The
+  previous author's standalone runs: under dash with the trap set and an immediate TERM most
+  sleeps survived; with no trap 0 of 50, with the TERM 0.2 s later 0 of 50, with SIGKILL 0 of
+  200, and under bash 0 of 50. **The fix:** the watchdog ends its own sleep with SIGKILL, in its
+  trap and in both stop checks, which no copy of a trap can catch. bounded's `pkill -P` of the
+  watchdog's children (on an interrupt, and after the command ends) can stay SIGTERM: a sleep
+  that bounded's TERM misses before its exec is still ended by the watchdog's own trap, which now
+  uses SIGKILL and which the `kill "$b_dog"` that follows reaches. The command itself still gets SIGTERM
+  first, as before. **Test first:** `tools/dev`'s `TestSetupShWatchdogEndsItsSleep` runs the
+  watchdog's own trap and stop check, read from `setup.sh`, through
+  `tools/dev/testdata/watchdog_round.sh`, which puts the stop at the exact point, just after the
+  fork, either before the sleep's ID is known (the stop check) or just after (the trap), 20 rounds
+  each under sh, dash and bash. A unit test that calls `bounded` meets the window only now and
+  then, so the test drives the real code into it instead. Before the fix 6 to 17 of each 20 sleeps
+  outlived their round under sh and dash (bash none); after it, none at `-count=50` (2,000 rounds
+  per path and shell). `TestSetupShBoundedCleansUp` is back in the always-on suite and in CI; at
+  `-count=50` it passed 50 of 50 times under sh, dash and bash (148 s). `setup.ps1` has no such
+  pattern: `Invoke-Bounded` waits on the process with a timeout and ends it with
+  `Process.Kill`, with no forked shell or signal; the other scripts under `scripts/` signal no
+  process.
+- **The Windows race step failed before any test (M8's first pull request, 2026-12-09).** The
+  pull request's `-full` platform pass at e8e4d8e had one failure: the windows/amd64 race step of
+  `internal/pipeline` stopped after 3 s with 0 tests run, exit status 66. Its whole output was one
+  line:
+  `==110540==ERROR: ThreadSanitizer failed to allocate 0x000000800000 (8388608) bytes at 0x028000000000 (error code: 487)`.
+  It did not count against the pull request: the binary never ran a test, because the race
+  runtime could not reserve its shadow memory at a fixed address on the Windows host, and this
+  pull request changes no Go code outside `tools/dev`. By the designer's ruling the same race
+  build of `internal/pipeline` at e8e4d8e was run once more on the same host in the same way, from
+  a copy of the module under the Windows user's temporary folder, through `cmd.exe`: it started
+  and passed, 70 tests passed and 28 skipped, with no failure and no data race reported. CI's own
+  windows-2025 race job is the check that counts for the merge. The rest of the pass took 1 h 24
+  min, with 0 interrupted, 0 not run and 1 CI-only (`internal/video`'s Windows race, as before):
+  Windows plain, 19 packages, 920 passed; Windows race, 703 passed in the other 17 packages;
+  emulated linux/arm64, 19 packages, 948 passed; compile and lint clean.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
   then passed its 15-minute limit at 7047ce1 with no test failed (`internal/payload` 528 s), and
   its limit rose to 20 (section 17). The step has grown from 9.6 to over 15 minutes on the slowest
   runner. If it grows again, the remedy is to move the heaviest package into the isolated step or
-  to trim its always-on race cost, not another raise.
+  to trim its always-on race cost, not another raise. **M8's re-derivation (section 17)**: on
+  the five runners its slowest median is 10.32 minutes and its largest passing time 17.97, both on
+  macos-26, so the rule gives 24 minutes, its second raise; the raise and the split of the step
+  went to the designer. **Closed in M8's CI hygiene: the second raise is a recorded exception
+  (designer's ruling).** The step stays at 24 minutes and the `check` job at 110, by the stated
+  rule on the current five runners. The split would not help: `internal/payload` cannot move to
+  the isolated step by a list edit, since `tools/dev`'s `endToEnd` list drives every split
+  command and would move it in the coverage and untagged steps too, and the long-pole estimate
+  from the six green runs (section 17, "a recorded exception") puts the other packages' step at
+  21 minutes by the rule after the move, the isolated step at 33 (the job 115) and the coverage
+  step of the other packages at 19 against its 17. Why macos-26's step varies between 10 and 18
+  minutes is an After v1 item (below).
 - **`TestCalibrationRecommends`'s cost (M4, performance).** Analysing the 1920 x 1080 video filmed
   by `handheld` (6,240 captures at 3840 x 2160) took about 18 minutes on 16 threads; with the
   noise-doubled variant and the round trip a preset takes 28.5 to 37 minutes on the 4K presets,
@@ -4396,8 +4587,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   splitting or long-size trims before it can be a CI job; the decision is due at M8, which builds
   the nightly long-test job as CI plumbing (owner's decision, 2026-11-30, which removed M6, the
   scale work that owned it; the nightly 1 GB loopback is outside version 1). The deferral also
-  covers the nightly workflow's "full simulator matrix (M3)" step, still a placeholder (section 17):
-  it is decided at M8 with the long-test job, not built in M3 (designer's ruling, 2026-11-19).
+  covered the nightly workflow's "full simulator matrix (M3)" step, then a placeholder: it was
+  decided at M8 with the long-test job, not built in M3 (designer's ruling, 2026-11-19). M8's CI
+  hygiene removed that placeholder job; the full simulator matrix is an After v1 item (section
+  19), and the nightly runs only the long-only security tests of the long run (section 17).
   **Fixed in M4's tooling pull request (reviewer's LOW, 2026-11-19):** three guards had treated any
   non-empty `QRVT_LONG_TESTS` as on (`internal/vision`'s `geomLong`, `internal/fec/ldpc`'s `long`
   and `internal/fec/conv`'s `TestCorrectsThreeErrors`), so `QRVT_LONG_TESTS=0` ran the long sizes in
@@ -4619,6 +4812,21 @@ Outside version 1 and not built (owner's decision, 2026-11-30): 1 GB scale work;
 encode and decode; resuming with `--state-dir`; `--hdr` output; 10-bit recordings; and decode and
 analysis speed work. Cheap wins found in M5 may still land. The items below are kept as notes.
 
+- **Full simulator matrix, nightly (a placeholder job until M8's CI hygiene).** A nightly job
+  running a `tools/dev simulator-matrix` task, which does not exist; the nightly carried it as a
+  "placeholder (M6)" job that skipped with a notice, removed in M8 with M6 itself (owner's
+  decision, 2026-11-30). It would return as a real job together with its task.
+- **1 GB loopback with memory assertions, nightly (a placeholder job until M8).** The same, for a
+  `tools/dev loopback-1gb` task; 1 GB scale work is outside version 1 (above).
+- **Benchmarks with regression alerts, nightly (a placeholder job until M8).** The same, for a
+  `tools/dev bench` task with its thresholds.
+- **Why macos-26's race step of the other packages varies between 10 and 18 minutes (from M8's
+  CI hygiene).** In the six green runs that set its limit (section 17, "Re-derived from the five
+  runners") its median was 10.32 minutes and its largest time 17.97. Find
+  what makes it vary (which packages grow in the slow runs, and whether the runner, its cache or
+  the race detector's cost does it) before its limit is next re-derived; its 24 minutes is a
+  recorded exception (section 17).
+
 - **Overconfident soft bits (quality; found in M5, `handheld-g1` and Phone A).** With blur 0.8
   in place of `handheld`'s 1.5, the pipeline's soft bits are overconfident: pooled bucket 1 shows
   0.105 observed against 0.011 stated (1,346 errors in 12,857 bits; buckets 2 and 3 are also
@@ -4743,6 +4951,8 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
 - **Tripod and budget-class measurements (G1).** G1 filmed one phone, handheld only. Section 11's
   tripod table stays simulated, indicative and not measured, and its budget-class row and the rows
   of phones not filmed stay simulated. Measuring them is after v1.
+- **A short architecture guide for contributors.** For version 1 this document is the
+  architecture document, and the website links to it (designer's ruling, 2026-12-09).
 
 ## 20. Sources
 

@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestPinnedToolsCoverTargets checks that every downloaded tool has a pinned checksum for each of
@@ -36,6 +38,80 @@ func TestPinnedToolsCoverTargets(t *testing.T) {
 			}
 			if u := tl.asset(tg[0], tg[1]); !strings.HasPrefix(u, "https://github.com/") || !strings.Contains(u, tl.version) {
 				t.Errorf("%s: URL %q is not a versioned GitHub release asset", tl.name, u)
+			}
+		}
+	}
+}
+
+// TestShellcheckPinned: shellcheck 0.12.0 is pinned like actionlint, to koalaman/shellcheck's v0.12.0
+// release assets and their SHA-256 as GitHub publishes them. Its assets name the architecture
+// x86_64 or aarch64, and its one Windows zip is x86_64, which windows/arm64 runs under emulation.
+func TestShellcheckPinned(t *testing.T) {
+	tl := toolNamed("shellcheck")
+	if tl.version != "0.12.0" || !slices.Equal(tl.versionArgs, []string{"--version"}) || tl.pkg != "" {
+		t.Fatalf("shellcheck %s, version args %q, pkg %q; want 0.12.0 from its release, --version", tl.version, tl.versionArgs, tl.pkg)
+	}
+	const base = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/"
+	want := map[string][2]string{
+		"linux/amd64":   {"shellcheck-v0.12.0.linux.x86_64.tar.gz", "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e"},
+		"linux/arm64":   {"shellcheck-v0.12.0.linux.aarch64.tar.gz", "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed"},
+		"darwin/arm64":  {"shellcheck-v0.12.0.darwin.aarch64.tar.gz", "c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"},
+		"windows/amd64": {"shellcheck-v0.12.0.zip", "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507"},
+		"windows/arm64": {"shellcheck-v0.12.0.zip", "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507"},
+	}
+	for _, tg := range targets {
+		key := tg[0] + "/" + tg[1]
+		if got := tl.asset(tg[0], tg[1]); got != base+want[key][0] {
+			t.Errorf("shellcheck asset for %s = %q, want %q", key, got, base+want[key][0])
+		}
+		if got := tl.sha256[key]; got != want[key][1] {
+			t.Errorf("shellcheck SHA-256 for %s = %q, want %q", key, got, want[key][1])
+		}
+	}
+	// What shellcheck 0.12.0 --version prints.
+	if out := "ShellCheck - shell script analysis tool\nversion: 0.12.0\nlicense: GNU General Public License, version 3\n"; !hasVersionToken(out, tl.version) {
+		t.Errorf("%q does not match version %s", out, tl.version)
+	}
+}
+
+// pinnedAssetsVar names, comma-separated, the pinned tools whose release assets
+// TestPinnedAssetHashes downloads. No workflow sets it, so CI never downloads them.
+const pinnedAssetsVar = "QRVT_FETCH_PINNED_ASSETS"
+
+// TestPinnedAssetHashes downloads, through install-tools' own download code (fetchVerified), the
+// release asset of each of the five targets of every tool that QRVT_FETCH_PINNED_ASSETS names, and
+// checks it against its pinned SHA-256. It neither extracts nor runs one, so it confirms the pins
+// of platforms the machine running it cannot run. It is skipped unless the variable is set.
+func TestPinnedAssetHashes(t *testing.T) {
+	list := os.Getenv(pinnedAssetsVar)
+	if list == "" {
+		t.Skipf("set %s=<tool,...> to download and check those tools' pinned release assets", pinnedAssetsVar)
+	}
+	sel, err := selectTools(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &http.Client{Timeout: 5 * time.Minute}
+	for _, tl := range sel {
+		if tl.asset == nil {
+			t.Errorf("%s has no release asset; go install checks it", tl.name)
+			continue
+		}
+		seen := map[string]string{} // URL to SHA-256: one asset may serve two targets
+		for _, tg := range targets {
+			key := tg[0] + "/" + tg[1]
+			url, sum := tl.asset(tg[0], tg[1]), tl.sha256[key]
+			if prev, ok := seen[url]; ok {
+				if prev != sum {
+					t.Errorf("%s %s: %s is pinned to %s and to %s", tl.name, key, url, prev, sum)
+				}
+				continue
+			}
+			seen[url] = sum
+			if _, err := fetchVerified(c, url, sum, 5*time.Second); err != nil {
+				t.Errorf("%s %s: %v", tl.name, key, err)
+			} else {
+				t.Logf("ok %s %s %s sha256 %s", tl.name, key, url, sum)
 			}
 		}
 	}

@@ -1,7 +1,7 @@
-# Nightly checks (DESIGN.md section 17): long fuzzing of every Fuzz target, and placeholders for the
-# full simulator matrix (deferred to M6 with a nightly long-test job, DESIGN.md sections 17 and 19),
-# the 1 GB loopback with memory assertions (M6) and benchmarks with regression alerts (M6).
-# Scheduled, and startable by hand from the Actions tab.
+# Nightly checks (DESIGN.md section 17): long fuzzing of every Fuzz target, and the long-only
+# security tests of SECURITY.md section 9 on Linux. Scheduled, and startable by hand from the
+# Actions tab. The worst-case extraction timing is a workflow of its own, started by hand only
+# (extraction-worst-case.yml).
 name: nightly
 
 on:
@@ -12,11 +12,6 @@ on:
       fuzztime:
         description: Fuzzing time per target (a Go duration)
         default: 5m
-        required: false
-      extraction_worst_case:
-        description: Also time the worst-case extraction on every CI system (SECURITY.md section 5)
-        type: boolean
-        default: false
         required: false
 
 permissions:
@@ -49,7 +44,11 @@ jobs:
       # fuzzing cumulative. The committed seeds are in each package's testdata/fuzz/.
       - name: Locate the fuzz cache
         id: gocache
-        run: echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+        # Assigned first, not substituted inline in echo, whose status check-workflows' shellcheck
+        # SC2312 refuses as masked.
+        run: |
+          gocache=$(go env GOCACHE)
+          echo "dir=$gocache/fuzz" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.gocache.outputs.dir }}
@@ -74,64 +73,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-  # PLACEHOLDERS. Each job runs its tools/dev task once that task exists and otherwise skips
-  # with a notice: simulator-matrix (deferred to M6, DESIGN.md section 19), loopback-1gb and bench
-  # (M6). The milestone that adds the task fills in its flags and thresholds here.
-  placeholder:
-    name: "placeholder (${{ matrix.milestone }}): ${{ matrix.what }}"
+  # The long-only security tests of SECURITY.md section 9 (resource and cost bounds that need
+  # QRVT_LONG_TESTS=1), on Linux only: macOS and Windows run the always-on set in ci.yml's check
+  # job. Exactly these tests in their packages (tools/dev TestNightlyLongSecurityStep); the step
+  # fails on any skip and unless all eight pass, so a test that stops running cannot pass green.
+  long-security:
+    name: long-only security tests (ubuntu-24.04)
     if: github.repository == 'platten/qrvideotransfer'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - task: simulator-matrix
-            milestone: M6
-            what: full simulator matrix
-          - task: loopback-1gb
-            milestone: M6
-            what: 1 GB loopback with memory assertions
-          - task: bench
-            milestone: M6
-            what: benchmarks with regression alerts
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
-      - name: Run the task, or skip until it exists
-        timeout-minutes: 230
-        shell: bash
-        run: |
-          if ! go run ./tools/dev "$TASK" -h >/dev/null 2>&1; then
-            echo "::notice title=placeholder::$WHAT arrives in milestone $MILESTONE; skipped"
-            exit 0
-          fi
-          go run ./tools/dev "$TASK"
-        env:
-          TASK: ${{ matrix.task }}
-          WHAT: ${{ matrix.what }}
-          MILESTONE: ${{ matrix.milestone }}
-
-  # Started by hand only, with the input extraction_worst_case (SECURITY.md section 5, "Extraction
-  # work"): times one extraction of the manifest that maximises files x depth (64 components), and of
-  # the widest one, at the default manifest limits and at the format limits, on every CI system.
-  # For example:
-  #   gh workflow run nightly.yml --ref <branch> -f extraction_worst_case=true -f fuzztime=10s
-  extraction-worst-case:
-    name: extraction worst case (${{ matrix.os }})
-    if: github.repository == 'platten/qrvideotransfer' && github.event_name == 'workflow_dispatch' && inputs.extraction_worst_case
-    strategy:
-      fail-fast: false
-      matrix:
-        # One runner per target; macOS Intel is not supported (DESIGN.md section 17).
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,16 +91,29 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - name: Time the worst-case extraction
+      - name: Long-only security tests
         timeout-minutes: 110
         shell: bash
+        # The log goes to the runner's temporary directory; its test lines and results are printed.
         run: |
-          {
-            echo "### Worst-case extraction on $OS"
-            echo '```'
-            go test -run '^$' -bench '^BenchmarkExtractWorstCase$' -benchtime 1x -timeout 105m ./internal/payload
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          out="$RUNNER_TEMP/long-security.txt"
+          go test -count=1 -v -timeout 105m \
+            -run '^(TestInspectNoiseResources|TestAnalyzeNoiseResources|TestEvictionLoopCost|TestHostileRecordingResources|TestLocatedRecordingResources|TestTamperedStreamEndToEnd|TestInterleavedSessions|TestFoldersWorstCaseLong)$' \
+            ./internal/pipeline/ ./internal/calib/ ./internal/payload/ > "$out" 2>&1 || status=$?
+          grep -E '_test\.go:[0-9]+:|^(--- |ok|FAIL|panic)' "$out" || true
+          if [ "${status:-0}" -ne 0 ]; then
+            echo "::error::go test failed (exit ${status})"
+            exit 1
+          fi
+          if grep -q -- '--- SKIP' "$out"; then
+            echo "::error::a long-only security test was skipped; this step must assert all eight"
+            exit 1
+          fi
+          passed=$(grep -c -- '^--- PASS' "$out" || true)
+          if [ "$passed" -ne 8 ]; then
+            echo "::error::${passed} long-only security tests passed, want 8"
+            exit 1
+          fi
         env:
           CGO_ENABLED: "0"
-          OS: ${{ matrix.os }}
+          QRVT_LONG_TESTS: "1"
