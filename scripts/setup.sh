@@ -3,7 +3,7 @@
 # absent. Prints everything it will install, and asks, before installing anything.
 #
 #   scripts/setup.sh            Go 1.27.4 and git, then `go run ./tools/dev install-tools`
-#                               (golangci-lint, GoReleaser, syft, actionlint, go-licenses, govulncheck)
+#                               (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses, govulncheck)
 #   scripts/setup.sh --spike    also a native ffmpeg with an HEVC encoder (libx265) and the
 #                               wasmtime command-line runner, which only spike S1 needs
 #   scripts/setup.sh --cross    also zig (the C cross-compiler of `tools/dev platforms`' race
@@ -273,10 +273,10 @@ if [ $go_install = 0 ]; then
 	tools=$(PATH="${gobin:+$gobin:}$PATH" go run ./tools/dev install-tools -dry-run)
 	case $tools in
 	*"Will install"*) add "$(printf '%s' "$tools" | sed -n '2,$p' | sed 's/^ *//' | paste -sd ';' -)" ;;
-	*) say "ok  pinned tools (golangci-lint, GoReleaser, syft, actionlint, go-licenses, govulncheck)" ;;
+	*) say "ok  pinned tools (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses, govulncheck)" ;;
 	esac
 else
-	add "then, if missing, the pinned tools of tools/dev: golangci-lint, GoReleaser, syft and actionlint (release archives, SHA-256 checked) and go-licenses and govulncheck (go install)"
+	add "then, if missing, the pinned tools of tools/dev: golangci-lint, GoReleaser, syft, actionlint and shellcheck (release archives, SHA-256 checked) and go-licenses and govulncheck (go install)"
 fi
 
 if [ -z "$plan" ]; then

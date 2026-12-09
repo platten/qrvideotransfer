@@ -108,6 +108,28 @@ var tools = []tool{
 		},
 	},
 	{
+		// The shell checker actionlint runs over run: scripts (check-workflows passes its path), so
+		// that the checks do not depend on whichever shellcheck a runner has on PATH. Its release
+		// assets name the architecture x86_64 or aarch64; the one Windows zip is x86_64, which
+		// windows/arm64 runs under emulation (looked up on 2026-12-08).
+		name: "shellcheck", version: "0.12.0", versionArgs: []string{"--version"},
+		asset: func(goos, goarch string) string {
+			name := "shellcheck-v0.12.0.zip"
+			if goos != "windows" {
+				a := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[goarch]
+				name = fmt.Sprintf("shellcheck-v0.12.0.%s.%s.tar.gz", goos, a)
+			}
+			return ghAsset("koalaman/shellcheck", "v0.12.0", name)
+		},
+		sha256: map[string]string{
+			"linux/amd64":   "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e",
+			"linux/arm64":   "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
+			"darwin/arm64":  "c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307",
+			"windows/amd64": "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507",
+			"windows/arm64": "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507",
+		},
+	},
+	{
 		// Licence-compatibility check. It publishes no binaries; building it takes seconds.
 		name: "go-licenses", version: "2.0.1", pkg: "github.com/google/go-licenses/v2@v2.0.1",
 	},

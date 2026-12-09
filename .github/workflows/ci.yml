@@ -395,12 +395,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - name: Install actionlint, go-licenses and govulncheck
+      - name: Install actionlint, shellcheck, go-licenses and govulncheck
         timeout-minutes: 5
-        run: go run ./tools/dev install-tools -only actionlint,go-licenses,govulncheck
+        run: go run ./tools/dev install-tools -only actionlint,shellcheck,go-licenses,govulncheck
 
       # Every action pinned by a commit that its version comment's tag names, top-level
-      # permissions in every workflow, no pull_request_target; then actionlint.
+      # permissions in every workflow, no pull_request_target; then actionlint, with the pinned
+      # shellcheck and its optional SC2312 on.
       - name: Workflow policy and actionlint
         timeout-minutes: 5
         run: go run ./tools/dev check-workflows -remote

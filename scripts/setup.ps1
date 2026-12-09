@@ -5,7 +5,8 @@ Prints everything it will install, and asks, before installing anything.
 
 .DESCRIPTION
   scripts/setup.ps1          Go 1.27.4 and git, then `go run ./tools/dev install-tools`
-                             (golangci-lint, GoReleaser, syft, actionlint, go-licenses, govulncheck)
+                             (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses,
+                             govulncheck)
   scripts/setup.ps1 -Spike   also a native ffmpeg with an HEVC encoder (libx265) and the wasmtime
                              command-line runner, which only spike S1 needs
   scripts/setup.ps1 -Cross   also zig, the C cross-compiler of `tools/dev platforms`' race builds
@@ -134,14 +135,14 @@ if ($Cross) {
 if ($winget.Count -gt 0 -and -not (Have winget)) { throw 'setup: winget is required to install ' + ($winget -join ', ') }
 
 if ($goInstall) {
-    $plan += 'then, if missing, the pinned tools of tools/dev: golangci-lint, GoReleaser, syft and actionlint (release archives, SHA-256 checked) and go-licenses and govulncheck (go install)'
+    $plan += 'then, if missing, the pinned tools of tools/dev: golangci-lint, GoReleaser, syft, actionlint and shellcheck (release archives, SHA-256 checked) and go-licenses and govulncheck (go install)'
 } else {
     if ($goBin) { $env:PATH = "$goBin;$env:PATH" }
     $tools = & go run ./tools/dev install-tools -dry-run
     if (($tools -join "`n") -match 'Will install') {
         $plan += ($tools | Select-Object -Skip 1 | ForEach-Object { $_.Trim() })
     } else {
-        Write-Host 'ok  pinned tools (golangci-lint, GoReleaser, syft, actionlint, go-licenses, govulncheck)'
+        Write-Host 'ok  pinned tools (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses, govulncheck)'
     }
 }
 

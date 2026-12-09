@@ -526,5 +526,17 @@ func checkWorkflows(args []string) error {
 	if err != nil {
 		return err
 	}
-	return run(nil, p)
+	sc, err := find(toolNamed("shellcheck"))
+	if err != nil {
+		return err
+	}
+	env, lintArgs := actionlintCommand(sc)
+	return run(env, p, lintArgs...)
+}
+
+// actionlintCommand returns the environment and arguments with which check-workflows runs
+// actionlint: the pinned shellcheck that install-tools verified, by path, so that the shell checks
+// never depend on a shellcheck found on PATH.
+func actionlintCommand(shellcheck string) (env, args []string) {
+	return nil, []string{"-shellcheck", shellcheck}
 }
