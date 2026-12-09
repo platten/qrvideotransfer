@@ -31,7 +31,7 @@ identifiers; they were not read from the source as built into the module.
     libvpx        v1.16.0      BSD-3-Clause, with the WebM project's additional patent grant
     libaom        v3.14.1      BSD-2-Clause, with the Alliance for Open Media Patent License 1.0
     opus          v1.6.1       BSD-3-Clause
-    libwebp       v1.6.0      BSD-3-Clause, with the WebM project's additional patent grant
+    libwebp       v1.6.0       BSD-3-Clause, with the WebM project's additional patent grant
     LAME          4.0          LGPL-2.0-or-later
     zlib          v1.3.2       Zlib
     wasi-libc     wasi-sdk-33  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
