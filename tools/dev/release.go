@@ -141,7 +141,7 @@ func writeSigningMode(env map[string]string, w io.Writer, output string) error {
 	if output == "" {
 		return nil
 	}
-	f, err := os.OpenFile(output, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // the workflow names the file
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}
