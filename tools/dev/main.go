@@ -5,7 +5,8 @@
 //
 // Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, fuzz-corpus, licenses,
 // vulncheck, changes, changelog, check-workflows, release-snapshot, sign-windows, signing-mode,
-// format-vectors, testvideos and realdevice (the owner's machine only). Run a task with -h for its flags.
+// format-vectors, site (the website, from docs/guide and docs/site), testvideos and realdevice (the
+// owner's machine only). Run a task with -h for its flags.
 // Builds and ordinary tests run with CGO_ENABLED=0; the race detector needs cgo.
 package main
 
@@ -60,6 +61,7 @@ var tasks = map[string]func(args []string) error{
 	"sign-windows":     signWindows,
 	"signing-mode":     signingModeTask,
 	"format-vectors":   formatVectors,
+	"site":             site,
 	"testvideos":       testVideos,
 	"realdevice":       realdevice,
 }
