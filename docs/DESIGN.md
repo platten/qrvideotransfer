@@ -1312,11 +1312,18 @@ budget-class camera were not filmed and are not verified on real footage.
   access; `tools/dev`'s `TestFfmpregPinsComplete` fails until they are filled). The
   `ffmpreg-rebuild` workflow, started by hand only, builds and runs `TestCandidateEngine` against the
   result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and `-buildconf`, runs the
-  behaviour and sandbox tests on the candidate, requires every committed test video to decode to the
-  same frames at the same timestamps, and reports sizes, codec and format lists and x264 output. Not
+  behaviour and sandbox tests on the candidate, requires the committed test videos to decode to the
+  same frames at the same timestamps (the first 48 frames of each; with
+  `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1` every frame of every clip but `skip.mkv`, whose full decode
+  is the hostile case and does not finish in ten minutes), and reports sizes, codec and format lists
+  and x264 output. `go run ./tools/dev ffmpreg-pins -dir <folder outside the repository>` downloads
+  the download pins and prints each one's SHA-256 and size, for filling the pins; each download pin
+  carries a note on upstream's checksum. Not
   yet run: no container build has been allowed. The engine swap (the rebuilt module replacing the
   embedded one, `EngineSHA256` updated, spike S1 re-measured) is the planned last commit pair of
-  M8's PR 2c, waiting on the owner's answer and a build.
+  M8's PR 2c, waiting on the owner's answer and a build. Release prerequisite (SECURITY.md section
+  8): no `v*` tag is made before the script has run, its module has been compared, and the source
+  bundle a release carries corresponds exactly to the module it embeds.
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double
@@ -3569,7 +3576,7 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
   installed osslsigncode, which receives the Authenticode certificate, from the runner's apt,
   unpinned (now Ubuntu 24.04's 2.8-2 package from Launchpad, SHA-256 checked, installed with
   dpkg); SECURITY.md section 8 claimed the ffmpeg rebuild script is in the repository, which it is
-  not (now a release prerequisite: no `v*` tag before it exists); `tools/dev`'s `find` took any
+  not (now a release prerequisite: no `v*` tag before it exists; M8: see SECURITY.md section 8); `tools/dev`'s `find` took any
   executable on PATH that printed the pinned version (now only the copy `install-tools` installed,
   its SHA-256 checked at each use); and the workflow policy missed `pull_request_target` as a flow
   mapping, the triggers that run with secrets on events any user or fork can cause, job-level

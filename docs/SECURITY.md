@@ -239,11 +239,15 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   are filled. A rebuilt module is compared with the embedded one by `TestCandidateEngine`
   (`QRVT_ENGINE_CANDIDATE`, run by the hand-started `ffmpreg-rebuild.yml` workflow, which only
   uploads an artifact): the same imports, exports and `-buildconf`, the behaviour and sandbox tests
-  passing on it, and the same frames at the same timestamps for every committed test video, with
-  sizes, codec and format lists and x264 output reported. The script has not yet run: no container
+  passing on it, and the same frames at the same timestamps for the committed test videos (the
+  first 48 frames of each by default; every frame of every clip but `skip.mkv`, the hostile case,
+  with `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1`), with sizes, codec and format lists and x264 output
+  reported. The download pins are recorded with `go run ./tools/dev ffmpreg-pins`, which downloads
+  them outside the repository and prints their SHA-256; each carries a note on upstream's checksum. The script has not yet run: no container
   build has been allowed, and the embedded module is still go-ffmpreg's own build. Replacing it,
   with `EngineSHA256` updated, is a reviewed commit after a passing comparison. It is a release
-  prerequisite: no `v*` tag is made before the script has run and its module has been compared.
+  prerequisite: no `v*` tag is made before the script has run, its module has been compared, and
+  the source bundle a release carries corresponds exactly to the module it embeds.
 
 ## 9. Security test plan
 

@@ -294,7 +294,7 @@ section 19).
 
 | Item | Reason |
 | --- | --- |
-| The script that rebuilds the embedded ffmpeg from source | SECURITY.md section 8 said the repository contains it, and it does not yet; section 8 now says so (R6 ffmpeg script). It is a release prerequisite: no `v*` tag is pushed before it exists. M8 wrote it (`tools/ffmpreg`, with every input pinned, `TO-BE-PINNED` until the pins are filled, and `TestCandidateEngine` to compare its module with the embedded one); it has not yet run, so the prerequisite now waits on a build and a passing comparison |
+| The script that rebuilds the embedded ffmpeg from source | SECURITY.md section 8 said the repository contains it, and it does not yet; section 8 now says so (R6 ffmpeg script). It is a release prerequisite: no `v*` tag is pushed before it exists. M8 wrote it (`tools/ffmpreg`, with every input pinned, `TO-BE-PINNED` until the pins are filled, and `TestCandidateEngine` to compare its module with the embedded one); it has not yet run. The prerequisite is now: no `v*` tag is made before the script has run, its module has been compared, and the source bundle a release carries corresponds exactly to the module it embeds |
 | release-please falls back to `github.token` | A release-workflow change, made with the rest of the release surface in M8 |
 | The goreleaser action's binary is not checked against a hash | A release-workflow change, made with the rest of the release surface in M8 |
 | SECURITY.md does not name the identity that signs releases | Stated when the release signing is set up in M8, so that it names the real identity |
