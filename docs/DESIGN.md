@@ -4358,6 +4358,12 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
   Windows race step failed before any test"). So far it has happened once, in one `-full` pass,
   and the rerun passed. Record further occurrences here.
+- **M8 tidy: run `TestNightlyLongSecurityStepRuns`' script under a minimal, explicit environment
+  (from the review of M8's first pull request).** The test passes the developer's whole
+  environment through (`os.Environ()`), so an exported `status` variable in a developer's shell
+  would change the script's `${status:-0}` and could fail the clean case; it can never make a bad
+  case pass. Run the script under a minimal, explicit environment instead. No change in that pull
+  request (designer's ruling).
 - **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
   request).** Its round trip checks the decoder against its own output, so a traceback fault the
   decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
