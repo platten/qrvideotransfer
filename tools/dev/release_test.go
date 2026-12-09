@@ -458,6 +458,68 @@ func TestGoreleaserSigningConditions(t *testing.T) {
 	}
 }
 
+// noticeLibraries are the libraries NOTICE must name, each on a line of its own with its version
+// and SPDX licence: the codec libraries go-ffmpreg's build configures ffmpeg with, and the
+// wasi-sdk runtime libraries on its link line. A version of "" is not checked (x264 is cloned from
+// master; musl's comes with wasi-libc's). go-ffmpreg's own row takes its version from go.mod.
+var noticeLibraries = []struct{ name, version, licence string }{
+	{"ffmpeg", "n5.1.10", "GPL-3.0-or-later"},
+	{"x264", "", "GPL-2.0-or-later"},
+	{"libvpx", "v1.16.0", "BSD-3-Clause"},
+	{"libaom", "v3.14.1", "BSD-2-Clause"},
+	{"opus", "v1.6.1", "BSD-3-Clause"},
+	{"libwebp", "v1.6.0", "BSD-3-Clause"},
+	{"LAME", "4.0", "LGPL-2.0-or-later"},
+	{"zlib", "v1.3.2", "Zlib"},
+	{"wasi-libc", "wasi-sdk-33", "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"},
+	{"musl", "", "MIT"},
+	{"compiler-rt", "wasi-sdk-33", "Apache-2.0 WITH LLVM-exception"},
+	{"libc++", "wasi-sdk-33", "Apache-2.0 WITH LLVM-exception"},
+}
+
+// TestNoticeNamesFfmpegLibraries: NOTICE names the go-ffmpreg version go.mod requires, so that an
+// upgrade fails here until NOTICE is reviewed, and a row for each of noticeLibraries. It reads
+// only the repository, never the module cache.
+func TestNoticeNamesFfmpegLibraries(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "codeberg.org/gruf/go-ffmpreg"
+	version := ""
+	for _, l := range lines(mod) {
+		f := strings.Fields(l)
+		if i := slices.Index(f, path); i >= 0 && i+1 < len(f) {
+			version = f[i+1]
+		}
+	}
+	if version == "" {
+		t.Fatalf("go.mod does not require %s", path)
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := lines(b)
+	rows := append(slices.Clone(noticeLibraries), struct{ name, version, licence string }{"go-ffmpreg", version, "GPL-3.0-only"})
+	for _, r := range rows {
+		found := false
+		for _, l := range notice {
+			f := strings.Fields(l)
+			if len(f) > 0 && f[0] == r.name && strings.Contains(l, " "+r.licence) && (r.version == "" || slices.Contains(f, r.version)) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("NOTICE has no line naming %s %s under %s", r.name, r.version, r.licence)
+		}
+	}
+	if !strings.Contains(string(b), path+" "+version) && !strings.Contains(string(b), path+"\n"+version) {
+		t.Errorf("NOTICE does not name %s %s, the version go.mod requires", path, version)
+	}
+}
+
 func TestOsslsigncodeArgs(t *testing.T) {
 	got := strings.Join(osslsigncodeArgs("c.pfx", "p.txt", "http://ts", "in.exe", "out.exe"), " ")
 	want := "sign -pkcs12 c.pfx -readpass p.txt -n qrvt -i https://github.com/platten/qrvideotransfer -h sha256 -ts http://ts -in in.exe -out out.exe"
