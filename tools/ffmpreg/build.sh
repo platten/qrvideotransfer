@@ -3,21 +3,27 @@
 # build.sh [-o dir] [-s sources]
 #
 # Rebuilds the engine module, ffmpeg compiled to WebAssembly as go-ffmpreg v0.6.22 builds it, from
-# the sources pinned in tools/ffmpreg/pins, and writes dir/ffmpreg.wasm.gz (default dir:
-# $TMPDIR/ffmpreg-build). It never writes into internal/video: replacing the embedded module is a
-# reviewed commit of its own, with EngineSHA256 changed beside it, after TestCandidateEngine has
+# the sources pinned in tools/ffmpreg/pins, and writes dir/ffmpreg.wasm.gz (default dir: the
+# repository's dist/ffmpreg). It never writes into internal/video: replacing the embedded module is
+# a reviewed commit of its own, with EngineSHA256 changed beside it, after TestCandidateEngine has
 # compared the two (QRVT_ENGINE_CANDIDATE=dir/ffmpreg.wasm.gz; DESIGN.md section 12).
 #
-# The sources are fetched and checked by fetch-sources.sh into a temporary directory, or into
-# -s sources, where entries already present (an unpacked source bundle) are checked instead. The
-# build runs in a container (podman, else docker) whose base image is pinned by digest; every step
-# after the package install runs without network, so nothing unpinned is downloaded there.
+# Before it creates anything or looks for a container tool, it refuses an output folder under
+# internal/video (after resolving .. and symbolic links) and an output folder that is itself a
+# symbolic link. The module is copied out under a temporary name and then renamed into place, so
+# a link planted at dir/ffmpreg.wasm.gz is replaced, not followed.
+#
+# The sources are fetched and checked by fetch-sources.sh into a temporary folder, or into
+# -s sources, where entries already present (an unpacked source bundle) are checked by their
+# SHA-256 only. The build runs in a container (podman, else docker) whose base image is pinned by
+# digest; every step after the package install runs without network, so nothing unpinned is
+# downloaded there. binaryen is the x86_64 Linux release: the build needs an amd64 host.
 
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../.." && pwd)
-out=${TMPDIR:-/tmp}/ffmpreg-build
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../.." && pwd -P)
+out=$root/dist/ffmpreg
 src=
 
 usage() {
@@ -35,13 +41,35 @@ done
 shift $((OPTIND - 1))
 [ $# -eq 0 ] || usage
 
-mkdir -p "$out"
-out=$(cd "$out" && pwd -P)
-video=$(cd "$root/internal/video" 2>/dev/null && pwd -P || echo "$root/internal/video")
-case "$out/" in
-"$video"/* | */internal/video/*)
-    echo "build.sh: $out is under internal/video; give another -o" >&2
+refuse() {
+    echo "build.sh: $*" >&2
     exit 2
+}
+
+# resolve prints a path made absolute, with .. and the symbolic links of its longest existing
+# prefix resolved, creating nothing.
+resolve() {
+    p=$1
+    case $p in
+    /*) ;;
+    *) p=$(pwd -P)/$p ;;
+    esac
+    rest=
+    while [ ! -d "$p" ]; do
+        rest=/$(basename "$p")$rest
+        p=$(dirname "$p")
+    done
+    p=$(cd "$p" && pwd -P)$rest
+    # Fold the .. and . left in the part that does not exist yet.
+    printf '%s\n' "$p" | awk -F/ '{ n = 0; for (i = 2; i <= NF; i++) { if ($i == "" || $i == ".") continue; if ($i == "..") { if (n > 0) n--; continue } s[++n] = $i } r = ""; for (i = 1; i <= n; i++) r = r "/" s[i]; print (r == "" ? "/" : r) }'
+}
+
+[ ! -L "$out" ] || refuse "$out is a symbolic link; give a real folder"
+target=$(resolve "$out")
+video=$(resolve "$root/internal/video")
+case "$target" in
+"$video" | "$video"/* | */internal/video/* | */internal/video)
+    refuse "$out is under internal/video; give another -o"
     ;;
 esac
 
@@ -52,6 +80,9 @@ docker=$(command -v podman) ||
         echo 'build.sh: neither podman nor docker found' >&2
         exit 1
     }
+
+mkdir -p "$target"
+out=$target
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -67,18 +98,16 @@ cp "$here/Dockerfile" "$here/environ" "$here/ffmpeg.patch" "$here/install_binary
     "$here"/build_*.sh "$work/context/"
 mkdir "$work/context/sources"
 for name in binaryen zlib png x264 webp lame opus opus-model vpx aom ffmpeg; do
-    if [ -e "$src/$name.tar.gz" ]; then
-        cp "$src/$name.tar.gz" "$work/context/sources/"
-    else
-        cp -R "$src/$name" "$work/context/sources/"
-    fi
+    cp "$src/$name.tar.gz" "$work/context/sources/"
 done
 
 tag=qrvt-ffmpreg-build:latest
 "$docker" build --no-cache --file="$work/context/Dockerfile" --tag="$tag" "$work/context"
 id=$("$docker" create "$tag")
-"$docker" cp "$id:/build/ffmpreg.gz" "$out/ffmpreg.wasm.gz"
+part=$(mktemp "$out/.ffmpreg.wasm.gz.XXXXXX")
+"$docker" cp "$id:/build/ffmpreg.gz" "$part"
 "$docker" rm "$id" >/dev/null
+mv -f "$part" "$out/ffmpreg.wasm.gz"
 
 if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$out/ffmpreg.wasm.gz"

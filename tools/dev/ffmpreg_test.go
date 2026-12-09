@@ -5,10 +5,13 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"regexp"
 	"slices"
 	"strings"
@@ -154,6 +157,88 @@ func TestFfmpregPatchStepChecked(t *testing.T) {
 		if !regexp.MustCompile(re).MatchString(s) {
 			t.Errorf("build_ffmpeg.sh does not check that the patch created %s", f)
 		}
+	}
+}
+
+// runNetworkNone reports the Dockerfile's RUN instructions after the first (the package install)
+// that lack --network=none.
+func runNetworkNone(dockerfile []byte) []string {
+	var bad []string
+	first := true
+	for i, l := range lines(dockerfile) {
+		f := strings.Fields(l)
+		if len(f) == 0 || !strings.EqualFold(f[0], "RUN") {
+			continue
+		}
+		if first {
+			first = false
+			continue
+		}
+		if len(f) < 2 || f[1] != "--network=none" {
+			bad = append(bad, fmt.Sprintf("line %d: %s", i+1, strings.TrimSpace(l)))
+		}
+	}
+	return bad
+}
+
+// TestFfmpregRunNetworkNone: every RUN of the Dockerfile after the package install runs with
+// --network=none, so nothing in the build can fetch.
+func TestFfmpregRunNetworkNone(t *testing.T) {
+	if bad := runNetworkNone([]byte("FROM x\nRUN apt-get install y\nRUN --network=none /a.sh\nRUN /b.sh\n")); len(bad) != 1 {
+		t.Errorf("a RUN without --network=none gave %q, want one problem", bad)
+	}
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range runNetworkNone(b) {
+		t.Errorf("Dockerfile %s lacks --network=none", l)
+	}
+}
+
+// TestFfmpregBuildShRefusals: build.sh writes to dist/ffmpreg by default; refuses, before it creates
+// anything or looks for a container tool, an output under internal/video (also through ..) and an
+// output that is a symbolic link; and copies the module out under a temporary name, then renames
+// it, so a planted link at the output file is replaced, not followed.
+func TestFfmpregBuildShRefusals(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("build.sh is a POSIX shell script")
+	}
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "build.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{`out=$root/dist/ffmpreg`, `*/internal/video/* | */internal/video)`, `[ ! -L "$out" ] || refuse`, `mv -f "$part" "$out/ffmpreg.wasm.gz"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("build.sh lacks %q", want)
+		}
+	}
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	empty := t.TempDir() // a PATH with no container tool: refusals come before the lookup
+	for name, c := range map[string]struct{ out, want string }{
+		"internal/video": {filepath.Join(dir, "repo", "internal", "video", "x"), "internal/video"},
+		"dotdot":         {filepath.Join(dir, "repo", "internal", "video", "a", "..", "b"), "internal/video"},
+		"symlink":        {link, "symbolic link"},
+	} {
+		cmd := exec.Command("/bin/sh", filepath.Join(ffmpregDir, "build.sh"), "-o", c.out)
+		cmd.Env = append(os.Environ(), "PATH="+empty+string(os.PathListSeparator)+"/usr/bin:/bin")
+		out, err := cmd.CombinedOutput()
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 2 || !strings.Contains(string(out), c.want) {
+			t.Errorf("%s: build.sh -o %s gave %v:\n%s", name, c.out, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "repo")); err == nil {
+		t.Error("a refused build.sh created its output folder")
 	}
 }
 
