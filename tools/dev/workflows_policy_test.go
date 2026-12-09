@@ -333,7 +333,7 @@ func TestReleaseSigningMode(t *testing.T) {
 	if strings.Contains(s, "secrets.") {
 		t.Errorf("the osslsigncode step receives a secret it does not use:\n%s", s)
 	}
-	gr, s := find(func(s string) bool { return strings.Contains(s, "uses: goreleaser/goreleaser-action@") })
+	gr, s := find(func(s string) bool { return strings.Contains(s, "run: go run ./tools/dev release\n") })
 	if gr < 0 {
 		t.Fatal("release.yml has no GoReleaser step")
 	}

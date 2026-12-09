@@ -147,6 +147,40 @@ func TestReleasePleaseCallsRelease(t *testing.T) {
 	}
 }
 
+// R6 F12: release.yml installs GoReleaser, syft and cosign with install-tools, each checked against
+// its pinned SHA-256, never with goreleaser-action or cosign-installer, whose downloads nothing
+// here checks; and runs GoReleaser through the release task, which uses only those copies.
+func TestReleaseInstallsPinnedTools(t *testing.T) {
+	ls := workflowLines(t, "release.yml")
+	s := strings.Join(ls, "\n")
+	for _, action := range []string{"goreleaser/goreleaser-action", "sigstore/cosign-installer"} {
+		if strings.Contains(s, action) {
+			t.Errorf("release.yml uses %s", action)
+		}
+	}
+	steps := stepsOf(jobOf(ls, "goreleaser"))
+	inst, text := stepWith(steps, "go run ./tools/dev install-tools -only ")
+	if inst < 0 {
+		t.Fatal("the goreleaser job runs no install-tools -only")
+	}
+	m := regexp.MustCompile(`install-tools -only (\S+)`).FindStringSubmatch(text)
+	names := strings.Split(m[1], ",")
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"cosign", "goreleaser", "syft"}) {
+		t.Errorf("install-tools -only names %q, want goreleaser, syft and cosign", names)
+	}
+	rel, text := stepWith(steps, "        run: go run ./tools/dev release\n")
+	if rel < 0 {
+		t.Fatal("the goreleaser job has no step that runs go run ./tools/dev release")
+	}
+	if inst > rel {
+		t.Errorf("the tools are installed (step %d) after the release runs (step %d)", inst, rel)
+	}
+	if !strings.Contains(text, "timeout-minutes: 45") {
+		t.Errorf("the release step lost its 45-minute limit:\n%s", text)
+	}
+}
+
 // R6 F11: release.yml runs on a pushed v* tag and when release-please calls it with a tag input;
 // every checkout names that tag, and the check that the tag is on main reads the tag's commit,
 // never GITHUB_SHA, which is main's head in a called workflow.
