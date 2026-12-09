@@ -44,7 +44,9 @@ jobs:
   # The release itself, only when the step above created one: release.yml with the tag it created.
   # A called workflow's token has at most the permissions granted here: release.yml's goreleaser
   # job needs contents, id-token and attestations write, its verify job checks read. It receives
-  # the repository's secrets (inherit), as a tag push does; its jobs name the ones they use.
+  # exactly the secrets release.yml reads, each by name, and not inherit, which would pass every
+  # repository secret, this workflow's RELEASE_PLEASE_TOKEN among them (tools/dev
+  # TestReleaseCallSecretsNamed keeps the two lists equal).
   release:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
@@ -56,4 +58,14 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
-    secrets: inherit
+    secrets:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+      WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+      MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+      MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+      MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+      MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+      MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}

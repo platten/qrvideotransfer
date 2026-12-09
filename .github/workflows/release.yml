@@ -20,6 +20,29 @@ on:
         description: The v* tag to release, which release-please has just created
         required: true
         type: string
+    # Every secret this workflow reads, each optional: without it that signing or publishing step
+    # is skipped. release-please passes them by name (TestReleaseCallSecretsNamed).
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        required: false
+      SCOOP_BUCKET_TOKEN:
+        required: false
+      WINGET_TOKEN:
+        required: false
+      WINDOWS_SIGN_PFX_BASE64:
+        required: false
+      WINDOWS_SIGN_PASSWORD:
+        required: false
+      MACOS_SIGN_P12:
+        required: false
+      MACOS_SIGN_PASSWORD:
+        required: false
+      MACOS_NOTARY_ISSUER_ID:
+        required: false
+      MACOS_NOTARY_KEY_ID:
+        required: false
+      MACOS_NOTARY_KEY:
+        required: false
 
 permissions:
   contents: read
