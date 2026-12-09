@@ -76,12 +76,21 @@ func TestFfmpregPinsTaskRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(root, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link") // outside the root, pointing into it
+	if err := os.Symlink(filepath.Join(root, "tools"), link); err != nil {
+		t.Fatal(err)
+	}
 	for name, dir := range map[string]string{
 		"empty":   "",
 		"root":    root,
 		"inside":  filepath.Join(root, "tools", "ffmpreg"),
 		"dotdot":  filepath.Join(root, "x", ".."),
 		"missing": filepath.Join(root, "new", "deeper"),
+		"link":    link,
+		"under":   filepath.Join(link, "new"),
 	} {
 		want := "inside the repository"
 		if dir == "" {
@@ -91,8 +100,11 @@ func TestFfmpregPinsTaskRefusals(t *testing.T) {
 			t.Errorf("%s: -dir %q gave %v, want a refusal: %s", name, dir, err, want)
 		}
 	}
-	if es, _ := os.ReadDir(root); len(es) != 0 {
+	if es, _ := os.ReadDir(root); len(es) != 1 {
 		t.Errorf("a refused run wrote into the module root: %d entries", len(es))
+	}
+	if es, _ := os.ReadDir(filepath.Join(root, "tools")); len(es) != 0 {
+		t.Errorf("a refused run wrote through the link: %d entries", len(es))
 	}
 	if err := fetchPinnedTarballs(srv.Client(), p, t.TempDir(), root, &strings.Builder{}, 0); err == nil ||
 		!strings.Contains(err.Error(), "404") {
