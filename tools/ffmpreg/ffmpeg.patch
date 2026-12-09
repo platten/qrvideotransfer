@@ -1,0 +1,1095 @@
+diff --git a/configure b/configure
+index 39a5bb8..68e11aa 100755
+--- a/configure
++++ b/configure
+@@ -1969,6 +1969,7 @@ PROGRAM_LIST="
+     ffplay
+     ffprobe
+     ffmpeg
++    ffmpreg
+ "
+ 
+ SUBSYSTEM_LIST="
+@@ -3825,6 +3826,11 @@ ffplay_select="rdft crop_filter transpose_filter hflip_filter vflip_filter rotat
+ ffplay_suggest="shell32"
+ ffprobe_deps="avcodec avformat"
+ ffprobe_suggest="shell32"
++ffmpreg_deps="avcodec avfilter avformat"
++ffmpreg_select="aformat_filter anull_filter atrim_filter format_filter
++               hflip_filter null_filter
++               transpose_filter trim_filter vflip_filter"
++ffmpreg_suggest="ole32 psapi shell32"
+ 
+ # documentation
+ podpages_deps="perl"
+diff --git a/fftools/Makefile b/fftools/Makefile
+index 81ad6c4..b505cdc 100644
+--- a/fftools/Makefile
++++ b/fftools/Makefile
+@@ -1,11 +1,12 @@
+ AVPROGS-$(CONFIG_FFMPEG)   += ffmpeg
+ AVPROGS-$(CONFIG_FFPLAY)   += ffplay
+ AVPROGS-$(CONFIG_FFPROBE)  += ffprobe
++AVPROGS-$(CONFIG_FFMPREG)  += ffmpreg
+ 
+ AVPROGS     := $(AVPROGS-yes:%=%$(PROGSSUF)$(EXESUF))
+ PROGS       += $(AVPROGS)
+ 
+-AVBASENAMES  = ffmpeg ffplay ffprobe
++AVBASENAMES  = ffmpeg ffplay ffprobe ffmpreg
+ ALLAVPROGS   = $(AVBASENAMES:%=%$(PROGSSUF)$(EXESUF))
+ ALLAVPROGS_G = $(AVBASENAMES:%=%$(PROGSSUF)_g$(EXESUF))
+ 
+@@ -15,6 +16,14 @@ OBJS-ffmpeg +=                  \
+     fftools/ffmpeg_mux.o        \
+     fftools/ffmpeg_opt.o        \
+ 
++OBJS-ffmpreg +=                 \
++    fftools/ffmpeg_filter.o     \
++    fftools/ffmpeg_hw.o         \
++    fftools/ffmpeg_mux.o        \
++    fftools/ffmpeg_opt.o        \
++    fftools/ffmpeg.o            \
++    fftools/ffprobe.o           \
++
+ define DOFFTOOL
+ OBJS-$(1) += fftools/cmdutils.o fftools/opt_common.o fftools/$(1).o $(OBJS-$(1)-yes)
+ $(1)$(PROGSSUF)_g$(EXESUF): $$(OBJS-$(1))
+diff --git a/fftools/cmdutils.h b/fftools/cmdutils.h
+index d87e162..13839d0 100644
+--- a/fftools/cmdutils.h
++++ b/fftools/cmdutils.h
+@@ -37,12 +37,12 @@
+ /**
+  * program name, defined by the program for show_version().
+  */
+-extern const char program_name[];
++extern char *program_name;
+ 
+ /**
+  * program birth year, defined by the program for show_banner()
+  */
+-extern const int program_birth_year;
++extern int program_birth_year;
+ 
+ extern AVDictionary *sws_dict;
+ extern AVDictionary *swr_opts;
+diff --git a/fftools/ffmpeg.c b/fftools/ffmpeg.c
+index 960c3d2..c6d793e 100644
+--- a/fftools/ffmpeg.c
++++ b/fftools/ffmpeg.c
+@@ -107,8 +107,8 @@
+ 
+ #include "libavutil/avassert.h"
+ 
+-const char program_name[] = "ffmpeg";
+-const int program_birth_year = 2000;
++//const char program_name[] = "ffmpeg";
++//const int program_birth_year = 2000;
+ 
+ static FILE *vstats_file;
+ 
+@@ -144,9 +144,9 @@ AVIOContext *progress_avio = NULL;
+ 
+ static uint8_t *subtitle_out;
+ 
+-InputStream **input_streams = NULL;
++FfmpegInputStream **input_streams = NULL;
+ int        nb_input_streams = 0;
+-InputFile   **input_files   = NULL;
++FfmpegInputFile   **input_files   = NULL;
+ int        nb_input_files   = 0;
+ 
+ OutputStream **output_streams = NULL;
+@@ -173,7 +173,7 @@ static void free_input_threads(void);
+    This is a temporary solution until libavfilter gets real subtitles support.
+  */
+ 
+-static int sub2video_get_blank_frame(InputStream *ist)
++static int sub2video_get_blank_frame(FfmpegInputStream *ist)
+ {
+     int ret;
+     AVFrame *frame = ist->sub2video.frame;
+@@ -219,7 +219,7 @@ static void sub2video_copy_rect(uint8_t *dst, int dst_linesize, int w, int h,
+     }
+ }
+ 
+-static void sub2video_push_ref(InputStream *ist, int64_t pts)
++static void sub2video_push_ref(FfmpegInputStream *ist, int64_t pts)
+ {
+     AVFrame *frame = ist->sub2video.frame;
+     int i;
+@@ -237,7 +237,7 @@ static void sub2video_push_ref(InputStream *ist, int64_t pts)
+     }
+ }
+ 
+-void sub2video_update(InputStream *ist, int64_t heartbeat_pts, AVSubtitle *sub)
++void sub2video_update(FfmpegInputStream *ist, int64_t heartbeat_pts, AVSubtitle *sub)
+ {
+     AVFrame *frame = ist->sub2video.frame;
+     int8_t *dst;
+@@ -277,9 +277,9 @@ void sub2video_update(InputStream *ist, int64_t heartbeat_pts, AVSubtitle *sub)
+     ist->sub2video.initialize = 0;
+ }
+ 
+-static void sub2video_heartbeat(InputStream *ist, int64_t pts)
++static void sub2video_heartbeat(FfmpegInputStream *ist, int64_t pts)
+ {
+-    InputFile *infile = input_files[ist->file_index];
++    FfmpegInputFile *infile = input_files[ist->file_index];
+     int i, j, nb_reqs;
+     int64_t pts2;
+ 
+@@ -288,7 +288,7 @@ static void sub2video_heartbeat(InputStream *ist, int64_t pts)
+        video frames could be accumulating in the filter graph while a filter
+        (possibly overlay) is desperately waiting for a subtitle frame. */
+     for (i = 0; i < infile->nb_streams; i++) {
+-        InputStream *ist2 = input_streams[infile->ist_index + i];
++        FfmpegInputStream *ist2 = input_streams[infile->ist_index + i];
+         if (!ist2->sub2video.frame)
+             continue;
+         /* subtitles seem to be usually muxed ahead of other streams;
+@@ -309,7 +309,7 @@ static void sub2video_heartbeat(InputStream *ist, int64_t pts)
+     }
+ }
+ 
+-static void sub2video_flush(InputStream *ist)
++static void sub2video_flush(FfmpegInputStream *ist)
+ {
+     int i;
+     int ret;
+@@ -526,7 +526,7 @@ static void ffmpeg_cleanup(int ret)
+         avfilter_graph_free(&fg->graph);
+         for (j = 0; j < fg->nb_inputs; j++) {
+             InputFilter *ifilter = fg->inputs[j];
+-            struct InputStream *ist = ifilter->ist;
++            struct FfmpegInputStream *ist = ifilter->ist;
+ 
+             if (ifilter->frame_queue) {
+                 AVFrame *frame;
+@@ -612,7 +612,7 @@ static void ffmpeg_cleanup(int ret)
+         av_freep(&input_files[i]);
+     }
+     for (i = 0; i < nb_input_streams; i++) {
+-        InputStream *ist = input_streams[i];
++        FfmpegInputStream *ist = input_streams[i];
+ 
+         av_frame_free(&ist->decoded_frame);
+         av_packet_free(&ist->pkt);
+@@ -1087,7 +1087,7 @@ static void do_video_out(OutputFile *of,
+     double delta, delta0;
+     double duration = 0;
+     double sync_ipts = AV_NOPTS_VALUE;
+-    InputStream *ist = NULL;
++    FfmpegInputStream *ist = NULL;
+     AVFilterContext *filter = ost->filter->filter;
+ 
+     init_output_stream_wrapper(ost, next_picture, 1);
+@@ -1432,14 +1432,14 @@ static void print_final_stats(int64_t total_size)
+ 
+     /* print verbose per-stream stats */
+     for (i = 0; i < nb_input_files; i++) {
+-        InputFile *f = input_files[i];
++        FfmpegInputFile *f = input_files[i];
+         uint64_t total_packets = 0, total_size = 0;
+ 
+         av_log(NULL, AV_LOG_VERBOSE, "Input file #%d (%s):\n",
+                i, f->ctx->url);
+ 
+         for (j = 0; j < f->nb_streams; j++) {
+-            InputStream *ist = input_streams[f->ist_index + j];
++            FfmpegInputStream *ist = input_streams[f->ist_index + j];
+             enum AVMediaType type = ist->dec_ctx->codec_type;
+ 
+             total_size    += ist->data_size;
+@@ -1795,7 +1795,7 @@ static void flush_encoders(void)
+ /*
+  * Check whether a packet from ist should be written into ost at this time
+  */
+-static int check_output_constraints(InputStream *ist, OutputStream *ost)
++static int check_output_constraints(FfmpegInputStream *ist, OutputStream *ost)
+ {
+     OutputFile *of = output_files[ost->file_index];
+     int ist_index  = input_files[ist->file_index]->ist_index + ist->st->index;
+@@ -1812,10 +1812,10 @@ static int check_output_constraints(InputStream *ist, OutputStream *ost)
+     return 1;
+ }
+ 
+-static void do_streamcopy(InputStream *ist, OutputStream *ost, const AVPacket *pkt)
++static void do_streamcopy(FfmpegInputStream *ist, OutputStream *ost, const AVPacket *pkt)
+ {
+     OutputFile *of = output_files[ost->file_index];
+-    InputFile   *f = input_files [ist->file_index];
++    FfmpegInputFile   *f = input_files [ist->file_index];
+     int64_t start_time = (of->start_time == AV_NOPTS_VALUE) ? 0 : of->start_time;
+     int64_t ost_tb_start_time = av_rescale_q(start_time, AV_TIME_BASE_Q, ost->mux_timebase);
+     AVPacket *opkt = ost->pkt;
+@@ -1889,7 +1889,7 @@ static void do_streamcopy(InputStream *ist, OutputStream *ost, const AVPacket *p
+     ost->streamcopy_started = 1;
+ }
+ 
+-int guess_input_channel_layout(InputStream *ist)
++int guess_input_channel_layout(FfmpegInputStream *ist)
+ {
+     AVCodecContext *dec = ist->dec_ctx;
+ 
+@@ -1908,7 +1908,7 @@ int guess_input_channel_layout(InputStream *ist)
+     return 1;
+ }
+ 
+-static void check_decode_result(InputStream *ist, int *got_output, int ret)
++static void check_decode_result(FfmpegInputStream *ist, int *got_output, int ret)
+ {
+     if (*got_output || ret<0)
+         decode_error_stat[ret<0] ++;
+@@ -2071,7 +2071,7 @@ static int decode(AVCodecContext *avctx, AVFrame *frame, int *got_frame, AVPacke
+     return 0;
+ }
+ 
+-static int send_frame_to_filters(InputStream *ist, AVFrame *decoded_frame)
++static int send_frame_to_filters(FfmpegInputStream *ist, AVFrame *decoded_frame)
+ {
+     int i, ret;
+ 
+@@ -2089,7 +2089,7 @@ static int send_frame_to_filters(InputStream *ist, AVFrame *decoded_frame)
+     return ret;
+ }
+ 
+-static int decode_audio(InputStream *ist, AVPacket *pkt, int *got_output,
++static int decode_audio(FfmpegInputStream *ist, AVPacket *pkt, int *got_output,
+                         int *decode_failed)
+ {
+     AVFrame *decoded_frame = ist->decoded_frame;
+@@ -2149,7 +2149,7 @@ static int decode_audio(InputStream *ist, AVPacket *pkt, int *got_output,
+     return err < 0 ? err : ret;
+ }
+ 
+-static int decode_video(InputStream *ist, AVPacket *pkt, int *got_output, int64_t *duration_pts, int eof,
++static int decode_video(FfmpegInputStream *ist, AVPacket *pkt, int *got_output, int64_t *duration_pts, int eof,
+                         int *decode_failed)
+ {
+     AVFrame *decoded_frame = ist->decoded_frame;
+@@ -2274,7 +2274,7 @@ fail:
+     return err < 0 ? err : ret;
+ }
+ 
+-static int transcode_subtitles(InputStream *ist, AVPacket *pkt, int *got_output,
++static int transcode_subtitles(FfmpegInputStream *ist, AVPacket *pkt, int *got_output,
+                                int *decode_failed)
+ {
+     AVSubtitle subtitle;
+@@ -2349,7 +2349,7 @@ out:
+     return ret;
+ }
+ 
+-static int send_filter_eof(InputStream *ist)
++static int send_filter_eof(FfmpegInputStream *ist)
+ {
+     int i, ret;
+     /* TODO keep pts also in stream time base to avoid converting back */
+@@ -2365,7 +2365,7 @@ static int send_filter_eof(InputStream *ist)
+ }
+ 
+ /* pkt = NULL means EOF (needed to flush decoder buffers) */
+-static int process_input_packet(InputStream *ist, const AVPacket *pkt, int no_eof)
++static int process_input_packet(FfmpegInputStream *ist, const AVPacket *pkt, int no_eof)
+ {
+     int ret = 0, i;
+     int repeating = 0;
+@@ -2555,7 +2555,7 @@ static int process_input_packet(InputStream *ist, const AVPacket *pkt, int no_eo
+ 
+ static enum AVPixelFormat get_format(AVCodecContext *s, const enum AVPixelFormat *pix_fmts)
+ {
+-    InputStream *ist = s->opaque;
++    FfmpegInputStream *ist = s->opaque;
+     const enum AVPixelFormat *p;
+     int ret;
+ 
+@@ -2605,7 +2605,7 @@ static enum AVPixelFormat get_format(AVCodecContext *s, const enum AVPixelFormat
+ static int init_input_stream(int ist_index, char *error, int error_len)
+ {
+     int ret;
+-    InputStream *ist = input_streams[ist_index];
++    FfmpegInputStream *ist = input_streams[ist_index];
+ 
+     if (ist->decoding_needed) {
+         const AVCodec *codec = ist->dec;
+@@ -2667,7 +2667,7 @@ static int init_input_stream(int ist_index, char *error, int error_len)
+     return 0;
+ }
+ 
+-static InputStream *get_input_stream(OutputStream *ost)
++static FfmpegInputStream *get_input_stream(OutputStream *ost)
+ {
+     if (ost->source_index >= 0)
+         return input_streams[ost->source_index];
+@@ -2711,7 +2711,7 @@ static int init_output_bsfs(OutputStream *ost)
+ static int init_output_stream_streamcopy(OutputStream *ost)
+ {
+     OutputFile *of = output_files[ost->file_index];
+-    InputStream *ist = get_input_stream(ost);
++    FfmpegInputStream *ist = get_input_stream(ost);
+     AVCodecParameters *par_dst = ost->st->codecpar;
+     AVCodecParameters *par_src = ost->ref_par;
+     AVRational sar;
+@@ -2933,7 +2933,7 @@ static void parse_forced_key_frames(char *kf, OutputStream *ost,
+ 
+ static void init_encoder_time_base(OutputStream *ost, AVRational default_time_base)
+ {
+-    InputStream *ist = get_input_stream(ost);
++    FfmpegInputStream *ist = get_input_stream(ost);
+     AVCodecContext *enc_ctx = ost->enc_ctx;
+     AVFormatContext *oc;
+ 
+@@ -2957,7 +2957,7 @@ static void init_encoder_time_base(OutputStream *ost, AVRational default_time_ba
+ 
+ static int init_output_stream_encode(OutputStream *ost, AVFrame *frame)
+ {
+-    InputStream *ist = get_input_stream(ost);
++    FfmpegInputStream *ist = get_input_stream(ost);
+     AVCodecContext *enc_ctx = ost->enc_ctx;
+     AVCodecContext *dec_ctx = NULL;
+     OutputFile      *of = output_files[ost->file_index];
+@@ -3126,7 +3126,7 @@ static int init_output_stream(OutputStream *ost, AVFrame *frame,
+     if (ost->encoding_needed) {
+         const AVCodec *codec = ost->enc;
+         AVCodecContext *dec = NULL;
+-        InputStream *ist;
++        FfmpegInputStream *ist;
+ 
+         ret = init_output_stream_encode(ost, frame);
+         if (ret < 0)
+@@ -3264,7 +3264,7 @@ static int init_output_stream(OutputStream *ost, AVFrame *frame,
+ 
+ static void report_new_stream(int input_index, AVPacket *pkt)
+ {
+-    InputFile *file = input_files[input_index];
++    FfmpegInputFile *file = input_files[input_index];
+     AVStream *st = file->ctx->streams[pkt->stream_index];
+ 
+     if (pkt->stream_index < file->nb_streams_warn)
+@@ -3282,7 +3282,7 @@ static int transcode_init(void)
+     int ret = 0, i, j, k;
+     AVFormatContext *oc;
+     OutputStream *ost;
+-    InputStream *ist;
++    FfmpegInputStream *ist;
+     char error[1024] = {0};
+ 
+     for (i = 0; i < nb_filtergraphs; i++) {
+@@ -3302,7 +3302,7 @@ static int transcode_init(void)
+ 
+     /* init framerate emulation */
+     for (i = 0; i < nb_input_files; i++) {
+-        InputFile *ifile = input_files[i];
++        FfmpegInputFile *ifile = input_files[i];
+         if (ifile->readrate || ifile->rate_emu)
+             for (j = 0; j < ifile->nb_streams; j++)
+                 input_streams[j + ifile->ist_index]->start = av_gettime_relative();
+@@ -3340,7 +3340,7 @@ static int transcode_init(void)
+ 
+     /* discard unused programs */
+     for (i = 0; i < nb_input_files; i++) {
+-        InputFile *ifile = input_files[i];
++        FfmpegInputFile *ifile = input_files[i];
+         for (j = 0; j < ifile->ctx->nb_programs; j++) {
+             AVProgram *p = ifile->ctx->programs[j];
+             int discard  = AVDISCARD_ALL;
+@@ -3646,7 +3646,7 @@ static int check_keyboard_interaction(int64_t cur_time)
+ #if HAVE_THREADS
+ static void *input_thread(void *arg)
+ {
+-    InputFile *f = arg;
++    FfmpegInputFile *f = arg;
+     AVPacket *pkt = f->pkt, *queue_pkt;
+     unsigned flags = f->non_blocking ? AV_THREAD_MESSAGE_NONBLOCK : 0;
+     int ret = 0;
+@@ -3694,7 +3694,7 @@ static void *input_thread(void *arg)
+ 
+ static void free_input_thread(int i)
+ {
+-    InputFile *f = input_files[i];
++    FfmpegInputFile *f = input_files[i];
+     AVPacket *pkt;
+ 
+     if (!f || !f->in_thread_queue)
+@@ -3719,7 +3719,7 @@ static void free_input_threads(void)
+ static int init_input_thread(int i)
+ {
+     int ret;
+-    InputFile *f = input_files[i];
++    FfmpegInputFile *f = input_files[i];
+ 
+     if (f->thread_queue_size < 0)
+         f->thread_queue_size = (nb_input_files > 1 ? 8 : 0);
+@@ -3755,7 +3755,7 @@ static int init_input_threads(void)
+     return 0;
+ }
+ 
+-static int get_input_packet_mt(InputFile *f, AVPacket **pkt)
++static int get_input_packet_mt(FfmpegInputFile *f, AVPacket **pkt)
+ {
+     return av_thread_message_queue_recv(f->in_thread_queue, pkt,
+                                         f->non_blocking ?
+@@ -3763,7 +3763,7 @@ static int get_input_packet_mt(InputFile *f, AVPacket **pkt)
+ }
+ #endif
+ 
+-static int get_input_packet(InputFile *f, AVPacket **pkt)
++static int get_input_packet(FfmpegInputFile *f, AVPacket **pkt)
+ {
+     if (f->readrate || f->rate_emu) {
+         int i;
+@@ -3773,7 +3773,7 @@ static int get_input_packet(InputFile *f, AVPacket **pkt)
+                              );
+         float scale = f->rate_emu ? 1.0 : f->readrate;
+         for (i = 0; i < f->nb_streams; i++) {
+-            InputStream *ist = input_streams[f->ist_index + i];
++            FfmpegInputStream *ist = input_streams[f->ist_index + i];
+             int64_t stream_ts_offset, pts, now;
+             if (!ist->nb_packets || (ist->decoding_needed && !ist->got_output)) continue;
+             stream_ts_offset = FFMAX(ist->first_dts != AV_NOPTS_VALUE ? ist->first_dts : 0, file_start);
+@@ -3830,9 +3830,9 @@ static AVRational duration_max(int64_t tmp, int64_t *duration, AVRational tmp_ti
+     return time_base;
+ }
+ 
+-static int seek_to_start(InputFile *ifile, AVFormatContext *is)
++static int seek_to_start(FfmpegInputFile *ifile, AVFormatContext *is)
+ {
+-    InputStream *ist;
++    FfmpegInputStream *ist;
+     AVCodecContext *avctx;
+     int i, ret, has_audio = 0;
+     int64_t duration = 0;
+@@ -3898,9 +3898,9 @@ static int seek_to_start(InputFile *ifile, AVFormatContext *is)
+  */
+ static int process_input(int file_index)
+ {
+-    InputFile *ifile = input_files[file_index];
++    FfmpegInputFile *ifile = input_files[file_index];
+     AVFormatContext *is;
+-    InputStream *ist;
++    FfmpegInputStream *ist;
+     AVPacket *pkt;
+     int ret, thread_ret, i, j;
+     int64_t duration;
+@@ -4192,12 +4192,12 @@ discard_packet:
+  * @param[out] best_ist  input stream where a frame would allow to continue
+  * @return  0 for success, <0 for error
+  */
+-static int transcode_from_filter(FilterGraph *graph, InputStream **best_ist)
++static int transcode_from_filter(FilterGraph *graph, FfmpegInputStream **best_ist)
+ {
+     int i, ret;
+     int nb_requests, nb_requests_max = 0;
+     InputFilter *ifilter;
+-    InputStream *ist;
++    FfmpegInputStream *ist;
+ 
+     *best_ist = NULL;
+     ret = avfilter_graph_request_oldest(graph->graph);
+@@ -4241,7 +4241,7 @@ static int transcode_from_filter(FilterGraph *graph, InputStream **best_ist)
+ static int transcode_step(void)
+ {
+     OutputStream *ost;
+-    InputStream  *ist = NULL;
++    FfmpegInputStream  *ist = NULL;
+     int ret;
+ 
+     ost = choose_output();
+@@ -4333,7 +4333,7 @@ static int transcode(void)
+     int ret, i;
+     AVFormatContext *os;
+     OutputStream *ost;
+-    InputStream *ist;
++    FfmpegInputStream *ist;
+     int64_t timer_start;
+     int64_t total_packets_written = 0;
+ 
+@@ -4517,7 +4517,7 @@ static int64_t getmaxrss(void)
+ #endif
+ }
+ 
+-int main(int argc, char **argv)
++int ffmpeg_main(int argc, char **argv)
+ {
+     int i, ret;
+     BenchmarkTimeStamps ti;
+diff --git a/fftools/ffmpeg.h b/fftools/ffmpeg.h
+index 391a35c..abfc809 100644
+--- a/fftools/ffmpeg.h
++++ b/fftools/ffmpeg.h
+@@ -241,7 +241,7 @@ typedef struct OptionsContext {
+ 
+ typedef struct InputFilter {
+     AVFilterContext    *filter;
+-    struct InputStream *ist;
++    struct FfmpegInputStream *ist;
+     struct FilterGraph *graph;
+     uint8_t            *name;
+     enum AVMediaType    type;   // AVMEDIA_TYPE_SUBTITLE for sub2video
+@@ -303,7 +303,7 @@ typedef struct FilterGraph {
+     int         nb_outputs;
+ } FilterGraph;
+ 
+-typedef struct InputStream {
++typedef struct FfmpegInputStream {
+     int file_index;
+     AVStream *st;
+     int discard;             /* true if stream data should be discarded */
+@@ -399,9 +399,9 @@ typedef struct InputStream {
+     int nb_dts_buffer;
+ 
+     int got_output;
+-} InputStream;
++} FfmpegInputStream;
+ 
+-typedef struct InputFile {
++typedef struct FfmpegInputFile {
+     AVFormatContext *ctx;
+     int eof_reached;      /* true if eof reached */
+     int eagain;           /* true if last read attempt returned EAGAIN */
+@@ -433,7 +433,7 @@ typedef struct InputFile {
+     int joined;                 /* the thread has been joined */
+     int thread_queue_size;      /* maximum number of queued packets */
+ #endif
+-} InputFile;
++} FfmpegInputFile;
+ 
+ enum forced_keyframes_const {
+     FKF_N,
+@@ -457,13 +457,13 @@ typedef enum {
+ typedef struct OutputStream {
+     int file_index;          /* file index */
+     int index;               /* stream index in the output file */
+-    int source_index;        /* InputStream index */
++    int source_index;        /* FfmpegInputStream index */
+     AVStream *st;            /* stream in the output file */
+     int encoding_needed;     /* true if encoding needed for this stream */
+     int64_t frame_number;
+     /* input pts and corresponding output pts
+        for A/V sync */
+-    struct InputStream *sync_ist; /* input stream to sync against */
++    struct FfmpegInputStream *sync_ist; /* input stream to sync against */
+     int64_t sync_opts;       /* output frame counter, could be changed to some true timestamp */ // FIXME look at frame_number
+     /* pts of the first frame encoded for this stream, used for limiting
+      * recording time */
+@@ -600,9 +600,9 @@ typedef struct OutputFile {
+     int header_written;
+ } OutputFile;
+ 
+-extern InputStream **input_streams;
++extern FfmpegInputStream **input_streams;
+ extern int        nb_input_streams;
+-extern InputFile   **input_files;
++extern FfmpegInputFile   **input_files;
+ extern int        nb_input_files;
+ 
+ extern OutputStream **output_streams;
+@@ -669,15 +669,15 @@ void show_usage(void);
+ void remove_avoptions(AVDictionary **a, AVDictionary *b);
+ void assert_avoptions(AVDictionary *m);
+ 
+-int guess_input_channel_layout(InputStream *ist);
++int guess_input_channel_layout(FfmpegInputStream *ist);
+ 
+ int configure_filtergraph(FilterGraph *fg);
+ void check_filter_outputs(void);
+ int filtergraph_is_simple(FilterGraph *fg);
+-int init_simple_filtergraph(InputStream *ist, OutputStream *ost);
++int init_simple_filtergraph(FfmpegInputStream *ist, OutputStream *ost);
+ int init_complex_filtergraph(FilterGraph *fg);
+ 
+-void sub2video_update(InputStream *ist, int64_t heartbeat_pts, AVSubtitle *sub);
++void sub2video_update(FfmpegInputStream *ist, int64_t heartbeat_pts, AVSubtitle *sub);
+ 
+ int ifilter_parameters_from_frame(InputFilter *ifilter, const AVFrame *frame);
+ 
+@@ -690,7 +690,7 @@ HWDevice *hw_device_get_by_name(const char *name);
+ int hw_device_init_from_string(const char *arg, HWDevice **dev);
+ void hw_device_free_all(void);
+ 
+-int hw_device_setup_for_decode(InputStream *ist);
++int hw_device_setup_for_decode(FfmpegInputStream *ist);
+ int hw_device_setup_for_encode(OutputStream *ost);
+ int hw_device_setup_for_filter(FilterGraph *fg);
+ 
+@@ -704,4 +704,7 @@ void of_close(OutputFile **pof);
+ void of_write_packet(OutputFile *of, AVPacket *pkt, OutputStream *ost,
+                      int unqueue);
+ 
++int ffmpeg_main(int argc, char **argv);
++void ffmpeg_show_help_default(const char *opt, const char *arg);
++
+ #endif /* FFTOOLS_FFMPEG_H */
+diff --git a/fftools/ffmpeg_filter.c b/fftools/ffmpeg_filter.c
+index 0845c63..28e4771 100644
+--- a/fftools/ffmpeg_filter.c
++++ b/fftools/ffmpeg_filter.c
+@@ -173,7 +173,7 @@ static void choose_channel_layouts(OutputFilter *ofilter, AVBPrint *bprint)
+     av_bprint_chars(bprint, ':', 1);
+ }
+ 
+-int init_simple_filtergraph(InputStream *ist, OutputStream *ost)
++int init_simple_filtergraph(FfmpegInputStream *ist, OutputStream *ost)
+ {
+     FilterGraph *fg = av_mallocz(sizeof(*fg));
+     OutputFilter *ofilter;
+@@ -227,7 +227,7 @@ static char *describe_filter_link(FilterGraph *fg, AVFilterInOut *inout, int in)
+ 
+ static void init_input_filter(FilterGraph *fg, AVFilterInOut *in)
+ {
+-    InputStream *ist = NULL;
++    FfmpegInputStream *ist = NULL;
+     enum AVMediaType type = avfilter_pad_get_type(in->filter_ctx->input_pads, in->pad_idx);
+     InputFilter *ifilter;
+     int i;
+@@ -657,7 +657,7 @@ void check_filter_outputs(void)
+     }
+ }
+ 
+-static int sub2video_prepare(InputStream *ist, InputFilter *ifilter)
++static int sub2video_prepare(FfmpegInputStream *ist, InputFilter *ifilter)
+ {
+     AVFormatContext *avf = input_files[ist->file_index]->ctx;
+     int i, w, h;
+@@ -710,8 +710,8 @@ static int configure_input_video_filter(FilterGraph *fg, InputFilter *ifilter,
+     AVFilterContext *last_filter;
+     const AVFilter *buffer_filt = avfilter_get_by_name("buffer");
+     const AVPixFmtDescriptor *desc;
+-    InputStream *ist = ifilter->ist;
+-    InputFile     *f = input_files[ist->file_index];
++    FfmpegInputStream *ist = ifilter->ist;
++    FfmpegInputFile     *f = input_files[ist->file_index];
+     AVRational tb = ist->framerate.num ? av_inv_q(ist->framerate) :
+                                          ist->st->time_base;
+     AVRational fr = ist->framerate;
+@@ -834,8 +834,8 @@ static int configure_input_audio_filter(FilterGraph *fg, InputFilter *ifilter,
+ {
+     AVFilterContext *last_filter;
+     const AVFilter *abuffer_filt = avfilter_get_by_name("abuffer");
+-    InputStream *ist = ifilter->ist;
+-    InputFile     *f = input_files[ist->file_index];
++    FfmpegInputStream *ist = ifilter->ist;
++    FfmpegInputFile     *f = input_files[ist->file_index];
+     AVBPrint args;
+     char name[255];
+     int ret, pad_idx = 0;
+@@ -1149,7 +1149,7 @@ int configure_filtergraph(FilterGraph *fg)
+ 
+     /* process queued up subtitle packets */
+     for (i = 0; i < fg->nb_inputs; i++) {
+-        InputStream *ist = fg->inputs[i]->ist;
++        FfmpegInputStream *ist = fg->inputs[i]->ist;
+         if (ist->sub2video.sub_queue && ist->sub2video.frame) {
+             AVSubtitle tmp;
+             while (av_fifo_read(ist->sub2video.sub_queue, &tmp, 1) >= 0) {
+diff --git a/fftools/ffmpeg_hw.c b/fftools/ffmpeg_hw.c
+index 14e702b..94ab1ff 100644
+--- a/fftools/ffmpeg_hw.c
++++ b/fftools/ffmpeg_hw.c
+@@ -314,7 +314,7 @@ static HWDevice *hw_device_match_by_codec(const AVCodec *codec)
+     }
+ }
+ 
+-int hw_device_setup_for_decode(InputStream *ist)
++int hw_device_setup_for_decode(FfmpegInputStream *ist)
+ {
+     const AVCodecHWConfig *config;
+     enum AVHWDeviceType type;
+@@ -499,7 +499,7 @@ int hw_device_setup_for_encode(OutputStream *ost)
+ 
+ static int hwaccel_retrieve_data(AVCodecContext *avctx, AVFrame *input)
+ {
+-    InputStream *ist = avctx->opaque;
++    FfmpegInputStream *ist = avctx->opaque;
+     AVFrame *output = NULL;
+     enum AVPixelFormat output_format = ist->hwaccel_output_format;
+     int err;
+@@ -541,7 +541,7 @@ fail:
+ 
+ int hwaccel_decode_init(AVCodecContext *avctx)
+ {
+-    InputStream *ist = avctx->opaque;
++    FfmpegInputStream *ist = avctx->opaque;
+ 
+     ist->hwaccel_retrieve_data = &hwaccel_retrieve_data;
+ 
+diff --git a/fftools/ffmpeg_opt.c b/fftools/ffmpeg_opt.c
+index 0969b12..2515dcb 100644
+--- a/fftools/ffmpeg_opt.c
++++ b/fftools/ffmpeg_opt.c
+@@ -291,7 +291,7 @@ static int parse_and_set_vsync(const char *arg, int *vsync_var, int file_idx, in
+ static int apply_sync_offsets(void)
+ {
+     for (int i = 0; i < nb_input_files; i++) {
+-        InputFile *ref, *self = input_files[i];
++        FfmpegInputFile *ref, *self = input_files[i];
+         int64_t adjustment;
+         int64_t self_start_time, ref_start_time, self_seek_start, ref_seek_start;
+         int start_times_set = 1;
+@@ -868,7 +868,7 @@ static void add_input_streams(OptionsContext *o, AVFormatContext *ic)
+     for (i = 0; i < ic->nb_streams; i++) {
+         AVStream *st = ic->streams[i];
+         AVCodecParameters *par = st->codecpar;
+-        InputStream *ist;
++        FfmpegInputStream *ist;
+         char *framerate = NULL, *hwaccel_device = NULL;
+         const char *hwaccel = NULL;
+         char *hwaccel_output_format = NULL;
+@@ -1104,7 +1104,7 @@ static void assert_file_overwrite(const char *filename)
+ 
+     if (proto_name && !strcmp(proto_name, "file")) {
+         for (int i = 0; i < nb_input_files; i++) {
+-             InputFile *file = input_files[i];
++             FfmpegInputFile *file = input_files[i];
+              if (file->ctx->iformat->flags & AVFMT_NOFILE)
+                  continue;
+              if (!strcmp(filename, file->ctx->url)) {
+@@ -1150,7 +1150,7 @@ static void dump_attachment(AVStream *st, const char *filename)
+ 
+ static int open_input_file(OptionsContext *o, const char *filename)
+ {
+-    InputFile *f;
++    FfmpegInputFile *f;
+     AVFormatContext *ic;
+     const AVInputFormat *file_iformat = NULL;
+     int err, i, ret;
+@@ -2006,8 +2006,8 @@ static OutputStream *new_video_stream(OptionsContext *o, AVFormatContext *oc, in
+             }
+ 
+             if (ost->source_index >= 0 && ost->vsync_method == VSYNC_CFR) {
+-                const InputStream *ist = input_streams[ost->source_index];
+-                const InputFile *ifile = input_files[ist->file_index];
++                const FfmpegInputStream *ist = input_streams[ost->source_index];
++                const FfmpegInputFile *ifile = input_files[ist->file_index];
+ 
+                 if (ifile->nb_streams == 1 && ifile->input_ts_offset == 0)
+                     ost->vsync_method = VSYNC_VSCFR;
+@@ -2103,7 +2103,7 @@ static OutputStream *new_audio_stream(OptionsContext *o, AVFormatContext *oc, in
+             AudioChannelMap *map = &o->audio_channel_maps[n];
+             if ((map->ofile_idx   == -1 || ost->file_index == map->ofile_idx) &&
+                 (map->ostream_idx == -1 || ost->st->index  == map->ostream_idx)) {
+-                InputStream *ist;
++                FfmpegInputStream *ist;
+ 
+                 if (map->channel_idx == -1) {
+                     ist = NULL;
+@@ -2216,7 +2216,7 @@ static int opt_streamid(void *optctx, const char *opt, const char *arg)
+     return 0;
+ }
+ 
+-static int copy_chapters(InputFile *ifile, OutputFile *ofile, AVFormatContext *os,
++static int copy_chapters(FfmpegInputFile *ifile, OutputFile *ofile, AVFormatContext *os,
+                          int copy_metadata)
+ {
+     AVFormatContext *is = ifile->ctx;
+@@ -2421,7 +2421,7 @@ static int open_output_file(OptionsContext *o, const char *filename)
+     int i, j, err;
+     OutputFile *of;
+     OutputStream *ost;
+-    InputStream  *ist;
++    FfmpegInputStream  *ist;
+     AVDictionary *unused_opts = NULL;
+     const AVDictionaryEntry *e = NULL;
+ 
+@@ -2497,7 +2497,7 @@ static int open_output_file(OptionsContext *o, const char *filename)
+             int best_score = 0, idx = -1;
+             int qcr = avformat_query_codec(oc->oformat, oc->oformat->video_codec, 0);
+             for (j = 0; j < nb_input_files; j++) {
+-                InputFile *ifile = input_files[j];
++                FfmpegInputFile *ifile = input_files[j];
+                 int file_best_score = 0, file_best_idx = -1;
+                 for (i = 0; i < ifile->nb_streams; i++) {
+                     int score;
+@@ -2534,7 +2534,7 @@ static int open_output_file(OptionsContext *o, const char *filename)
+         if (!o->audio_disable && av_guess_codec(oc->oformat, NULL, filename, NULL, AVMEDIA_TYPE_AUDIO) != AV_CODEC_ID_NONE) {
+             int best_score = 0, idx = -1;
+             for (j = 0; j < nb_input_files; j++) {
+-                InputFile *ifile = input_files[j];
++                FfmpegInputFile *ifile = input_files[j];
+                 int file_best_score = 0, file_best_idx = -1;
+                 for (i = 0; i < ifile->nb_streams; i++) {
+                     int score;
+@@ -2771,7 +2771,7 @@ loop_end:
+         OutputStream *ost = output_streams[i];
+ 
+         if (ost->encoding_needed && ost->source_index >= 0) {
+-            InputStream *ist = input_streams[ost->source_index];
++            FfmpegInputStream *ist = input_streams[ost->source_index];
+             ist->decoding_needed |= DECODING_FOR_OST;
+             ist->processing_needed = 1;
+ 
+@@ -2787,7 +2787,7 @@ loop_end:
+                 }
+             }
+         } else if (ost->stream_copy && ost->source_index >= 0) {
+-            InputStream *ist = input_streams[ost->source_index];
++            FfmpegInputStream *ist = input_streams[ost->source_index];
+             ist->processing_needed = 1;
+         }
+ 
+@@ -2906,7 +2906,7 @@ loop_end:
+     }
+     if (!o->metadata_streams_manual)
+         for (i = of->ost_index; i < nb_output_streams; i++) {
+-            InputStream *ist;
++            FfmpegInputStream *ist;
+             if (output_streams[i]->source_index < 0)         /* this is true e.g. for attached files */
+                 continue;
+             ist = input_streams[output_streams[i]->source_index];
+@@ -3430,7 +3430,7 @@ static int opt_filter_complex_script(void *optctx, const char *opt, const char *
+     return 0;
+ }
+ 
+-void show_help_default(const char *opt, const char *arg)
++void ffmpeg_show_help_default(const char *opt, const char *arg)
+ {
+     /* per-file options have at least one of those set */
+     const int per_file = OPT_SPEC | OPT_OFFSET | OPT_PERFILE;
+diff --git a/fftools/ffmpreg.c b/fftools/ffmpreg.c
+new file mode 100644
+index 0000000..cdc969b
+--- /dev/null
++++ b/fftools/ffmpreg.c
+@@ -0,0 +1,47 @@
++#include <stdio.h>
++#include <strings.h>
++#include "ffmpeg.h"
++#include "ffprobe.h"
++#include "cmdutils.h"
++
++enum Program {
++    UNSET,
++    FFMPEG,
++    FFPROBE
++};
++
++enum Program program;
++
++int program_birth_year;
++char *program_name;
++
++void show_help_default(const char *opt, const char *arg) {
++    switch (program) {
++    case FFMPEG:
++        ffmpeg_show_help_default(opt, arg);
++        return;
++    case FFPROBE:
++        ffprobe_show_help_default(opt, arg);
++        return;
++    default:
++        printf("invalid program: %d", program);
++        exit(1);
++    }
++}
++
++int main(int argc, char **argv) {
++    if (strncmp(argv[0], "ffmpeg", 6) == 0) {
++        program = FFMPEG;
++        program_name = "ffmpeg";
++        program_birth_year = 2000;
++        return ffmpeg_main(argc, argv);
++    } else if (strncmp(argv[0], "ffprobe", 7) == 0) {
++        program = FFPROBE;
++        program_name = "ffprobe";
++        program_birth_year = 2007;
++        return ffprobe_main(argc, argv);
++    } else {
++        printf("unknown program: %s\n", argv[0]);
++        return 1;
++    }
++}
+diff --git a/fftools/ffprobe.c b/fftools/ffprobe.c
+index 67db1ca..dde4335 100644
+--- a/fftools/ffprobe.c
++++ b/fftools/ffprobe.c
+@@ -63,6 +63,7 @@
+ #include "libavfilter/version.h"
+ #include "cmdutils.h"
+ #include "opt_common.h"
++#include "ffprobe.h"
+ 
+ #include "libavutil/thread.h"
+ 
+@@ -77,21 +78,21 @@
+ #  define pthread_mutex_unlock(a) do{}while(0)
+ #endif
+ 
+-typedef struct InputStream {
++typedef struct FfprobeInputStream {
+     AVStream *st;
+ 
+     AVCodecContext *dec_ctx;
+-} InputStream;
++} FfprobeInputStream;
+ 
+-typedef struct InputFile {
++typedef struct FfprobeInputFile {
+     AVFormatContext *fmt_ctx;
+ 
+-    InputStream *streams;
++    FfprobeInputStream *streams;
+     int       nb_streams;
+-} InputFile;
++} FfprobeInputFile;
+ 
+-const char program_name[] = "ffprobe";
+-const int program_birth_year = 2007;
++//const char program_name[] = "ffprobe";
++//const int program_birth_year = 2007;
+ 
+ static int do_bitexact = 0;
+ static int do_count_frames = 0;
+@@ -2473,7 +2474,7 @@ static int show_log(WriterContext *w, int section_ids, int section_id, int log_l
+     return 0;
+ }
+ 
+-static void show_packet(WriterContext *w, InputFile *ifile, AVPacket *pkt, int packet_idx)
++static void show_packet(WriterContext *w, FfprobeInputFile *ifile, AVPacket *pkt, int packet_idx)
+ {
+     char val_str[128];
+     AVStream *st = ifile->streams[pkt->stream_index].st;
+@@ -2704,7 +2705,7 @@ static void show_frame(WriterContext *w, AVFrame *frame, AVStream *stream,
+ }
+ 
+ static av_always_inline int process_frame(WriterContext *w,
+-                                          InputFile *ifile,
++                                          FfprobeInputFile *ifile,
+                                           AVFrame *frame, AVPacket *pkt,
+                                           int *packet_new)
+ {
+@@ -2790,7 +2791,7 @@ static void log_read_interval(const ReadInterval *interval, void *log_ctx, int l
+     av_log(log_ctx, log_level, "\n");
+ }
+ 
+-static int read_interval_packets(WriterContext *w, InputFile *ifile,
++static int read_interval_packets(WriterContext *w, FfprobeInputFile *ifile,
+                                  const ReadInterval *interval, int64_t *cur_ts)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+@@ -2901,7 +2902,7 @@ end:
+     return ret;
+ }
+ 
+-static int read_packets(WriterContext *w, InputFile *ifile)
++static int read_packets(WriterContext *w, FfprobeInputFile *ifile)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+     int i, ret = 0;
+@@ -2921,7 +2922,7 @@ static int read_packets(WriterContext *w, InputFile *ifile)
+     return ret;
+ }
+ 
+-static int show_stream(WriterContext *w, AVFormatContext *fmt_ctx, int stream_idx, InputStream *ist, int in_program)
++static int show_stream(WriterContext *w, AVFormatContext *fmt_ctx, int stream_idx, FfprobeInputStream *ist, int in_program)
+ {
+     AVStream *stream = ist->st;
+     AVCodecParameters *par;
+@@ -3142,7 +3143,7 @@ static int show_stream(WriterContext *w, AVFormatContext *fmt_ctx, int stream_id
+     return ret;
+ }
+ 
+-static int show_streams(WriterContext *w, InputFile *ifile)
++static int show_streams(WriterContext *w, FfprobeInputFile *ifile)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+     int i, ret = 0;
+@@ -3159,7 +3160,7 @@ static int show_streams(WriterContext *w, InputFile *ifile)
+     return ret;
+ }
+ 
+-static int show_program(WriterContext *w, InputFile *ifile, AVProgram *program)
++static int show_program(WriterContext *w, FfprobeInputFile *ifile, AVProgram *program)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+     int i, ret = 0;
+@@ -3190,7 +3191,7 @@ end:
+     return ret;
+ }
+ 
+-static int show_programs(WriterContext *w, InputFile *ifile)
++static int show_programs(WriterContext *w, FfprobeInputFile *ifile)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+     int i, ret = 0;
+@@ -3208,7 +3209,7 @@ static int show_programs(WriterContext *w, InputFile *ifile)
+     return ret;
+ }
+ 
+-static int show_chapters(WriterContext *w, InputFile *ifile)
++static int show_chapters(WriterContext *w, FfprobeInputFile *ifile)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+     int i, ret = 0;
+@@ -3233,7 +3234,7 @@ static int show_chapters(WriterContext *w, InputFile *ifile)
+     return ret;
+ }
+ 
+-static int show_format(WriterContext *w, InputFile *ifile)
++static int show_format(WriterContext *w, FfprobeInputFile *ifile)
+ {
+     AVFormatContext *fmt_ctx = ifile->fmt_ctx;
+     char val_str[128];
+@@ -3278,7 +3279,7 @@ static void show_error(WriterContext *w, int err)
+     writer_print_section_footer(w);
+ }
+ 
+-static int open_input_file(InputFile *ifile, const char *filename,
++static int open_input_file(FfprobeInputFile *ifile, const char *filename,
+                            const char *print_filename)
+ {
+     int err, i;
+@@ -3336,7 +3337,7 @@ static int open_input_file(InputFile *ifile, const char *filename,
+ 
+     /* bind a decoder to each input stream */
+     for (i = 0; i < fmt_ctx->nb_streams; i++) {
+-        InputStream *ist = &ifile->streams[i];
++        FfprobeInputStream *ist = &ifile->streams[i];
+         AVStream *stream = fmt_ctx->streams[i];
+         const AVCodec *codec;
+ 
+@@ -3395,7 +3396,7 @@ static int open_input_file(InputFile *ifile, const char *filename,
+     return 0;
+ }
+ 
+-static void close_input_file(InputFile *ifile)
++static void close_input_file(FfprobeInputFile *ifile)
+ {
+     int i;
+ 
+@@ -3412,7 +3413,7 @@ static void close_input_file(InputFile *ifile)
+ static int probe_file(WriterContext *wctx, const char *filename,
+                       const char *print_filename)
+ {
+-    InputFile ifile = { 0 };
++    FfprobeInputFile ifile = { 0 };
+     int ret, i;
+     int section_id;
+ 
+@@ -3742,7 +3743,7 @@ static int opt_print_filename(void *optctx, const char *opt, const char *arg)
+     return 0;
+ }
+ 
+-void show_help_default(const char *opt, const char *arg)
++void ffprobe_show_help_default(const char *opt, const char *arg)
+ {
+     av_log_set_callback(log_callback_help);
+     show_usage();
+@@ -4022,7 +4023,7 @@ static inline int check_section_show_entries(int section_id)
+             do_show_##varname = 1;                                      \
+     } while (0)
+ 
+-int main(int argc, char **argv)
++int ffprobe_main(int argc, char **argv)
+ {
+     const Writer *w;
+     WriterContext *wctx;
+diff --git a/fftools/ffprobe.h b/fftools/ffprobe.h
+new file mode 100644
+index 0000000..a74baa8
+--- /dev/null
++++ b/fftools/ffprobe.h
+@@ -0,0 +1,2 @@
++int ffprobe_main(int argc, char **argv);
++void ffprobe_show_help_default(const char *opt, const char *arg);
