@@ -1,9 +1,9 @@
-# Release (DESIGN.md section 17): runs GoReleaser for a `v*` tag and nothing else. It never runs on
-# pull requests. The release-please workflow creates the tag and the GitHub release with its notes,
-# then calls this workflow (workflow_call) with that tag; a `v*` tag pushed by hand starts it too
-# (push). Either way every job checks out the tag itself, never the ref that started the run, which
-# in a called workflow is main. This workflow builds, signs and uploads the files into that release
-# and publishes the Homebrew cask, Scoop manifest and winget pull request.
+# Release (DESIGN.md section 17): runs GoReleaser for a pushed `v*` tag and nothing else, the one
+# path to a release (M8). It never runs on pull requests. The release-please workflow creates the
+# tag, with RELEASE_PLEASE_TOKEN so that its push starts this workflow, and the GitHub release with
+# its notes; this workflow builds, signs and uploads the files into that release and publishes the
+# Homebrew cask, Scoop manifest and winget pull request. Every job checks out the tag by its full
+# ref, so that a branch of the same name is never checked out.
 #
 # Every secret is optional: a step whose secret is absent is skipped (see .goreleaser.yaml), so the
 # archives, packages, checksums, SBOMs, keyless cosign signature and provenance are produced even
@@ -14,42 +14,13 @@ name: release
 on:
   push:
     tags: ["v*"]
-  workflow_call:
-    inputs:
-      tag:
-        description: The v* tag to release, which release-please has just created
-        required: true
-        type: string
-    # Every secret this workflow reads, each optional: without it that signing or publishing step
-    # is skipped. release-please passes them by name (TestReleaseCallSecretsNamed).
-    secrets:
-      HOMEBREW_TAP_TOKEN:
-        required: false
-      SCOOP_BUCKET_TOKEN:
-        required: false
-      WINGET_TOKEN:
-        required: false
-      WINDOWS_SIGN_PFX_BASE64:
-        required: false
-      WINDOWS_SIGN_PASSWORD:
-        required: false
-      MACOS_SIGN_P12:
-        required: false
-      MACOS_SIGN_PASSWORD:
-        required: false
-      MACOS_NOTARY_ISSUER_ID:
-        required: false
-      MACOS_NOTARY_KEY_ID:
-        required: false
-      MACOS_NOTARY_KEY:
-        required: false
 
 permissions:
   contents: read
 
-# One run per tag, whichever trigger started it.
+# One run per tag.
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -58,15 +29,15 @@ jobs:
   verify:
     if: github.repository == 'platten/qrvideotransfer'
     runs-on: ubuntu-24.04
-    # The steps' limits, 125 + 5 + 20, and 10 for the checkout and Go setup.
-    timeout-minutes: 160
+    # The steps' limits, 5 + 125 + 5 + 20, and 10 for the checkout and Go setup.
+    timeout-minutes: 165
     permissions:
       contents: read
       checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ github.ref_name }}
           persist-credentials: false
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -74,17 +45,26 @@ jobs:
           go-version: "1.27.4"
           cache: false # a release builds from a clean cache
 
+      # The trigger's v* admits any tag starting with v; a release tag is v<major>.<minor>.<patch>,
+      # with an optional pre-release suffix, as release-please makes them (L3).
+      - name: Require a release tag
+        timeout-minutes: 5
+        run: go run ./tools/dev check-tag "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+
       # The tag's commit's `ci result`, ci.yml's one required check, must have succeeded (its
-      # latest attempt). release-please calls this workflow on the same push to main that starts
-      # ci, so the task waits while that check run is missing or running: up to 120 minutes, ci's
-      # longest job's limit (110) and the result job's (5) with a margin; a failure ends it at once.
+      # latest attempt, made by GitHub Actions). release-please's tag is pushed with the merge to
+      # main that starts ci, so the task waits while that check run is missing or running: up to
+      # 120 minutes, ci's longest job's limit (110) and the result job's (5) with a margin; any
+      # conclusion but success ends it at once.
       - name: Require the tag's ci result to have succeeded
         timeout-minutes: 125
         run: |
           commit=$(git rev-parse "refs/tags/${TAG}^{commit}")
           go run ./tools/dev ci-result -sha "$commit" -wait 120m
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ github.token }}
 
       # No pin may still be TO-BE-PINNED: the tool checksums in tools/dev, and the embedded
@@ -114,13 +94,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ github.ref_name }}
           persist-credentials: false
           fetch-depth: 0
 
       # Defence in depth: the control is the `v*` tag ruleset that limits who may create release
       # tags. This step only refuses a tag whose commit is not already on main. It reads the tag's
-      # commit: GITHUB_SHA is main's head when release-please calls this workflow.
+      # commit from the tag itself.
       - name: Check that the tagged commit is on main
         timeout-minutes: 5
         run: |
@@ -131,7 +111,7 @@ jobs:
             exit 1
           fi
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ github.ref_name }}
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -187,9 +167,8 @@ jobs:
         timeout-minutes: 45
         run: go run ./tools/dev release
         env:
-          # The tag released, whichever trigger started the run (GitHub's own ref is main when
-          # release-please calls this workflow).
-          GORELEASER_CURRENT_TAG: ${{ inputs.tag || github.ref_name }}
+          # The tag released, stated rather than left to GoReleaser's git describe.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
