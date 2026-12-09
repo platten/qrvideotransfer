@@ -149,8 +149,13 @@ func TestFfmpregPatchStepChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	if !regexp.MustCompile(`(?m)^patch -p1 --forward < /ffmpeg\.patch \|\| \{ echo '[^']+' >&2; exit 1; \}$`).MatchString(s) {
-		t.Error("build_ffmpeg.sh does not fail with a message when patch exits non-zero")
+	// No fuzz and no backup files (review addendum A1): patch may not apply a hunk with fuzz, as git
+	// apply would not have, and any reject or backup file left behind fails the build.
+	if !regexp.MustCompile(`(?m)^patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < /ffmpeg\.patch \|\| \{ echo '[^']+' >&2; exit 1; \}$`).MatchString(s) {
+		t.Error("build_ffmpeg.sh does not apply the patch with --fuzz=0 --no-backup-if-mismatch, failing with a message when patch exits non-zero")
+	}
+	if !regexp.MustCompile(`(?m)^\[ -z "\$\(find \. -name '\*\.rej' -o -name '\*\.orig'\)" \] \|\| \{ echo '[^']+' >&2; exit 1; \}$`).MatchString(s) {
+		t.Error("build_ffmpeg.sh does not fail on a *.rej or *.orig file left by patch")
 	}
 	for _, f := range created {
 		re := `(?m)^\[ -f ` + regexp.QuoteMeta(f) + ` \] \|\| \{ echo '[^']+' >&2; exit 1; \}$`
