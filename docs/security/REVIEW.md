@@ -10,7 +10,8 @@ with its whole package and whether the reviewer has confirmed the fix.
 
 Severities are the designer's (SECURITY.md section 10). Reviewer identifiers: R1 to R6 for the six
 surfaces in the order of section 10's list (R4 is stream to files), RA for the whole-tree review;
-M1 and M2 are the designer's names for the two medium findings. "CLI PR M1", "CLI PR L1" and
+M1 to M4 are the designer's names for four of the medium findings; the mapping table below gives
+each row's original numbers. "CLI PR M1", "CLI PR L1" and
 "CLI PR N1" are findings of the CLI fix pull request's own independent review and re-review, named
 apart from the review's M1.
 
@@ -34,7 +35,7 @@ be traced:
 | R6 F9, R6 F10 | their own rows |
 | R6 F11 (release-please token), R6 F12 (goreleaser-action hash), R6 F13 (release signer identity), RA's "release.yml runs no tests" | "Deferred to M8" |
 | R1 F2, R2 F1, R2 F2, R3 F1 to F3, R4 F3, R5 F1 to F5, RA F3 | their own identifiers |
-| R1 S1 to S3, R3 S1, R4's macOS mode-0 case | "Suspicions" |
+| R1 S1 to S3, R3 S1, R4's macOS mode-0 case, a temporary folder left behind (R1, unnumbered) | "Suspicions" |
 | R5's warning-code nit | DESIGN.md section 19 |
 
 ## Findings

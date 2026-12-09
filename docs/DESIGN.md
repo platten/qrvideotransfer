@@ -4033,7 +4033,9 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
      ```
 
      It is the second recurrence of the flake quarantined at M5's exit (M8, "The setup-script
-     test's flake"), now on main at a5dcf31. The machine was not fully quiet: two reviewers' short
+     test's flake"), now on main at a5dcf31: the third failure under sh in a long run, each a
+     watchdog's sleep outliving `bounded` (the one dash failure on CI, a `tmp.*` folder in the
+     marker folder's place, may be a different fault). The machine was not fully quiet: two reviewers' short
      test runs overlapped the run. No M7 change touched `setup.sh` or the test. By the designer's
      ruling the step counts as passed with the failure recorded; it was not rerun. Per package:
 
@@ -4056,13 +4058,15 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
      `internal/frame` 12 s, `internal/modem` 1 s, `internal/payload` 110 s, `internal/prng` 1 s,
      `internal/render` 17 s, `internal/vision` 279 s, `spikes/pattern` 73 s, `tools/dev` 39 s; in
      the isolated part, the root package 62 s, `internal/pipeline` 126 s and `internal/video` 308 s.
-  3. **The coverage gate passed:** every package at least 95%. The lowest: `internal/fec/rs`
+  3. **The coverage gate passed:** every gated package at least 95% (`tools/dev`,
+     `spikes/pattern` and `cmd/qrvt` are not gated). The lowest: `internal/fec/rs`
      95.5%, `internal/payload` 95.6%, `errors.go` 95.8%, `internal/pipeline` 95.8%, `qrvt.go`
      96.6%, `convert.go` 96.8% and `internal/video` 97.0%.
   4. **Lint** reported 0 issues with both tag sets, and **check-workflows** 6 files ok. Lint and
      the tool tasks ran with a scratch GOBIN.
-  5. **The platform pass** is this pull request's own `-full` at its head.
-     -full at <head>: (to be filled)
+  5. **The platform pass** is this pull request's own `-full`: `go run ./tools/dev platforms
+     -full` at e27753e passed, 0 failed, 0 interrupted, 0 not run, 1 CI-only, in 1 h 31 min (the
+     linux/arm64 leg 1 h 2 min). The only commit after it changes docs and one test comment.
   6. **The REVIEW.md check, by an independent reviewer.** No finding is HIGH. The ten MEDIUM rows
      hold: their tests exist, their fix commits are on main, and the documents agree. Spot checks
      failed on revert as expected: M4 with `scan.go`'s Info and per-capture checks disabled, M2
@@ -4075,9 +4079,10 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
      `video`, `frame`, `fec` and `pipeline` constants), `TestManifestLimits` and
      `TestPayloadLimitsMatch`, `TestMaxDecodeGridCells` and `TestGridLimitError`,
      `TestSkipPictures`' 10,000 literal, `TestWorkerCacheDocumented` and
-     `TestCostBoundsDocumented`. The unexported limits are not pinned and go on M8's tidy list
+     `TestCostBoundsDocumented`. The limits not pinned go on M8's tidy list: the unexported ones
      (path depth; the grid stage's 600 B and 16 MiB; `fastMaxPixels` and `fastMaxDPB`; the vision
-     workers' sentence). Section 9.5's legal-manifest item is `TestDeepManifestResources`.
+     workers' sentence) and two exported ones that exist only under the `unsandboxedhevc` tag, which
+     the root test cannot reach (`video.FastPathCopySize`, `video.FastPathPictureTime`). Section 9.5's legal-manifest item is `TestDeepManifestResources`.
   8. **Section 9's test plan across the three systems.** Every section 9 test that can run on a
      system runs there in CI and passes, with these exceptions:
      - *Long only* (no CI job sets `QRVT_LONG_TESTS`): `TestInspectNoiseResources`,
@@ -4182,11 +4187,18 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `TestTamperedStreamEndToEnd` and `TestInterleavedSessions`, and `TestFoldersWorstCaseLong`),
   which at M7's exit ran only in the combined long run on the development machine, on Linux; and
   decide whether they run on Linux alone or on all three systems.
-- **M8 tidy: pin the unexported limits of SECURITY.md section 5 (from M7's exit).**
-  `TestLimitsDocumented` reads back the exported ones; these are stated but not read back against
-  the code: the path depth (64 components); the grid stage's 600 bytes a data cell and 16 MiB;
-  `fastMaxPixels` and `fastMaxDPB` (7680 x 4320 and 6 pictures, under the `unsandboxedhevc` tag);
-  and the vision workers' sentence (640 MiB, about 6 x width x height and 4 MiB a worker).
+- **M8 tidy: pin the unpinned limits of SECURITY.md section 5 (from M7's exit).**
+  `TestLimitsDocumented` reads back the exported limits the root package can reach; these are
+  stated but not read back against the code: the unexported path depth (64 components); the grid
+  stage's 600 bytes a data cell and 16 MiB; `fastMaxPixels` and `fastMaxDPB` (7680 x 4320 and 6
+  pictures, under the `unsandboxedhevc` tag); the vision workers' sentence (640 MiB, about 6 x
+  width x height and 4 MiB a worker); and the exported `video.FastPathCopySize` (twice the input
+  plus 64 MiB) and `video.FastPathPictureTime` (10 s), which exist only under the
+  `unsandboxedhevc` tag, so the root test cannot reach them (a tagged test in `internal/video`
+  could).
+- **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
+  `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
+  brand in the instructions for what to record.
 - **Should `checkSPS` also compare the declared size with the probe? (a question, from M7's
   exit).** The fast path's parameter-set check holds a sequence parameter set's size to the limits
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
@@ -4239,9 +4251,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   to the always-on suite. **Recurred at M7's exit (a5dcf31, 2026-12-08)**, under sh in the
   combined long run (M7, "M7's exit"): "a watchdog's sleep 71530390 outlived bounded by 5 s".
   It has now failed three times in long runs under sh, each with a watchdog's sleep outliving
-  `bounded`, and once under dash on CI (a `tmp.*` folder in the marker folder's place, above),
-  which makes a small real defect in `setup.sh` more likely
-  than a pure test-timing flake. **M8 resolves it before the release candidate:** find the cause
+  `bounded`, which makes a small real defect in `setup.sh` more likely than a pure test-timing
+  flake. It also failed once under dash on CI, differently (a `tmp.*` folder in the marker
+  folder's place, above), which may be a different fault. **M8 resolves it before the release candidate:** find the cause
   and fix the script, or show that the test is wrong and fix the test.
 - **The other packages' race step keeps growing (2026-11-30).** Beside the nightly-job work: on
   macos-26-intel "Race tests, other packages" took 9m36s, 11m48s and 12m04s in three recent runs,
