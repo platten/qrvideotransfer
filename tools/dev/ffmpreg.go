@@ -82,6 +82,18 @@ func realPath(path string) (string, error) {
 // dir inside root, and prints "<name> <url> sha256=<hex> size=<bytes>" for each to w. delay is the
 // retry back-off.
 func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w io.Writer, delay time.Duration) error {
+	return fetchPinnedTarballsOnly(c, pins, nil, dir, root, w, delay)
+}
+
+// fetchPinnedTarballsOnly is fetchPinnedTarballs over the downloads named in only (all when it is
+// empty). A download whose pin is already recorded is compared with it: "<name> pin=<hex> match" or
+// "MISMATCH", which fails the task.
+func fetchPinnedTarballsOnly(c *http.Client, pins []ffmpregPin, only []string, dir, root string, w io.Writer, delay time.Duration) error {
+	for _, n := range only {
+		if !slices.ContainsFunc(pins, func(p ffmpregPin) bool { return p.name == n && p.kind == "file" }) {
+			return fmt.Errorf("-only %s: no download of that name in the pins", n)
+		}
+	}
 	if dir == "" {
 		return errors.New("-dir is required: a folder outside the repository to download into")
 	}
@@ -111,7 +123,7 @@ func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w 
 	}
 	var mismatched []string
 	for _, p := range pins {
-		if p.kind != "file" {
+		if p.kind != "file" || (len(only) > 0 && !slices.Contains(only, p.name)) {
 			continue
 		}
 		b, sum, err := fetchHashed(c, p.url, delay)
@@ -123,6 +135,16 @@ func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w 
 		}
 		if _, err := fmt.Fprintf(w, "%s %s sha256=%s size=%d\n", p.name, p.url, sum, len(b)); err != nil {
 			return err
+		}
+		if p.pin != unpinnedPin {
+			verdict := "match"
+			if p.pin != sum {
+				verdict = "MISMATCH"
+				mismatched = append(mismatched, p.name)
+			}
+			if _, err := fmt.Fprintf(w, "%s pin=%s %s\n", p.name, p.pin, verdict); err != nil {
+				return err
+			}
 		}
 		if p.checksum == "" {
 			continue
@@ -141,10 +163,14 @@ func fetchPinnedTarballs(c *http.Client, pins []ffmpregPin, dir, root string, w 
 		}
 	}
 	if len(mismatched) > 0 {
-		return fmt.Errorf("the SHA-256 of %s differs from upstream's published checksum", strings.Join(mismatched, ", "))
+		return fmt.Errorf("the SHA-256 of %s differs from its pin or upstream's published checksum", strings.Join(mismatched, ", "))
 	}
 	return nil
 }
+
+// unpinnedPin is the placeholder of a pin not yet recorded (toBePinned, as tools/dev's checks
+// spell it).
+const unpinnedPin = toBePinned
 
 // upstreamSHA256 fetches a published checksum file with fetchCapped, refusing one over
 // maxChecksums, and returns its first SHA-256: the first word that is 64 hex digits, lower-cased.
@@ -286,6 +312,7 @@ func ffmpregPinsTask(args []string) error {
 	fs := newFlags("ffmpreg-pins")
 	dir := fs.String("dir", "", "folder outside the repository to download into (required)")
 	gitInputs := fs.String("git", "", "comma-separated git inputs to fetch at their pinned commits into -dir/<name>, instead of the downloads")
+	only := fs.String("only", "", "comma-separated downloads to fetch (default every download)")
 	_ = fs.Parse(args) // ExitOnError: never returns an error
 	root, err := moduleRoot()
 	if err != nil {
@@ -302,5 +329,9 @@ func ffmpregPinsTask(args []string) error {
 	if *gitInputs != "" {
 		return fetchPinnedGit(pins, strings.Split(*gitInputs, ","), *dir, root, os.Stdout, httpsOnly)
 	}
-	return fetchPinnedTarballs(&http.Client{Timeout: 10 * time.Minute}, pins, *dir, root, os.Stdout, 5*time.Second)
+	var names []string
+	if *only != "" {
+		names = strings.Split(*only, ",")
+	}
+	return fetchPinnedTarballsOnly(&http.Client{Timeout: 10 * time.Minute}, pins, names, *dir, root, os.Stdout, 5*time.Second)
 }

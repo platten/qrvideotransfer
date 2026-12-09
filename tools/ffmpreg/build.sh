@@ -66,7 +66,7 @@ mkdir "$work/context"
 cp "$here/Dockerfile" "$here/environ" "$here/ffmpeg.patch" "$here/install_binaryen.sh" \
     "$here"/build_*.sh "$work/context/"
 mkdir "$work/context/sources"
-for name in binaryen zlib png x264 webp lame opus vpx aom ffmpeg; do
+for name in binaryen zlib png x264 webp lame opus opus-model vpx aom ffmpeg; do
     if [ -e "$src/$name.tar.gz" ]; then
         cp "$src/$name.tar.gz" "$work/context/sources/"
     else

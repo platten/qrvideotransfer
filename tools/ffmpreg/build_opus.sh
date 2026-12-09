@@ -11,6 +11,11 @@ REPO='https://github.com/xiph/opus'; TAG='v1.6.1'
 cp -R /sources/opus /opus
 cd /opus
 
+# (qrvt: autogen.sh's dnn/download_model.sh downloads this model
+# unless it is already here; the file pinned in tools/ffmpreg/pins
+# as opus-model, at the SHA-256 autogen.sh names, is put in place)
+cp /sources/opus-model.tar.gz /opus/opus_data-a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e.tar.gz
+
 # Gen scripts.
 ./autogen.sh
 

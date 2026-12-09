@@ -31,7 +31,7 @@ func TestFfmpregPinsTask(t *testing.T) {
 	pins := "img image v1 example.org/img sha256:" + unpinned + " waits on the owner\n" +
 		"a file 1 " + srv.URL + "/a.tar.gz " + unpinned + " first fetch, no upstream checksum\n" +
 		"src git-tag v1 " + srv.URL + "/src.git " + unpinned + "\n" +
-		"lame file 4.0 " + srv.URL + "/lame/download " + strings.Repeat("0", 64) + " first fetch, no upstream checksum\n"
+		"lame file 4.0 " + srv.URL + "/lame/download " + unpinned + " first fetch, no upstream checksum\n"
 	p, err := parsePins([]byte(pins))
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,54 @@ func TestFfmpregPinsUpstreamChecksum(t *testing.T) {
 	}
 }
 
-// TestFetchHashed:fetchHashed returns the body and its SHA-256, with fetchVerified's size cap, and
+// TestFfmpregPinsOnlyAndPin: -only limits the downloads fetched to those named; a download whose
+// pin is already recorded (a hash upstream names, such as opus's model) is compared with it, printing
+// "<name> pin=<hex> match" or "MISMATCH", and a mismatch fails the task.
+func TestFfmpregPinsOnlyAndPin(t *testing.T) {
+	body := []byte("model")
+	sum := fmt.Sprintf("%x", sha256.Sum256(body))
+	var got []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Path)
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		name, pin, want string
+		ok              bool
+	}{
+		{"match", sum, "m pin=" + sum + " match\n", true},
+		{"mismatch", strings.Repeat("cd", 32), "m pin=" + strings.Repeat("cd", 32) + " MISMATCH\n", false},
+		{"placeholder", unpinned, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got = nil
+			p, err := parsePins([]byte("big file 1 " + srv.URL + "/big.tar.gz " + unpinned + " first fetch, no upstream checksum\n" +
+				"m file 1 " + srv.URL + "/m.tar.gz " + c.pin + " hash named upstream\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			err = fetchPinnedTarballsOnly(srv.Client(), p, []string{"m"}, t.TempDir(), t.TempDir(), &out, 0)
+			if (err == nil) != c.ok {
+				t.Errorf("error %v, want success %v", err, c.ok)
+			}
+			first := fmt.Sprintf("m %s/m.tar.gz sha256=%s size=%d\n", srv.URL, sum, len(body))
+			if out.String() != first+c.want {
+				t.Errorf("printed:\n%s\nwant:\n%s", out.String(), first+c.want)
+			}
+			if strings.Join(got, ",") != "/m.tar.gz" {
+				t.Errorf("fetched %q, want /m.tar.gz only", got)
+			}
+		})
+	}
+	p, _ := parsePins([]byte("m file 1 " + srv.URL + "/m.tar.gz " + unpinned + " x\n"))
+	if err := fetchPinnedTarballsOnly(srv.Client(), p, []string{"zz"}, t.TempDir(), t.TempDir(), &strings.Builder{}, 0); err == nil {
+		t.Error("-only naming no download was accepted")
+	}
+}
+
+// TestFetchHashed: fetchHashed returns the body and its SHA-256, with fetchVerified's size cap, and
 // fetchVerified still refuses a body whose SHA-256 is not the pinned one.
 func TestFetchHashed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("body")) }))

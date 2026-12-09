@@ -188,12 +188,13 @@ func ciResultTask(args []string) error {
 	return waitCIResult(fetch, *sha, *wait, *every, time.Sleep)
 }
 
-// ffmpregPins is the file of the embedded ffmpeg's source pins, which M8's next pull request adds;
-// until then it is absent, and check-pins reads only the tool pins.
+// ffmpregPins is the file of the embedded ffmpeg's source pins (M8's PR 2c); without it check-pins
+// reads only the tool pins.
 const ffmpregPins = "tools/ffmpreg/pins"
 
-// checkPins refuses while any pin is still the placeholder TO-BE-PINNED: a line of the file
-// pinsFile, when it exists, or a checksum of ts. An absent file passes.
+// checkPins refuses while any pin is still the placeholder TO-BE-PINNED: an entry of the file
+// pinsFile, when it exists (the part of a line before any # comment), or a checksum of ts. An
+// absent file passes.
 func checkPins(pinsFile string, ts []tool) error {
 	left := toolPlaceholders(ts)
 	f, err := os.Open(pinsFile)
@@ -205,7 +206,8 @@ func checkPins(pinsFile string, ts []tool) error {
 		defer func() { _ = f.Close() }()
 		s := bufio.NewScanner(f)
 		for n := 1; s.Scan(); n++ {
-			if strings.Contains(s.Text(), toBePinned) {
+			entry, _, _ := strings.Cut(s.Text(), "#") // a comment may name the placeholder
+			if strings.Contains(entry, toBePinned) {
 				left = append(left, fmt.Sprintf("%s line %d: %s", pinsFile, n, strings.TrimSpace(s.Text())))
 			}
 		}

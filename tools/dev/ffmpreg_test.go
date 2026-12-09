@@ -23,7 +23,7 @@ var ffmpregDir = filepath.Join("..", "ffmpreg")
 
 // ffmpregInputs are the inputs of go-ffmpreg v0.6.22's build, which tools/ffmpreg keeps whole: the
 // base image, binaryen, and the libraries its build scripts build (DESIGN.md section 12).
-var ffmpregInputs = []string{"aom", "binaryen", "ffmpeg", "lame", "opus", "png", "vpx", "wasi-sdk", "webp", "x264", "zlib"}
+var ffmpregInputs = []string{"aom", "binaryen", "ffmpeg", "lame", "opus", "opus-model", "png", "vpx", "wasi-sdk", "webp", "x264", "zlib"}
 
 // pin is one entry of tools/ffmpreg/pins.
 type pin = ffmpregPin
@@ -62,17 +62,110 @@ func TestParsePins(t *testing.T) {
 // TestFfmpregSourcesPinned: every source is pinned (recorded on 2026-12-09); only the base image's
 // digest may still be the placeholder, while it waits on the owner's answer about container
 // builds. A filled git-tag pin's note names its tag as a peeled commit, and a filled download's
-// note gives its size.
+// note gives its size, or says it is not yet fetched (a hash named by upstream, pinned before the
+// first fetch). opus's autogen.sh downloads a model unless it is already in place: it is pinned as
+// opus-model, at the hash opus names, and build_opus.sh puts it where download_model.sh looks for
+// it before autogen.sh runs.
 func TestFfmpregSourcesPinned(t *testing.T) {
-	for _, p := range readPins(t) {
+	pins := readPins(t)
+	for _, p := range pins {
 		switch {
 		case p.kind == "image":
 		case strings.Contains(p.pin, unpinned):
 			t.Errorf("pins line %d: %s is still %s", p.line, p.name, unpinned)
 		case p.kind == "git-tag" && !strings.Contains(p.note, "tag "+p.version+", peeled commit"):
 			t.Errorf("pins line %d: %s's note %q does not name tag %s as a peeled commit", p.line, p.name, p.note, p.version)
-		case p.kind == "file" && !regexp.MustCompile(`\bsize \d+ bytes\b`).MatchString(p.note):
+		case p.kind == "file" && !regexp.MustCompile(`\bsize \d+ bytes\b|not yet fetched`).MatchString(p.note):
 			t.Errorf("pins line %d: %s's note %q gives no size", p.line, p.name, p.note)
+		}
+	}
+	i := slices.IndexFunc(pins, func(p pin) bool { return p.name == "opus-model" })
+	if i < 0 {
+		t.Fatal("pins has no opus-model: opus's autogen.sh would download its model in the build")
+	}
+	m := pins[i]
+	if m.kind != "file" || m.url != "https://media.xiph.org/opus/models/opus_data-"+m.pin+".tar.gz" ||
+		!strings.Contains(m.note, "hash named by opus v1.6.1's autogen.sh:12") {
+		t.Errorf("opus-model is %+v; want the file opus v1.6.1's autogen.sh names, at its hash", m)
+	}
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "build_opus.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	cp := strings.Index(s, "cp /sources/opus-model.tar.gz /opus/opus_data-"+m.pin+".tar.gz\n")
+	if gen := strings.Index(s, "./autogen.sh"); cp < 0 || gen < 0 || cp > gen {
+		t.Errorf("build_opus.sh does not copy /sources/opus-model.tar.gz to /opus/opus_data-%s.tar.gz before ./autogen.sh", m.pin)
+	}
+}
+
+// TestCheckPinsSkipsComments: check-pins reads tools/ffmpreg/pins' entries, not its comments: a
+// comment naming the placeholder does not refuse a release, while an entry still holding it does.
+func TestCheckPinsSkipsComments(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "pins")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# A pin not yet recorded is the placeholder " + unpinned + ".\n" +
+		"a file 1 https://x/a.tgz " + strings.Repeat("0", 64) + " note # " + unpinned + " in a trailing comment\n")
+	if err := checkPins(p, nil); err != nil {
+		t.Errorf("comments naming the placeholder refused: %v", err)
+	}
+	write("# head\nb git-tag v1 https://x/b " + unpinned + " tag v1\n")
+	if err := checkPins(p, nil); err == nil || !strings.Contains(err.Error(), "line 2") {
+		t.Errorf("an entry holding the placeholder gave %v, want a refusal naming line 2", err)
+	}
+}
+
+// networkTool is a call of a tool that reaches the network, in any form: a word wget, curl or git
+// anywhere in a line's code, so that "git -c k=v clone" and "$(command -v curl)" are found too.
+var networkTool = regexp.MustCompile(`(^|[^A-Za-z0-9_.-])(wget|curl|git)($|[^A-Za-z0-9_-])`)
+
+// TestFfmpregBuildScriptsNoNetworkTools: no script that runs in the build container (build_*.sh,
+// install_binaryen.sh, environ) calls wget, curl or git, in any form; every source is copied from
+// /sources, fetched and checked before the build. The host-side build.sh and fetch-sources.sh are
+// the only scripts that fetch.
+func TestFfmpregBuildScriptsNoNetworkTools(t *testing.T) {
+	for line, want := range map[string]bool{
+		"git clone x":                    true,
+		"    git -c k=v clone x":         true,
+		"git apply /ffmpeg.patch":        true,
+		"x=$(command -v curl) && $x u":   true,
+		"wget -O f u":                    true,
+		"/usr/bin/git fetch":             true,
+		"REPO='https://github.com/a/b'":  false,
+		"cp -R /sources/x264 /x264":      false,
+		"echo digit gitlab .git legit":   false,
+		"merge_archives /vendor/lib/x.a": false,
+	} {
+		if got := networkTool.MatchString(line); got != want {
+			t.Errorf("%q: network tool %v, want %v", line, got, want)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(ffmpregDir, "*.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, filepath.Join(ffmpregDir, "environ"))
+	for _, f := range files {
+		if n := filepath.Base(f); n == "build.sh" || n == "fetch-sources.sh" {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, l := range lines(b) {
+			code := l
+			if j := strings.Index(code, "#"); j >= 0 && !strings.HasPrefix(strings.TrimSpace(code), "#!") {
+				code = code[:j]
+			}
+			if networkTool.MatchString(code) {
+				t.Errorf("%s line %d calls a network tool in the build: %s", filepath.Base(f), i+1, strings.TrimSpace(l))
+			}
 		}
 	}
 }

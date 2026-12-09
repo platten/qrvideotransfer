@@ -31,7 +31,8 @@ ${WASI_SYSROOT}/lib/wasm32-wasip1/crt1-command.o)
 export PKG_CONFIG_PATH='/vendor/lib/pkgconfig'
 
 # Apply our own changes
-git apply /ffmpeg.patch
+# (qrvt: with patch, not git apply, so that no build script runs git)
+patch -p1 --forward < /ffmpeg.patch
 
 # Configure build parameters
 ./configure --cc="$CC" \

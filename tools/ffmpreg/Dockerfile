@@ -17,7 +17,8 @@ RUN set -x; \
                        pkg-config \
                        cmake \
                        wget \
-                       libncurses-dev
+                       libncurses-dev \
+                       patch
 
 # Copy over
 # scripts, and the pinned sources.
