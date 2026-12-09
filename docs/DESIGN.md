@@ -1162,8 +1162,7 @@ budget-class camera were not filmed and are not verified on real footage.
   `internal/video` an encoder writes an MP4 (`-use_editlist 0`) or, for a run, an H.264 elementary
   stream (`.h264`) whose `Close` refuses an odd frame count (`ErrOddRun`); `Concat` wraps the runs
   into the MP4 with `-c copy`. The caller builds the `yuv420p` planes; input and output are tagged
-  BT.709 limited range, so ffmpeg converts nothing. `--hdr` (outside version 1, not built) would
-  use 10-bit input, encoded as High 10.
+  BT.709 limited range, so ffmpeg converts nothing.
 - **Reading.** Each worker decodes its own time slice to raw frames, without auto-rotation, brightness
   only for grey modes. Captures identify themselves, so slices overlap freely and order does not matter.
   Every codec, HEVC included, is decoded by the embedded engine inside the sandbox. That is the
@@ -1464,7 +1463,6 @@ qrvt profiles | version | completion | man
 | `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids") |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
-| `--hdr` | encode | off | Experimental 10-bit output; replaces `--mode`, and giving both is an error. Not built (`ErrNotImplemented`), outside v1 |
 | `--protection` | encode | `normal` | `fast`, `normal` or `robust` |
 | `--parity` | encode | `20` | Parity shards as a percentage of data shards, 5-100 |
 | `--cell` | encode | `4` | Cell size in pixels: 4, 8, 12 or 16. The video size is reduced to a multiple of it, and the size used is reported |
@@ -1477,13 +1475,17 @@ qrvt profiles | version | completion | man
 | `--max-size` | decode | 16 GiB | Largest total size that may be unpacked, with a unit: `B`, `K`/`KiB`, `M`/`MiB`, `G`/`GiB`, `T`/`TiB` (binary) or `kB`, `MB`, `GB`, `TB` (decimal) |
 | `--max-entries` | decode | 100,000 (`DefaultMaxEntries`), with a manifest of at most 6,710,886 bytes (`DefaultMaxManifestBytes`, 64 MiB / 10) | Largest number of manifest entries that may be unpacked, 1-1,000,000; the manifest may then hold N x 64 MiB / 1,000,000 bytes, rounded down, at most 64 MiB. A manifest over either limit fails with guidance naming this flag, unless the limits are already the format limits, which nothing raises. The size limit usually binds before the entry limit: a manifest entry takes about 150 bytes plus its path, so about 40,000 typical entries fit at the defaults (the widest manifest measured at them, empty files with names of one to four characters, held 43,026). The flag reaches extraction in M3, through the pipeline, which passes it to `internal/payload` as `UnpackOptions.MaxEntries` |
 | `--overwrite` | decode | off | Allow existing files in the output folder to be replaced |
-| `--state-dir` | decode | none | Keep progress for resuming and merging. Not built (`ErrNotImplemented`), outside v1 |
 | `--report` | decode | none | Write a JSON report of the decode |
 | `--ffmpeg` | all | `embedded` | `embedded`, `system` (`ffmpeg` and `ffprobe` from `PATH`) or the path of an `ffmpeg` (its `ffprobe` beside it, else from `PATH`). `system` and a path run outside the sandbox: for recordings the user made themselves. The help text says both |
 | HEVC fast-path flag `--unsandboxed-hevc` | decode, inspect, calibrate read | off | Decode HEVC with the pure-Go `gen2brain/h265` (section 12). For recordings the user made themselves; it runs outside the sandbox, and its memory is not bounded against a crafted stream. The help text says all three. Present only in builds with the `unsandboxedhevc` tag until the decoder's assembly can be excluded; other builds refuse it |
 | `--jobs` | all | CPU count | Worker count, 0-1024; 0 is the CPU count, reduced to fit memory |
 | `--json`, `--plain`, `--quiet`, `--verbose` | all | | Output style. `--json` excludes `--plain` and `--quiet`; `--quiet` excludes `--verbose` |
 
+- **Not in version 1 (M8).** Eight greys in a 10-bit video and a decode's state folder for
+  resuming are not built. The command line no longer offers them: `encode --hdr` and
+  `decode --state-dir` are unknown flags (exit 2), in no help text, man page or `qrvt profiles`.
+  The root API keeps `Gray8` and `DecodeOptions.StateDir`, which it refuses with
+  `ErrNotImplemented`.
 - **Dashboard.** Built with Charm v2 (bubbletea, bubbles, lipgloss): source, video and signal panels, one
   bar per stage, rate and time remaining, and on decode a block map that fills in. When output is not a
   terminal it prints plain lines; `--json` prints one JSON event per line. Plain progress lines and
