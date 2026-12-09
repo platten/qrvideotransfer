@@ -4119,6 +4119,38 @@ removed from help or reported as not available, whichever is additive and safe; 
 statement of the tested range, up to about 19 MiB on a real phone and larger only by simulation or
 loopback; and the measured decode time ("4K decode time on real recordings", after v1).
 
+- **Done: M8's code tidies (M8's third pull request).** Five tidy items from M7, each with its test; no
+  FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
+  (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as
+  `TestLimitsDocumented` reads the exported ones (0444d41): `TestPathDepthDocumented`
+  (`internal/payload`, the 64-component path depth in its row and in "Extraction work");
+  `TestMemoryModelDocumented` (`internal/pipeline`: the vision workers' half of 640 MiB at 6 x
+  width x height bytes and 4 MiB each, the 6 workers at 3840 x 2160 and 1 at 7680 x 4320, and the
+  grid stage's 640 MiB, 600 bytes a data cell and 16 MiB); `TestFastPathLimitsDocumented`
+  (`internal/video` under the `unsandboxedhevc` tag: `fastMaxPixels`, 7680 x 4320, `fastMaxDPB`,
+  6, `video.FastPathCopySize`, 64 MiB, and `video.FastPathPictureTime`, 10 s). Each failed with
+  its documented number changed. (2) **The figures derived from the vision workers' 96 MiB cache
+  are checked** (673cee2): `TestWorkerCacheDocumented` checks section 5's 576 MiB (the 4K
+  decode's workers times the 96), 480 MiB (those workers times the 79.6 MiB measured, to 10 MiB)
+  and 560 MiB (16 workers, which `decodeWorkers` allows at 1920 x 1080, times the 35 MiB
+  measured), and section 9.5's 40 MiB (half the 79.6, to 10 MiB), 240 MiB (the 4K workers times
+  40) and about 2.1 GiB (the 1,917 MiB measured with a full store at the grid-cell limit plus the
+  240, to a tenth of a GiB, the same figure in sections 5 and 9.5). The 79.6 and 35 MiB and the
+  1,917 MiB are measurements, not derivable from the 96 MiB: the test reads them as stated, holds
+  each worker figure within the 96 and checks what is derived from them. (3) **`FuzzViterbi`**
+  (`internal/fec/conv`, 7653e32): arbitrary soft bits, odd lengths included; no panic, len/2
+  output bits, each 0 or 1, the last 6 zero, and the decoded message's clean code decodes back to
+  it; a committed seed corpus of 4 entries, 296 bytes, within the budget of section 9.1 (no budget
+  change). It failed on every non-empty seed with the traceback started from a state other than
+  0. (4) **`checkReport`'s unreachable case is gone** (ab14ce5, c909d38): `payload.ResolveBeside`
+  returns `ErrInsideFolder` or `ErrNotAFileName` only, so every error but the first is now refused
+  as naming no file, with the same text, wrapping the resolver's error (additive: `errors.Is`
+  now also finds `payload.ErrNotAFileName`); the third case, which returned any other resolver
+  error unwrapped, is gone, and a new resolver error is still refused
+  (`TestCheckReportResolveErrors`). (5) **One rune-boundary cut** (4540926, 35e572a):
+  `video.QuoteCodec` quotes a codec name cut to 32 bytes on a character boundary, used by the
+  root's `quoteCodec` and the command line's `codecGuidance` (`TestQuoteCodec`; the codec tests
+  unchanged).
 - **Performance, noted and not tuned (from M7's measurements, designer's ruling).** An ordinary
   4K-preset recording that falls short takes 112 s and grows the heap by 1.3 GiB (1,294 MiB); the
   LDPC decoder runs serially on the decode's goroutine (0.5 to 0.56 ms a failing codeword, 4 x (C -
@@ -4162,9 +4194,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   which process the sampler read in a failing run (for example by logging the sampled pid's
   executable and parent beside the figure), then fix the sampler and assert the bound under race
   again.
-- **M8 tidy: the rune-boundary cut is written twice (from the CLI fix pull request's review, L4).**
-  Cutting a codec name to 32 bytes on a character boundary is written in the root's `errors.go`
-  (`quoteCodec`) and again in `internal/cli/errors.go` (`codecGuidance`); one shared helper would do.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release.
@@ -4187,15 +4216,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `TestTamperedStreamEndToEnd` and `TestInterleavedSessions`, and `TestFoldersWorstCaseLong`),
   which at M7's exit ran only in the combined long run on the development machine, on Linux; and
   decide whether they run on Linux alone or on all three systems.
-- **M8 tidy: pin the unpinned limits of SECURITY.md section 5 (from M7's exit).**
-  `TestLimitsDocumented` reads back the exported limits the root package can reach; these are
-  stated but not read back against the code: the unexported path depth (64 components); the grid
-  stage's 600 bytes a data cell and 16 MiB; `fastMaxPixels` and `fastMaxDPB` (7680 x 4320 and 6
-  pictures, under the `unsandboxedhevc` tag); the vision workers' sentence (640 MiB, about 6 x
-  width x height and 4 MiB a worker); and the exported `video.FastPathCopySize` (twice the input
-  plus 64 MiB) and `video.FastPathPictureTime` (10 s), which exist only under the
-  `unsandboxedhevc` tag, so the root test cannot reach them (a tagged test in `internal/video`
-  could).
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
   brand in the instructions for what to record.
@@ -4204,12 +4224,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
-- **M8 tidy: Viterbi has no fuzz target of its own (from M7's exit).** It is exercised only
-  through `FuzzDecodeHeader`, while SECURITY.md section 9.1's row names Viterbi and LDPC decoding
-  from arbitrary soft bits.
-- **Remove the unreachable error case in checkReport, or make it reachable (from M7's CLI fix
-  review).** Root `checkReport` (qrvt.go) has a third error case that no input reaches; the CLI
-  fix PR left it uncovered and explained.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -4218,10 +4232,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   bumped (M7's review fixes).** `allocBytes` and `allocPtrBytes` copy the runtime's size classes
   and its 8-byte malloc header for pointer-holding objects over 512 bytes; a toolchain that changes
   either changes what the soft-bit store's records and soft bits really hold.
-- **M8 tidy: the figures derived from the vision workers' 96 MiB cache are not pinned (M7's review
-  fixes).** `TestWorkerCacheDocumented` pins the 96 MiB of SECURITY.md section 5, but not what is
-  derived from it there (576, 480 and 560 MiB) or in section 9.5 (40 and 240 MiB, and the process
-  figure of about 2.1 GiB); a change to the cache figure must update them by hand.
 - **Main red at a61ce43 (2026-12-02): a setup-script test, not the product.** Main's push run
   46871795577 failed in the race step of the other packages on ubuntu-24.04-arm:
   `TestSetupShBoundedCleansUp/dash` (`tools/dev`) found a `tmp.*` folder where it expected the
