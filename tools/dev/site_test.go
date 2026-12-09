@@ -144,6 +144,10 @@ func TestSiteConstructs(t *testing.T) {
 			`<a href="#here">same</a>`, `<a href="https://example.org/a?b=1">web</a>`, `<a href="#t"><strong>bold</strong> <code>c</code></a>`,
 		}},
 		{"crlf", "# T\r\n\r\nText\r\n", []string{"<p>Text</p>"}},
+		{"non-ASCII", "# Café – 2×\n\nCafé – moiré ×2, *été*\n\n- naïve\n\n| ö |\n| --- |\n| ü |\n", []string{
+			"<title>Café – 2× | qrvt</title>", `<h1 id="café--2">Café – 2×</h1>`,
+			"<p>Café – moiré ×2, <em>été</em></p>", "<li>naïve</li>", "<th>ö</th>", "<td>ü</td>",
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := siteBody(t, c.md)
@@ -236,6 +240,7 @@ func TestSiteRefusals(t *testing.T) {
 		{"absolute path", "# T\n\n[a](/etc/passwd)\n", ":3: link target \"/etc/passwd\": an absolute path"},
 		{"outside the repository", "# T\n\n[a](../../../x.md)\n", ":3: link target \"../../../x.md\": outside the repository"},
 		{"missing file", "# T\n\n[a](nothing.md)\n", ":3: link target \"nothing.md\": no such file docs/guide/nothing.md"},
+		{"fragment on a blob link", "# T\n\nSee\n[b](../../README.md#x).\n", ":4:link target \"../../README.md#x\": a #fragment on a link to a file outside the site"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := siteBody(t, c.md)
@@ -256,7 +261,7 @@ func TestSiteLinks(t *testing.T) {
 	root := siteFixture(t, map[string]string{
 		"docs/site/index.md":   "# qrvt\n\n[guide](../guide/index.md), [limits](../guide/a.md#the-range), [readme](../../README.md)\n",
 		"docs/site/style.txt":  "not a page\n",
-		"docs/guide/index.md":  "# Guide\n\n[a](a.md) [home](../site/index.md) [design](../DESIGN.md#17-tests) [notes](notes.txt) [dir](../../tools)\n",
+		"docs/guide/index.md":  "# Guide\n\n[a](a.md) [home](../site/index.md) [design](../DESIGN.md) [notes](notes.txt) [dir](../../tools)\n",
 		"docs/guide/a.md":      "# A\n\n## The range\n\n[back](index.md#guide) [self](#a)\n",
 		"docs/guide/notes.txt": "x\n",
 		"docs/DESIGN.md":       "# D\n",
@@ -273,7 +278,7 @@ func TestSiteLinks(t *testing.T) {
 	for name, want := range map[string][]string{
 		"index.html": {`<title>qrvt</title>`, `href="style.css"`, `href="guide/index.html">guide`, `href="guide/a.html#the-range"`, `href="` + siteBlob + `README.md"`},
 		"guide/index.html": {`<title>Guide | qrvt</title>`, `href="../style.css"`, `href="a.html">a`, `href="../index.html">home`,
-			`href="` + siteBlob + `docs/DESIGN.md#17-tests"`, `href="` + siteBlob + `docs/guide/notes.txt"`, `href="` + siteBlob + `tools"`},
+			`href="` + siteBlob + `docs/DESIGN.md"`, `href="` + siteBlob + `docs/guide/notes.txt"`, `href="` + siteBlob + `tools"`},
 		"guide/a.html": {`href="index.html#guide"`, `href="#a"`},
 	} {
 		for _, w := range want {
@@ -293,6 +298,13 @@ func TestSiteLinks(t *testing.T) {
 	})
 	if _, err := renderSite(bad); err == nil || !strings.Contains(err.Error(), "docs/guide/index.md:3: link target \"a.md#nowhere\": no heading #nowhere in docs/guide/a.md") {
 		t.Errorf("err = %v, want the missing heading named", err)
+	}
+	// A page that is a symbolic link is refused, not followed.
+	linked := siteFixture(t, map[string]string{"docs/guide/index.md": "# Guide\n", "elsewhere.md": "# E\n"})
+	if err := os.Symlink(filepath.Join(linked, "elsewhere.md"), filepath.Join(linked, "docs", "guide", "l.md")); err != nil {
+		t.Logf("no symbolic links here: %v", err)
+	} else if _, err := renderSite(linked); err == nil || !strings.Contains(err.Error(), "docs/guide/l.md:1: a symbolic link") {
+		t.Errorf("err = %v, want the symbolic link refused", err)
 	}
 	// A missing source folder.
 	empty := t.TempDir()
@@ -314,6 +326,14 @@ func TestSiteOutDir(t *testing.T) {
 		{filepath.Join(root, "docs", "guide", "new"), "under docs/"},
 		{filepath.Join(root, "out"), "under out/"},
 		{filepath.Join(root, "out", "a", "b"), "under out/"},
+		{filepath.Join(root, ".git"), "under .git/"},
+		{filepath.Join(root, ".git", "site"), "under .git/"},
+		{filepath.Join(root, "internal", "site"), "under internal/"},
+		{filepath.Join(root, "tools"), "under tools/"},
+		{filepath.Join(root, "cmd", "qrvt", "site"), "under cmd/"},
+		{filepath.Join(root, "testdata", "site"), "under testdata/"},
+		{filepath.Join(root, "scripts", "site"), "under scripts/"},
+		{filepath.Join(root, ".github", "site"), "under .github/"},
 	} {
 		if err := siteOutDir(root, c.out); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("siteOutDir(%s) = %v, want %q", c.out, err, c.want)
