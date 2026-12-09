@@ -123,7 +123,7 @@ func TestCandidateEngine(t *testing.T) {
 		}{{"embedded", &Embedded{ff{r: emb}}}, {"candidate", b}} {
 			p := filepath.Join(t.TempDir(), "code.mp4")
 			encodeCode(t, e.b, p, 640, 480, 4, 12, 4)
-			data, err := os.ReadFile(p) //nolint:gosec // test
+			data, err := os.ReadFile(p)
 			if err != nil {
 				t.Fatal(err)
 			}
