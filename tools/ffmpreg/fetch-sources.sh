@@ -66,6 +66,9 @@ die() {
     exit 1
 }
 
+# An empty -o would turn the clean-ups below into ones on /.
+[ -n "$out" ] || die "-o is empty; give a folder"
+
 # entries prints the pins file's entries, without comments and blank lines.
 entries() {
     sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$pins"
@@ -230,11 +233,15 @@ entries | while read -r name kind version url pin note; do
         ;;
     git-tag | git)
         hex 40 "$pin" || die "$name: $pin is not a full commit"
+        # The note is split into words unquoted, so globbing is off around it.
+        set -f
         archive=$(noteval archive $note)
+        gitpin=$(noteval git $note)
+        set +f
         [ "$record" = yes ] || hex 64 "$archive" || die "$name: archive=$archive is not a SHA-256"
         withtag=no
         [ "$kind" = git ] || withtag=yes
-        fetch_git "$name" "$version" "$url" "$pin" "$withtag" "$archive" "$(noteval git $note)"
+        fetch_git "$name" "$version" "$url" "$pin" "$withtag" "$archive" "$gitpin"
         ;;
     file)
         if [ "$record" = no ]; then

@@ -235,7 +235,23 @@ func TestFetchSourcesBundle(t *testing.T) {
 	}
 }
 
-// TestCheckSourceBundle: check-dist requires the release's ffmpeg source bundle, and its
+// TestFetchSourcesEmptyOut: fetch-sources.sh refuses an empty -o, which would make its clean-ups act
+// on / (review addendum nit).
+func TestFetchSourcesEmptyOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fetch-sources.sh is a POSIX shell script")
+	}
+	p := filepath.Join(t.TempDir(), "pins")
+	if err := os.WriteFile(p, []byte("# empty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := fetchSources(t, "", "-p", p, "-o", "")
+	if err == nil || !strings.Contains(out, "-o") {
+		t.Errorf("an empty -o gave %v:\n%s", err, out)
+	}
+}
+
+// TestCheckSourceBundle:check-dist requires the release's ffmpeg source bundle, and its
 // ffmpreg/pins to equal the repository's pins at the tag (review finding 10).
 func TestCheckSourceBundle(t *testing.T) {
 	pins := filepath.Join(t.TempDir(), "pins")
