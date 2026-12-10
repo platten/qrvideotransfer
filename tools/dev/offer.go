@@ -15,10 +15,14 @@ import (
 // and the footer are checked against it, and TestRepositoryOffer ties its references to the pins.
 const sourceOffer = "Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 in a WebAssembly " +
 	"module, built by tools/ffmpreg (build.sh) from the sources pinned in tools/ffmpreg/pins at the release's " +
-	"tag (the letter v followed by the version, for example v1.2.3). For at least three years from the date of each release, the qrvt maintainers offer " +
+	"tag (the letter v followed by the version, for example v1.2.3). For at least three years from the " +
+	"date of each release, the qrvt maintainers offer " +
 	"anyone who has a copy of that release the complete corresponding source of its module, at no charge: " +
-	"the source of ffmpeg and of every library linked into it, with the build scripts and the pins used. To " +
-	"request it, open an issue at https://github.com/platten/qrvideotransfer/issues naming the release. You " +
+	"the source of ffmpeg and of every library pinned in tools/ffmpreg/pins, with the build scripts and the " +
+	"pins. The toolchain's runtime libraries in the module (wasi-libc, libc++ and compiler-rt) come from " +
+	"wasi-sdk 33, whose project publishes their source at its wasi-sdk-33 tag. The source of ffmpeg and of " +
+	"the pinned libraries, with the build scripts and the pins, is also published once for each engine " +
+	"version, as " + engineSourceURL + ". To request it, open an issue at https://github.com/platten/qrvideotransfer/issues naming the release. You " +
 	"need not ask: anyone can fetch the same source and rebuild the module with tools/ffmpreg at the " +
 	"release's tag, where fetch-sources.sh fetches every pinned source and checks it against its pin, and " +
 	"build.sh builds the module from them. The source of qrvt itself is in the same repository at that tag."
