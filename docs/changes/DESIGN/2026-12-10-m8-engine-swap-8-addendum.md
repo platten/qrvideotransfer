@@ -1,0 +1,1 @@
+Section 12 (M8's engine-swap review addendum, A4 and A5): the engine-source release's quoted notes end before the next paragraph, which now starts on its own, and they name the tools that made the bundle (GNU tar 1.35, gzip 1.12, git 2.43.0), with checking each archive against its pin as the method for other versions.

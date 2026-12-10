@@ -1342,9 +1342,11 @@ budget-class camera were not filmed and are not verified on real footage.
   > the pins. It matches the engine whose decompressed module has SHA-256
   > 52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa (EngineSHA256), built from the
   > pins at the commit this release is tagged at. To verify it, run
-  > tools/ffmpreg/fetch-sources.sh -b at that commit and compare the two SHA-256s, or unpack it and
-  > check each archive against tools/ffmpreg/pins. `build.sh [-o dir] [-s sources]` fetches,
-  or checks the sources in `-s`, then builds in a container whose steps after the package install
+  > tools/ffmpreg/fetch-sources.sh -b at that commit with GNU tar 1.35, gzip 1.12 and git 2.43.0,
+  > the tools that made it, and compare the two SHA-256s; with other versions the bytes can differ,
+  > so instead unpack it and check each archive against its pin in tools/ffmpreg/pins.
+
+  `build.sh [-o dir] [-s sources]` fetches, or checks the sources in `-s`, then builds in a container whose steps after the package install
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
   an output under `internal/video` or a symbolic link. The reproducible identity of a build is the
   decompressed module's SHA-256 (`video.EngineSHA256`): two builds gave the same module in
