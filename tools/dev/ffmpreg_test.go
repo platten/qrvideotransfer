@@ -294,9 +294,9 @@ func buildPlatformProblems(script []byte) (bad []string, builds int) {
 // every container build passes --platform linux/amd64; an arm64 host builds under emulation.
 func TestFfmpregBuildPlatform(t *testing.T) {
 	for s, want := range map[string]int{
-		`"$docker" build --no-cache --tag=x ctx` + "\n":                             1,
-		`"$docker" build --platform linux/amd64 --no-cache ctx` + "\n":              0,
-		`"$docker" build --platform=linux/amd64 ctx` + "\n":                         0,
+		`"$docker" build --no-cache --tag=x ctx` + "\n":                               1,
+		`"$docker" build --platform linux/amd64 --no-cache ctx` + "\n":                0,
+		`"$docker" build --platform=linux/amd64 ctx` + "\n":                           0,
 		`"$docker" build --platform linux/arm64 ctx # --platform linux/amd64 ` + "\n": 1,
 	} {
 		if bad, n := buildPlatformProblems([]byte(s)); len(bad) != want || n != 1 {
