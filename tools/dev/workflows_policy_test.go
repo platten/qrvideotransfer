@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -435,12 +436,24 @@ const releaseHostedBundle = "no `v*` tag is made before the `engine-source-52c58
 
 // noticeTextsMet and hostedBundleMet are how SECURITY.md section 8 and REVIEW.md record that those
 // two prerequisites are met (M8's licence-notices pull request; the owner's upload of 2026-12-10).
-const (
-	noticeTextsMet = "Met: every archive and Linux package carries the licence notice texts, `check-dist` requires " +
-		"them, and `TestEngineNotices` and `TestGoreleaserShipsEngineNotices` check them"
-	hostedBundleMet = "Met on 2026-12-10: the `engine-source-52c58d29` release holds the bundle, and the digest " +
-		"GitHub shows for it is the SHA-256 recorded in `tools/dev`"
-)
+// hostedBundleMet's date and size are tools/dev's engineSourceUploaded and engineSourceBytes.
+// noticeTextsMet says what each check covers: check-dist opens the archives only; the packages are
+// covered by TestGoreleaserShipsEngineNotices (their configuration) and the release-snapshot run.
+const noticeTextsMet = "Met: every archive and Linux package carries the licence notice texts; `check-dist` requires " +
+	"them in every archive, `TestGoreleaserShipsEngineNotices` checks the packages' configuration and the " +
+	"release-snapshot run builds them, and `TestEngineNotices` pins each file"
+
+var hostedBundleMet = "Met on " + engineSourceUploaded + ": the `" + engineSourceTag + "` release holds the bundle (" +
+	thousands(engineSourceBytes) + " bytes), and the digest GitHub shows for it is the SHA-256 recorded in `tools/dev`"
+
+// thousands writes n with a comma between each group of three digits.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
 
 // offerGate is how SECURITY.md section 8 states where the written offer is enforced (finding 4):
 // check-dist runs after GoReleaser has published, so it can only fail the workflow; the gate before
