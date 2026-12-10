@@ -16,8 +16,15 @@ const engineNoticeDocDir = "/usr/share/doc/qrvt/engine-notices"
 
 // engineNotice is one licence notice file.
 type engineNotice struct {
-	// pin is the pins entry whose source the file is copied from, which names its folder.
+	// pin is the pins entry whose source the file is copied from, which names its folder; for a row
+	// with a repo, only the folder's name, since no pins entry covers it.
 	pin string
+	// repo and commit, for a notice no pins entry covers (the wasi-sdk-33 runtime's), are the GitHub
+	// repository (owner/name) and the full commit the file was fetched at by fetch-notice, from
+	// noticeURL(repo, commit, path). The commits are those wasi-sdk's wasi-sdk-33 tag pins as its
+	// src/wasi-libc and src/llvm-project submodules, read from GitHub's record of that tag, not from
+	// the build image; the file's SHA-256 pins it either way.
+	repo, commit string
 	// notice is the library's name in NOTICE's table.
 	notice string
 	// path is the file's path inside that source's archive, below the archive's top folder.
@@ -51,4 +58,22 @@ var engineNotices = []engineNotice{
 	{pin: "lame", notice: "LAME", path: "COPYING", sha256: "e64f9c5a18f56828c10a575df13ade641aa3af4512a7afe6c411256943b57aaf"},
 	{pin: "lame", notice: "LAME", path: "LICENSE", sha256: "5c1f8d44f1eacbea3e1c31ff6ee11a4e1690ccbed4ee4af16de3b6eb61dc69a8"},
 	{pin: "zlib", notice: "zlib", path: "LICENSE", sha256: "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2", addresses: true},
+	{pin: "wasi-libc", repo: wasiLibcRepo, commit: wasiLibcCommit, notice: "wasi-libc", path: "LICENSE-MIT", sha256: "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"},
+	{pin: "wasi-libc", repo: wasiLibcRepo, commit: wasiLibcCommit, notice: "wasi-libc", path: "LICENSE-APACHE", sha256: "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"},
+	{pin: "wasi-libc", repo: wasiLibcRepo, commit: wasiLibcCommit, notice: "wasi-libc", path: "LICENSE-APACHE-LLVM", sha256: "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"},
+	{pin: "wasi-libc", repo: wasiLibcRepo, commit: wasiLibcCommit, notice: "wasi-libc", path: "libc-bottom-half/cloudlibc/LICENSE", sha256: "c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0"},
+	{pin: "wasi-libc", repo: wasiLibcRepo, commit: wasiLibcCommit, notice: "musl", path: "libc-top-half/musl/COPYRIGHT", sha256: "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"},
+	{pin: "llvm-project", repo: llvmRepo, commit: llvmCommit, notice: "compiler-rt", path: "compiler-rt/LICENSE.TXT", sha256: "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"},
+	{pin: "llvm-project", repo: llvmRepo, commit: llvmCommit, notice: "libc++", path: "libcxx/LICENSE.TXT", sha256: "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"},
+	{pin: "llvm-project", repo: llvmRepo, commit: llvmCommit, notice: "libc++", path: "libcxxabi/LICENSE.TXT", sha256: "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"},
 }
+
+// The wasi-sdk-33 runtime's sources: the commits wasi-sdk's wasi-sdk-33 tag pins as its
+// src/wasi-libc and src/llvm-project submodules (GitHub's contents API for those paths at that tag,
+// read on 2026-12-10), not read from the build image.
+const (
+	wasiLibcRepo   = "WebAssembly/wasi-libc"
+	wasiLibcCommit = "161b3195fc2558d2b1ba3eb9ffae3b2b47407623"
+	llvmRepo       = "llvm/llvm-project"
+	llvmCommit     = "4434dabb69916856b824f68a64b029c67175e532"
+)

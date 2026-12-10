@@ -50,8 +50,18 @@ func TestEngineNotices(t *testing.T) {
 		}
 		listed[f] = true
 		covered[n.pin] = true
-		if !pinned(n.pin) {
+		switch {
+		case n.repo == "" && n.commit == "" && !pinned(n.pin):
 			t.Errorf("%s: %s is not a pins entry", f, n.pin)
+		case n.repo != "" || n.commit != "":
+			// A notice no pins entry covers: fetched by fetch-notice at a full commit, into a folder
+			// that is not a pins entry's.
+			if pinned(n.pin) {
+				t.Errorf("%s: %s is a pins entry; a row with a repository must not use a pins entry's folder", f, n.pin)
+			}
+			if err := checkNoticeURL(noticeURL(n.repo, n.commit, n.path)); err != nil {
+				t.Errorf("%s: %v", f, err)
+			}
 		}
 		if !slices.Contains(rows, n.notice) {
 			t.Errorf("%s: NOTICE's table has no row %s", f, n.notice)
@@ -162,7 +172,8 @@ func TestGoreleaserShipsEngineNotices(t *testing.T) {
 	}
 }
 
-// TestEngineNoticeSources ties each notice to its pinned source. It needs the source bundle's
+// TestEngineNoticeSources ties each notice to its pinned source; rows fetched by fetch-notice, which
+// no pins entry covers, are skipped (their SHA-256 in the table pins them). It needs the source bundle's
 // archives (each pins entry's <name>.tar.gz, as fetch-sources.sh writes them), named by
 // QRVT_ENGINE_NOTICE_SOURCES, and is skipped without it. Each archive must match its pin (a git
 // input's archive= hash of the uncompressed tar, a download's own SHA-256), and each notice must be
@@ -176,6 +187,9 @@ func TestEngineNoticeSources(t *testing.T) {
 	ps := readPins(t)
 	byPin := map[string][]engineNotice{}
 	for _, n := range engineNotices {
+		if n.repo != "" {
+			continue // fetched by fetch-notice, not in the source bundle; its SHA-256 pins it
+		}
 		byPin[n.pin] = append(byPin[n.pin], n)
 	}
 	for name, ns := range byPin {
