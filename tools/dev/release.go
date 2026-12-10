@@ -241,6 +241,53 @@ func archiveMembers(p string, zipped bool) ([]string, error) {
 	}
 }
 
+// archiveMember returns the content, up to 1 MiB, of the first regular file whose base name is base
+// in a tar.gz or zip archive.
+func archiveMember(p string, zipped bool, base string) ([]byte, error) {
+	const limit = 1 << 20
+	if zipped {
+		zr, err := zip.OpenReader(p)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = zr.Close() }()
+		for _, f := range zr.File {
+			if f.FileInfo().IsDir() || path.Base(f.Name) != base {
+				continue
+			}
+			rc, err := f.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = rc.Close() }()
+			return io.ReadAll(io.LimitReader(rc, limit))
+		}
+		return nil, fmt.Errorf("%s has no %s", p, base)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil, fmt.Errorf("%s has no %s", p, base)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h.Typeflag == tar.TypeReg && path.Base(h.Name) == base {
+			return io.ReadAll(io.LimitReader(tr, limit))
+		}
+	}
+}
+
 func fileSHA256(p string) (string, error) {
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -251,8 +298,8 @@ func fileSHA256(p string) (string, error) {
 }
 
 // checkDist checks a GoReleaser dist directory: a static binary and an archive (zip on Windows,
-// tar.gz elsewhere, holding the binary, LICENSE, NOTICE and README.md) for each of the five
-// targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
+// tar.gz elsewhere, holding the binary, LICENSE, NOTICE with the written offer of the engine's
+// source, and README.md) for each of the five targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
 // both Linux targets; an SBOM per archive; a checksum file that covers them; the Homebrew cask
 // and the Scoop and winget manifests.
 func checkDist(dir string, checkBin func(path, goos string) error) error {
@@ -337,6 +384,14 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 			for _, m := range []string{bin, "LICENSE", "NOTICE", "README.md"} {
 				if !slices.Contains(members, m) {
 					fail("%s lacks %s", a.Name, m)
+				}
+			}
+			// The written offer of the engine's source travels in NOTICE (sourceOffer).
+			if slices.Contains(members, "NOTICE") {
+				if notice, err := archiveMember(resolve(a.Path), want == "zip", "NOTICE"); err != nil {
+					fail("%s: %v", a.Name, err)
+				} else if !holdsOffer(notice) {
+					fail("%s's NOTICE lacks the written offer of the engine's source", a.Name)
 				}
 			}
 		}

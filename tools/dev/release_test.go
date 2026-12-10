@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -73,16 +74,30 @@ type fakeArtifact struct {
 	Extra  map[string]any `json:"extra,omitempty"`
 }
 
+// fakeNotice is a fake archive's NOTICE: the written offer, wrapped at other places than in the
+// constant, so that checkDist must compare it with white space normalised.
+var fakeNotice = "qrvt\n\n" + strings.ReplaceAll(sourceOffer, " the ", "\n  the ") + "\n\nother notices\n"
+
+// memberContent is what writeTarGz and writeZip write for an archive member: fakeNotice for a
+// NOTICE, else one byte.
+func memberContent(name string) []byte {
+	if path.Base(name) == "NOTICE" {
+		return []byte(fakeNotice)
+	}
+	return []byte("x")
+}
+
 func writeTarGz(t *testing.T, path string, names []string) {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
 	for _, n := range names {
-		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: 1, Typeflag: tar.TypeReg}); err != nil {
+		c := memberContent(n)
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tw.Write([]byte("x")); err != nil {
+		if _, err := tw.Write(c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -106,7 +121,7 @@ func writeZip(t *testing.T, path string, names []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.Write([]byte("x")); err != nil {
+		if _, err := w.Write(memberContent(n)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -316,6 +331,46 @@ func TestCheckDistArchiveContents(t *testing.T) {
 	}
 	if err := checkDist(t.TempDir(), noBinCheck); err == nil {
 		t.Fatal("an empty directory passed")
+	}
+}
+
+// TestCheckDistOffer: every archive's NOTICE must hold the written offer of the engine's source
+// (sourceOffer), however it is wrapped; an archive whose NOTICE lacks it, a tar.gz or a zip, is
+// refused by name.
+func TestCheckDistOffer(t *testing.T) {
+	if !holdsOffer([]byte(fakeNotice)) || holdsOffer([]byte("qrvt\n")) {
+		t.Fatal("holdsOffer does not tell fakeNotice from a NOTICE without the offer")
+	}
+	for _, name := range []string{"qrvt_1.0.0_linux_arm64.tar.gz", "qrvt_1.0.0_windows_amd64.zip"} {
+		t.Run(name, func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			var buf bytes.Buffer
+			files := map[string]string{"LICENSE": "x", "NOTICE": "qrvt\n\nno offer here\n", "README.md": "x", "qrvt": "x", "qrvt.exe": "x"}
+			if strings.HasSuffix(name, ".zip") {
+				zw := zip.NewWriter(&buf)
+				for n, c := range files {
+					w, _ := zw.Create(n)
+					_, _ = w.Write([]byte(c))
+				}
+				_ = zw.Close()
+			} else {
+				gz := gzip.NewWriter(&buf)
+				tw := tar.NewWriter(gz)
+				for n, c := range files {
+					_ = tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg})
+					_, _ = tw.Write([]byte(c))
+				}
+				_ = tw.Close()
+				_ = gz.Close()
+			}
+			if err := os.WriteFile(filepath.Join(dist, name), buf.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			want := name + "'s NOTICE lacks the written offer of the engine's source"
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+		})
 	}
 }
 
