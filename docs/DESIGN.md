@@ -1320,7 +1320,30 @@ budget-class camera were not filmed and are not verified on real footage.
   GoReleaser has published, fails the release workflow when an archive's NOTICE lacks the offer;
   the gate before publication is `TestRepositoryOffer` and `TestReleaseOfferGuard`, which run in
   the tag commit's CI, which the verify job's `ci-result` requires. The owner fulfils a request
-  with `-b`. `build.sh [-o dir] [-s sources]` fetches,
+  with `-b`. **The hosted bundle** (the owner's answer, 2026-12-10): the bundle is also published
+  once for each engine version, as the one asset of the release `engine-source-<the first 8 hex
+  digits of EngineSHA256>`, now `engine-source-52c58d29` with
+  `qrvt_engine-source-52c58d29_ffmpreg-source.tar.gz`, which NOTICE and the offer link. The offer
+  covers the source of ffmpeg and of every library pinned in `tools/ffmpreg/pins`, with the build
+  scripts and the pins; the toolchain's runtime libraries in the module (wasi-libc, libc++ and
+  compiler-rt) come from wasi-sdk 33, whose project publishes their source. `tools/dev`'s
+  `enginesource.go` records the bundle's SHA-256, `4bc826430672d4a42a52074cb975b54395db3d0a3204c182a69051030c3c78b4`
+  (292,001,416 bytes, from `tools/ffmpreg` at f601b85 with GNU tar 1.35, gzip 1.12 and git 2.43.0;
+  two clean runs gave the same bytes), and the digest of the `tools/ffmpreg` files it holds, read
+  from `fetch-sources.sh`'s own copy (`TestEngineSourceInputsUnchanged`, a tripwire that says what
+  to redo when they change), outside `tools/ffmpreg`, since recording them there would change the
+  bundle. `TestEngineSourceTagFollowsEngine` ties the tag to `EngineSHA256`; the verify job's
+  `check-engine-source` downloads the asset and requires that SHA-256, with the job's token, and
+  check-pins refuses while it is a placeholder; CI on pull requests and main never calls it. The
+  engine-source release's notes, for the owner to use verbatim:
+
+  > The complete corresponding source of the ffmpeg WebAssembly module that qrvt embeds: the
+  > source of ffmpeg and of every library pinned in tools/ffmpreg/pins, with the build scripts and
+  > the pins. It matches the engine whose decompressed module has SHA-256
+  > 52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa (EngineSHA256), built from the
+  > pins at the commit this release is tagged at. To verify it, run
+  > tools/ffmpreg/fetch-sources.sh -b at that commit and compare the two SHA-256s, or unpack it and
+  > check each archive against tools/ffmpreg/pins. `build.sh [-o dir] [-s sources]` fetches,
   or checks the sources in `-s`, then builds in a container whose steps after the package install
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
   an output under `internal/video` or a symbolic link. The reproducible identity of a build is the
@@ -4414,6 +4437,16 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **M8 exit checklist: the source bundles behind the offer (M8's engine swap).** The owner keeps,
   or can regenerate with `fetch-sources.sh -b`, the source bundle for each released version for
   the offer's three years.
+- **M8 exit checklist: upload the hosted bundle (the owner's answer of 2026-12-10; a release
+  prerequisite, SECURITY.md section 8).** The owner uploads
+  `qrvt_engine-source-52c58d29_ffmpreg-source.tar.gz`, the bundle whose SHA-256 `tools/dev`
+  records, as the one asset of the release `engine-source-52c58d29`, with the notes in section 12.
+  It is a publishing act, done only on the owner's go-ahead at the time, and waits until this pull
+  request is merged and main is green, with the release's target (`--target`) set to that merge
+  commit. The `v*` tag ruleset must not block `engine-source-*` tags; release.yml's `v*` trigger
+  does not fire on them (`TestReleaseTriggerSkipsEngineSource`). Until the upload, a `v*` tag
+  fails at the verify job's `check-engine-source`. A new engine needs a new bundle, tag and offer
+  URL (`TestEngineSourceTagFollowsEngine`).
 - **M8 exit checklist: the offer in the release notes (M8's engine swap, designer's ruling).** The
   M8 release dry run must show the footer, the written offer, in a real snapshot's notes, or say
   plainly that a snapshot cannot show it (release-snapshot runs with `--snapshot`, which publishes

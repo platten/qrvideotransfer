@@ -327,7 +327,8 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   fresh fetch is anchored on the commit id, which git verifies; the tar hash lets an existing
   archive or bundle be re-checked without running git, which is never run in it; a different
   git that writes a different tar fails closed, naming both versions, and the pins are then
-  re-derived with `-r` after confirming the commit. Releases carry no source bundle. Instead,
+  re-derived with `-r` after confirming the commit. Releases carry no source bundle; it is hosted
+  once per engine version (below, "The hosted bundle"). Besides it,
   NOTICE, which is in every archive and package, and each release's notes carry a written offer of
   the module's complete corresponding source for at least three years from the release, requested
   through the repository's issue tracker. `check-dist` runs after GoReleaser has published, so it
@@ -375,7 +376,21 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   named prerequisite, from the engine-swap review):** no `v*` tag is made before every archive and
   package carries the licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked
   by a test. Not yet met: NOTICE says they will be shipped with the first release that embeds the
-  module, and a follow-up pull request adds them and the test.
+  module, and a follow-up pull request adds them and the test. **The hosted bundle (a named
+  prerequisite, the owner's answer of 2026-12-10):** no `v*` tag is made before the
+  `engine-source-52c58d29` release holds the bundle with the SHA-256 recorded in `tools/dev`
+  (`check-engine-source`, in the verify job). The bundle of the module's sources is published once
+  for each engine version, as the one asset of the release `engine-source-<the first 8 hex digits
+  of EngineSHA256>`, which NOTICE and the offer link; `tools/dev` records its SHA-256
+  (`4bc82643…c78b4`, 292,001,416 bytes, made by `fetch-sources.sh -b` with GNU tar 1.35 and gzip
+  1.12) and a digest of the `tools/ffmpreg` files it holds, a tripwire
+  (`TestEngineSourceInputsUnchanged`), outside `tools/ffmpreg`, since recording it there would
+  change the bundle; `TestEngineSourceTagFollowsEngine` ties the tag to `EngineSHA256`. Not yet
+  met: the owner uploads it, a publishing act, on a go-ahead at the time, after this pull request
+  is merged and main is green, with the release's target set to that merge commit; the `v*` tag
+  ruleset must not block `engine-source-*` tags, and release.yml's `v*` trigger does not fire on
+  them (`TestReleaseTriggerSkipsEngineSource`). Until then a `v*` tag fails at verify. CI on pull
+  requests and main does not call the check.
 
 ## 9. Security test plan
 
