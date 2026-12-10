@@ -1639,7 +1639,9 @@ qrvt profiles | version | completion | man
   error line for every spelling pflag reads as true (`--json`, `--json=1`, `t`, `T`, `true`, `TRUE`,
   `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
-  and try again); 4 wrong passphrase, or a bad or missing signature; 5 input refused (unsafe archive, a
+  and try again); 4 wrong passphrase, an encrypted transfer with no passphrase given (no
+  `--passphrase-file` and no terminal; exit 1 before M8, a behaviour change before v1), or a bad
+  or missing signature; 5 input refused (unsafe archive, a
   limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version,
   a recording whose video codec is not H.264 or HEVC since M7); 130 stopped by the user. A refused
   codec's guidance names the codec found, says qrvt reads H.264 and HEVC recordings only and says to
@@ -4719,7 +4721,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   of M8's fifth pull request, A2).** On the real path the error line reads `qrvt: payload: reading
   the passphrase: the transfer is encrypted: …`, with no advice line; troubleshooting.md quotes the
   message without that prefix and does not say that no advice follows, and the CLI test that pins
-  its text and exit 1 uses a fake API.
+  its text and exit 1 uses a fake API. **Done in M8's rulings-and-tidies pull request** ("fix(cli):
+  an encrypted transfer with no passphrase exits 4 with advice"; designer's ruling, a behaviour
+  change before v1): the error line is now `qrvt: the transfer is encrypted and no passphrase was
+  given`, without the unpacker's prefix, the advice line `Give the passphrase with
+  --passphrase-file, or run qrvt in a terminal to be asked.`, and the exit 4, the passphrase and
+  signature class (section 13, "Exit codes"). troubleshooting.md quotes both in its exit-4 table,
+  and `TestEncryptedWithoutPassphraseEndToEnd` checks them, the exit and the `--json` line on the
+  real decode path (an encode and a decode through the root package); `TestPassphrases` keeps the
+  fake API's case.
 - **M8 tidy: the site task passes an invalid UTF-8 byte through raw (from the same review, A5).**
   Text is copied a whole rune at a time since that pull request, but an invalid byte in a page is
   written out as it is; refuse it with file:line, as the other refusals are.

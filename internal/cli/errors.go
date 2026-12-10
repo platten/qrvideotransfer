@@ -15,7 +15,7 @@ const (
 	exitFailure     = 1   // any other failure
 	exitUsage       = 2   // a bad command line
 	exitShort       = 3   // not enough data yet: record more and try again
-	exitAuth        = 4   // wrong passphrase, or a bad or missing signature
+	exitAuth        = 4   // wrong or missing passphrase, or a bad or missing signature
 	exitRefused     = 5   // unsafe archive, a limit exceeded, or an unsupported version
 	exitInterrupted = 130 // stopped by the user
 )
@@ -29,6 +29,12 @@ func (e *usageError) Unwrap() error { return e.err }
 // usagef returns a usage error with a formatted message.
 func usagef(format string, a ...any) error { return &usageError{fmt.Errorf(format, a...)} }
 
+// errNoPassphrase is the error of a decode's Passphrase callback when the transfer is encrypted, no
+// --passphrase-file was given and there is no terminal to ask on. It exits 4, the passphrase and
+// signature class, since M8 (designer's ruling; exit 1 before), and its guidance names
+// --passphrase-file.
+var errNoPassphrase = errors.New("the transfer is encrypted and no passphrase was given")
+
 // guidedError is an error with advice on what to do about it.
 type guidedError struct {
 	err      error
@@ -39,8 +45,8 @@ func (e *guidedError) Error() string { return e.err.Error() + "\n" + e.guidance 
 func (e *guidedError) Unwrap() error { return e.err }
 
 // ExitCode maps an error returned by [Execute] to the process exit code: 0 for none, 2 for a bad
-// command line, 3 when a decode lacks data (record more and try again), 4 for a wrong passphrase
-// or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, including
+// command line, 3 when a decode lacks data (record more and try again), 4 for a wrong or missing
+// passphrase or a bad or missing signature, 5 when the input was refused (unsafe archive, a limit, including
 // a limit of the video engine, an unsupported version, a video codec qrvt does not read), 130 when
 // stopped by the user and 1 otherwise.
 func ExitCode(err error) int {
@@ -69,7 +75,8 @@ func ExitCode(err error) int {
 			return exitFailure // not a calibration video: filming more does not help
 		}
 		return exitShort
-	case errors.Is(err, qrvt.ErrWrongPassphrase), errors.Is(err, qrvt.ErrBadSignature), errors.Is(err, qrvt.ErrMissingSignature):
+	case errors.Is(err, qrvt.ErrWrongPassphrase), errors.Is(err, errNoPassphrase), errors.Is(err, qrvt.ErrBadSignature),
+		errors.Is(err, qrvt.ErrMissingSignature):
 		return exitAuth
 	case errors.As(err, &unsafe), errors.As(err, &limit), errors.As(err, &ver), errors.As(err, &engine), errors.As(err, &codec),
 		errors.As(err, &qcodec):
@@ -127,6 +134,10 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 		}
 	case errors.Is(err, qrvt.ErrWrongPassphrase):
 		g = "Check the passphrase (and the --passphrase-file, if you used one) and try again."
+	case errors.Is(err, errNoPassphrase):
+		// The error line is the sentinel's own, without the unpacker's "payload: reading the
+		// passphrase: " before it.
+		return &guidedError{errNoPassphrase, "Give the passphrase with --passphrase-file, or run qrvt in a terminal to be asked."}
 	case errors.Is(err, qrvt.ErrBadSignature):
 		g = "The video was altered or damaged after it was signed. Nothing was decrypted or unpacked."
 	case errors.Is(err, qrvt.ErrMissingSignature):
