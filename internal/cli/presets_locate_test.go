@@ -26,6 +26,7 @@ var (
 // case. Settings encode refuses are skipped, as no video of them can exist. A square frame of each
 // preset's height (H x H) is located too, so it is allowed.
 func TestEncodeSettingsLocated(t *testing.T) {
+	landscape := 0
 	for _, p := range presets {
 		for _, size := range [][2]int{{p.w, p.h}, {p.h, p.h}} {
 			w, h := size[0], size[1]
@@ -33,6 +34,9 @@ func TestEncodeSettingsLocated(t *testing.T) {
 				fw, fh, err := fitCell(w, h, cell, "", true)
 				if err != nil {
 					continue // refused by encode
+				}
+				if w > h {
+					landscape++
 				}
 				gx, gy := fw/cell, fh/cell
 				for _, mode := range settingModes {
@@ -43,7 +47,16 @@ func TestEncodeSettingsLocated(t *testing.T) {
 			}
 		}
 	}
+	// A floor, so that a fitCell refusing settings it should accept cannot pass this test by
+	// skipping them (review finding 2, M8): the landscape presets at the cells encode accepts are 15
+	// (480p at 4; 720p at 4 and 8; 1080p, 1440p and 4k at every cell), each in every mode.
+	if landscape < landscapeSettings {
+		t.Errorf("%d landscape preset sizes and cells checked, want %d: encode refuses settings it accepted", landscape, landscapeSettings)
+	}
 }
+
+// landscapeSettings is the number of landscape preset sizes and cells encode accepts.
+const landscapeSettings = 15
 
 // TestEncodePortraitRefused (designer's ruling Q4, M8): every portrait setting, each --resolution
 // preset with its sides swapped (WxH taller than wide) at each --cell, is refused by encode and
@@ -67,6 +80,19 @@ func TestEncodePortraitRefused(t *testing.T) {
 						ExitCode(err), want)
 				}
 			}
+		}
+	}
+}
+
+// TestEncodePortraitBoundary: a frame one pixel taller than wide is refused as portrait, and a square
+// one is accepted, by encode and calibrate make alike (review finding 1, M8).
+func TestEncodePortraitBoundary(t *testing.T) {
+	for _, small := range []bool{true, false} {
+		if _, _, err := fitCell(1000, 1001, 4, "", small); err == nil || !strings.Contains(err.Error(), "portrait frames are not supported") {
+			t.Errorf("1000x1001 (small %v): %v, want the portrait refusal", small, err)
+		}
+		if fw, fh, err := fitCell(1000, 1000, 4, "", small); err != nil || fw != 1000 || fh != 1000 {
+			t.Errorf("1000x1000 (small %v): %dx%d, %v, want accepted", small, fw, fh, err)
 		}
 	}
 }
