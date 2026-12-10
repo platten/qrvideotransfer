@@ -3628,7 +3628,8 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   4". It is encode-side validation in the command line (`fitCell`), with no FORMAT change.
   `calibrate make`'s own minimum of 120 x 90 (section 13) is unchanged and is the more
   conservative figure. **The root API does not refuse small grids; a GUI or library caller must
-  apply the same minimum** (a candidate for M8 or after v1). The lattice change that would make
+  apply the same minimum** (a candidate for M8 or after v1); the same holds for portrait frames
+  since M8 (after v1, "Portrait grids"). The lattice change that would make
   the smaller grids locatable is after v1 ("Small grids: the denser anchor lattice", below).
 - **Mirrored recordings (M5; FORMAT.md section 4.1). Done, simulated only.** Deferred from M2. The
   detector tries a mirror image last, within the six confirmations per scan (section 10, step 1);
@@ -5399,7 +5400,10 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
   (180 x 320) and 12 (120 x 213); 2160 x 3840 at cells 4 (540 x 960), 8 (270 x 480), 12 (180 x
   320; black and white and four greys only) and 16 (135 x 240): 31 settings. The two odd cases,
   located in colour only, are 1440 x 2560 at cell 4 and 2160 x 3840 at cell 12. Every landscape
-  and square setting is located. No diagnosis was made.
+  and square setting is located. No diagnosis was made. The command line refuses portrait frames
+  and small grids (`fitCell`), but `qrvt.Encode` and `qrvt.CalibrationVideo` do not, as the root
+  API does not refuse small grids either (M5, "The root API does not refuse small grids"): a GUI or
+  library caller must keep to landscape and the minimum itself, as their doc comments say.
 - **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
   fix).** Under the race detector the sampler intermittently reported the test process's own peak
   (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
