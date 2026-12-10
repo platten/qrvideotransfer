@@ -221,10 +221,16 @@ func checkPins(pinsFile string, ts []tool) error {
 	return nil
 }
 
-// checkPinsTask is the check-pins task: checkPins over tools/ffmpreg/pins and the tool table.
+// checkPinsTask is the check-pins task: checkPins over tools/ffmpreg/pins and the tool table, and
+// the hosted engine source's recorded identity (enginesource.go).
 func checkPinsTask(args []string) error {
 	_ = newFlags("check-pins").Parse(args) // ExitOnError: never returns an error
-	if err := checkPins(ffmpregPins, tools); err != nil {
+	err := checkPins(ffmpregPins, tools)
+	if left := engineSourcePlaceholders(engineSourceSHA256, engineSourceMadeWith); len(left) > 0 {
+		err = errors.Join(err, fmt.Errorf("%d engine source pins are still %s; refusing to release:\n  %s",
+			len(left), toBePinned, strings.Join(left, "\n  ")))
+	}
+	if err != nil {
 		return err
 	}
 	fmt.Println("check-pins: no pin is", toBePinned)

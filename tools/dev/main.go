@@ -5,7 +5,7 @@
 //
 // Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, fuzz-corpus, licenses,
 // vulncheck, changes, changelog, check-workflows, release-snapshot, release, check-tag, ci-result,
-// check-pins, check-dist, sign-windows, signing-mode, format-vectors, site (the website, from
+// check-pins, check-dist, check-engine-source, sign-windows, signing-mode, format-vectors, site (the website, from
 // docs/guide and docs/site), testvideos, ffmpreg-pins and realdevice (the owner's machine only).
 // Run a task with -h for its flags.
 // Builds and ordinary tests run with CGO_ENABLED=0; the race detector needs cgo.
@@ -44,33 +44,34 @@ var targets = [][2]string{
 }
 
 var tasks = map[string]func(args []string) error{
-	"install-tools":    installTools,
-	"check-tools":      checkTools,
-	"build":            build,
-	"test":             test,
-	"cover":            cover,
-	"lint":             lint,
-	"fuzz":             fuzz,
-	"fuzz-corpus":      fuzzCorpus,
-	"licenses":         licenses,
-	"changes":          changes,
-	"changelog":        changelog,
-	"platforms":        platforms,
-	"vulncheck":        vulncheck,
-	"check-workflows":  checkWorkflows,
-	"release-snapshot": releaseSnapshot,
-	"release":          releaseTask,
-	"ci-result":        ciResultTask,
-	"check-tag":        checkTagTask,
-	"check-pins":       checkPinsTask,
-	"check-dist":       checkDistTask,
-	"sign-windows":     signWindows,
-	"signing-mode":     signingModeTask,
-	"format-vectors":   formatVectors,
-	"site":             site,
-	"testvideos":       testVideos,
-	"realdevice":       realdevice,
-	"ffmpreg-pins":     ffmpregPinsTask,
+	"install-tools":       installTools,
+	"check-tools":         checkTools,
+	"build":               build,
+	"test":                test,
+	"cover":               cover,
+	"lint":                lint,
+	"fuzz":                fuzz,
+	"fuzz-corpus":         fuzzCorpus,
+	"licenses":            licenses,
+	"changes":             changes,
+	"changelog":           changelog,
+	"platforms":           platforms,
+	"vulncheck":           vulncheck,
+	"check-workflows":     checkWorkflows,
+	"release-snapshot":    releaseSnapshot,
+	"release":             releaseTask,
+	"ci-result":           ciResultTask,
+	"check-tag":           checkTagTask,
+	"check-pins":          checkPinsTask,
+	"check-dist":          checkDistTask,
+	"check-engine-source": checkEngineSourceTask,
+	"sign-windows":        signWindows,
+	"signing-mode":        signingModeTask,
+	"format-vectors":      formatVectors,
+	"site":                site,
+	"testvideos":          testVideos,
+	"realdevice":          realdevice,
+	"ffmpreg-pins":        ffmpregPinsTask,
 }
 
 func main() {
