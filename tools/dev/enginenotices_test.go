@@ -1,0 +1,192 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// noticeRow matches a row of NOTICE's table of third-party components: four spaces, the library's
+// name, then two or more spaces.
+var noticeRow = regexp.MustCompile(`(?m)^    (\S+)  +\S`)
+
+// TestEngineNotices: every licence notice in engineNotices is in the repository with its recorded
+// SHA-256, under engineNoticeDir, which holds no other file; each comes from a pins entry and is for a
+// library that NOTICE's table names; and every pins entry that NOTICE's table names has a notice.
+func TestEngineNotices(t *testing.T) {
+	root := filepath.Join("..", "..")
+	notice, err := os.ReadFile(filepath.Join(root, "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, m := range noticeRow.FindAllStringSubmatch(string(notice), -1) {
+		rows = append(rows, m[1])
+	}
+	ps := readPins(t)
+	pinned := func(name string) bool {
+		return slices.ContainsFunc(ps, func(p ffmpregPin) bool { return p.name == name })
+	}
+	listed := map[string]bool{}
+	covered := map[string]bool{}
+	for _, n := range engineNotices {
+		f := n.file()
+		if listed[f] {
+			t.Errorf("%s is listed twice", f)
+		}
+		listed[f] = true
+		covered[n.pin] = true
+		if !pinned(n.pin) {
+			t.Errorf("%s: %s is not a pins entry", f, n.pin)
+		}
+		if !slices.Contains(rows, n.notice) {
+			t.Errorf("%s: NOTICE's table has no row %s", f, n.notice)
+		}
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if got := sha256.Sum256(b); hex.EncodeToString(got[:]) != n.sha256 {
+			t.Errorf("%s: SHA-256 %x, the table records %s; copy it again from its pinned source, unchanged", f, got, n.sha256)
+		}
+	}
+	err = filepath.WalkDir(filepath.Join(root, filepath.FromSlash(engineNoticeDir)), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if rel = filepath.ToSlash(rel); !listed[rel] {
+			t.Errorf("%s is not in engineNotices", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+	// The libraries linked into the module: the pins entries that NOTICE's table names (by the pins
+	// name or with lib in front, in any case), less libpng, which is built but not linked.
+	for _, p := range ps {
+		if p.name == "png" || covered[p.name] {
+			continue
+		}
+		if slices.ContainsFunc(rows, func(r string) bool { return strings.EqualFold(r, p.name) || strings.EqualFold(r, "lib"+p.name) }) {
+			t.Errorf("NOTICE's table names %s, a pins entry, but engineNotices ships no notice for it", p.name)
+		}
+	}
+}
+
+// TestEngineNoticeSources ties each notice to its pinned source. It needs the source bundle's
+// archives (each pins entry's <name>.tar.gz, as fetch-sources.sh writes them), named by
+// QRVT_ENGINE_NOTICE_SOURCES, and is skipped without it. Each archive must match its pin (a git
+// input's archive= hash of the uncompressed tar, a download's own SHA-256), and each notice must be
+// byte for byte the archive's file at its path below the archive's top folder.
+func TestEngineNoticeSources(t *testing.T) {
+	dir := os.Getenv("QRVT_ENGINE_NOTICE_SOURCES")
+	if dir == "" {
+		t.Skip("QRVT_ENGINE_NOTICE_SOURCES is not set: it names a folder holding the source bundle's <name>.tar.gz archives")
+	}
+	root := filepath.Join("..", "..")
+	ps := readPins(t)
+	byPin := map[string][]engineNotice{}
+	for _, n := range engineNotices {
+		byPin[n.pin] = append(byPin[n.pin], n)
+	}
+	for name, ns := range byPin {
+		i := slices.IndexFunc(ps, func(p ffmpregPin) bool { return p.name == name })
+		if i < 0 {
+			t.Errorf("%s is not a pins entry", name)
+			continue
+		}
+		var paths []string
+		for _, n := range ns {
+			paths = append(paths, n.path)
+		}
+		files, err := pinnedArchiveFiles(filepath.Join(dir, name+".tar.gz"), ps[i], paths)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, n := range ns {
+			want, ok := files[n.path]
+			if !ok {
+				t.Errorf("%s: the pinned archive has no %s", n.file(), n.path)
+				continue
+			}
+			got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(n.file())))
+			if err != nil {
+				t.Error(err)
+				continue
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("%s differs from %s in the pinned %s archive", n.file(), n.path, name)
+			}
+		}
+	}
+}
+
+// pinnedArchiveFiles checks the archive at p against its pin and returns those of its regular files
+// whose paths below the archive's top folder are in paths, by that path.
+func pinnedArchiveFiles(p string, pin ffmpregPin, paths []string) (map[string][]byte, error) {
+	gzBytes, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(gzBytes))
+	if err != nil {
+		return nil, err
+	}
+	stream, err := io.ReadAll(gz)
+	if err != nil {
+		return nil, err
+	}
+	var got, want string
+	switch pin.kind {
+	case "file":
+		h := sha256.Sum256(gzBytes)
+		got, want = hex.EncodeToString(h[:]), pin.pin
+	default:
+		h := sha256.Sum256(stream)
+		got, want = hex.EncodeToString(h[:]), pin.archive
+	}
+	if want == "" || got != want {
+		return nil, fmt.Errorf("%s has SHA-256 %s, its pin records %q", p, got, want)
+	}
+	files := map[string][]byte{}
+	tr := tar.NewReader(bytes.NewReader(stream))
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return files, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		_, rel, ok := strings.Cut(h.Name, "/")
+		if !ok || !slices.Contains(paths, rel) {
+			continue
+		}
+		b, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, err
+		}
+		files[rel] = b
+	}
+}
