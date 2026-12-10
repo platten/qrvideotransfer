@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -116,36 +117,77 @@ func TestFetchSourcesBundle(t *testing.T) {
 		t.Fatalf("-r printed %d archive hashes, want 3:\n%s", len(archives), out)
 	}
 	p1 := pinsFile("pins", archives)
-	var bundles [][]byte
-	for _, n := range []string{"a", "b"} {
-		b := filepath.Join(dir, n+".tar.gz")
-		if out, err := fetchSources(t, "", "-p", p1, "-o", filepath.Join(dir, "src-"+n), "-b", b); err != nil {
-			t.Fatalf("bundle %s: %v\n%s", n, err, out)
-		}
-		data, err := os.ReadFile(b)
+	// The sources, fetched and checked without -b, which needs no GNU tar.
+	if out, err := fetchSources(t, "", "-p", p1, "-o", filepath.Join(dir, "src-a")); err != nil {
+		t.Fatalf("fetching the sources: %v\n%s", err, out)
+	}
+	files := map[string][]byte{}
+	for _, n := range []string{"opus", "ffmpeg", "zz"} {
+		b, err := os.ReadFile(filepath.Join(dir, "src-a", n+".tar.gz"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		bundles = append(bundles, data)
+		files["./"+n+".tar.gz"] = b
 	}
-	if !bytes.Equal(bundles[0], bundles[1]) {
-		t.Fatal("two bundles of the same pins differ")
+	who := []string{}
+	if u, err := user.Current(); err == nil && len(u.Username) >= 4 {
+		who = append(who, u.Username)
 	}
-	hs, files := tarEntries(t, bundles[0])
-	var names []string
-	for _, h := range hs {
-		names = append(names, h.Name)
-		if strings.Contains(h.Name, ".git") || strings.HasSuffix(h.Name, ".part") {
-			t.Errorf("the bundle holds %s", h.Name)
+	if h, err := os.Hostname(); err == nil && len(h) >= 4 {
+		who = append(who, h)
+	}
+	// The bundle: two of the same pins, compared. It needs GNU tar; where the script reports none
+	// (macOS's bsdtar, and no gtar), this part is skipped with the reason logged, and the rest runs.
+	t.Run("bundle", func(t *testing.T) {
+		var bundles [][]byte
+		for _, n := range []string{"a", "b"} {
+			b := filepath.Join(dir, n+".tar.gz")
+			out, err := fetchSources(t, "", "-p", p1, "-o", filepath.Join(dir, "src-"+n), "-b", b)
+			if err != nil && strings.Contains(out, noGNUTar) {
+				t.Skipf("no GNU tar here, so no bundle: %s", strings.TrimSpace(out))
+			}
+			if err != nil {
+				t.Fatalf("bundle %s: %v\n%s", n, err, out)
+			}
+			data, err := os.ReadFile(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundles = append(bundles, data)
 		}
-		if h.ModTime.Unix() != 0 || h.Uid != 0 || h.Gid != 0 || h.Uname != "" || h.Gname != "" {
-			t.Errorf("%s: time %v, owner %d:%d %q:%q; want time 0 and owner 0, unnamed", h.Name, h.ModTime, h.Uid, h.Gid, h.Uname, h.Gname)
+		if !bytes.Equal(bundles[0], bundles[1]) {
+			t.Fatal("two bundles of the same pins differ")
 		}
-	}
-	pinsData, _ := os.ReadFile(p1)
-	if !bytes.Equal(files["./ffmpreg/pins"], pinsData) {
-		t.Errorf("the bundle's ffmpreg/pins is not the pins file used; entries %q", names)
-	}
+		hs, bfiles := tarEntries(t, bundles[0])
+		var names []string
+		for _, h := range hs {
+			names = append(names, h.Name)
+			if strings.Contains(h.Name, ".git") || strings.HasSuffix(h.Name, ".part") {
+				t.Errorf("the bundle holds %s", h.Name)
+			}
+			if h.ModTime.Unix() != 0 || h.Uid != 0 || h.Gid != 0 || h.Uname != "" || h.Gname != "" {
+				t.Errorf("%s: time %v, owner %d:%d %q:%q; want time 0 and owner 0, unnamed", h.Name, h.ModTime, h.Uid, h.Gid, h.Uname, h.Gname)
+			}
+			// The pins file names this test's local repository path, so entries are checked by header.
+			for _, w := range who {
+				if strings.Contains(h.Name, w) || strings.Contains(h.Linkname, w) {
+					t.Errorf("the bundle's entry %s holds %q", h.Name, w)
+				}
+			}
+		}
+		pinsData, _ := os.ReadFile(p1)
+		if !bytes.Equal(bfiles["./ffmpreg/pins"], pinsData) {
+			t.Errorf("the bundle's ffmpreg/pins is not the pins file used; entries %q", names)
+		}
+		for name, a := range files {
+			if !bytes.Equal(bfiles[name], a) {
+				t.Errorf("the bundle's %s is not the checked archive", name)
+			}
+		}
+		if !slices.Contains(names, "./ffmpreg/fetch-sources.sh") {
+			t.Errorf("the bundle lacks the scripts: %q", names)
+		}
+	})
 	_, opus := tarEntries(t, files["./opus.tar.gz"])
 	if got := string(opus["opus/package_version"]); got != "AUTO_UPDATE=no\nPACKAGE_VERSION=\"0\"\n" {
 		t.Errorf("opus/package_version is %q", got)
@@ -161,22 +203,7 @@ func TestFetchSourcesBundle(t *testing.T) {
 	if len(zz) != 1 {
 		t.Errorf("zz's archive holds %d files, want the commit's one", len(zz))
 	}
-	who := []string{}
-	if u, err := user.Current(); err == nil && len(u.Username) >= 4 {
-		who = append(who, u.Username)
-	}
-	if h, err := os.Hostname(); err == nil && len(h) >= 4 {
-		who = append(who, h)
-	}
-	// The bundle's own entries are checked by header above (its pins file names this test's local
-	// repository path); the archives are checked whole.
-	for _, h := range hs {
-		for _, w := range who {
-			if strings.Contains(h.Name, w) || strings.Contains(h.Linkname, w) {
-				t.Errorf("the bundle's entry %s holds %q", h.Name, w)
-			}
-		}
-	}
+	// The archives are checked whole for the user and host names.
 	for _, f := range [][]byte{files["./opus.tar.gz"], files["./ffmpeg.tar.gz"], files["./zz.tar.gz"]} {
 		zr, err := gzip.NewReader(bytes.NewReader(f))
 		if err != nil {
@@ -230,8 +257,73 @@ func TestFetchSourcesBundle(t *testing.T) {
 	if err == nil || !strings.Contains(out, "git version x") || !strings.Contains(out, "re-derive") || strings.Contains(out, "git was run") {
 		t.Errorf("a changed archive gave %v:\n%s", err, out)
 	}
-	if !slices.Contains(names, "./ffmpreg/fetch-sources.sh") {
-		t.Errorf("the bundle lacks the scripts: %q", names)
+}
+
+// noGNUTar is the part of fetch-sources.sh's refusal of -b without GNU tar that the tests look for.
+const noGNUTar = "-b needs GNU tar"
+
+// TestFetchSourcesNeedsGNUTar: with a tar that is not GNU tar first on PATH and no gtar, -b refuses
+// with a clear message before it creates anything in -o or writes the bundle (macOS ships bsdtar,
+// which lacks --sort, --mtime and --owner).
+func TestFetchSourcesNeedsGNUTar(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fetch-sources.sh is a POSIX shell script")
+	}
+	if p, err := exec.LookPath("gtar"); err == nil {
+		t.Skipf("this host has a gtar (%s) that a fake tar cannot hide", p)
+	}
+	fake, dir := t.TempDir(), t.TempDir()
+	bsd := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'bsdtar 3.5.3 - libarchive 3.5.3'; exit 0; fi\n" +
+		": >'" + filepath.Join(dir, "tar-ran") + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(fake, "tar"), []byte(bsd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pins := filepath.Join(dir, "pins")
+	if err := os.WriteFile(pins, []byte("# no entries\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, bundle := filepath.Join(dir, "out"), filepath.Join(dir, "b.tar.gz")
+	got, err := fetchSources(t, fake+string(os.PathListSeparator)+os.Getenv("PATH"), "-p", pins, "-o", out, "-b", bundle)
+	if err == nil || !strings.Contains(got, noGNUTar) {
+		t.Errorf("-b with a bsdtar gave %v, want the refusal %q:\n%s", err, noGNUTar, got)
+	}
+	for _, p := range []string{out, bundle, filepath.Join(dir, "tar-ran")} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("a refused -b left %s", p)
+		}
+	}
+	// Without -b, the same tar is not needed.
+	if got, err := fetchSources(t, fake+string(os.PathListSeparator)+os.Getenv("PATH"), "-p", pins, "-o", out); err != nil {
+		t.Errorf("fetching without -b needed GNU tar: %v\n%s", err, got)
+	}
+}
+
+// TestFetchSourcesAppleGitVersion: -r records git=<version> as one word, also from Apple's git,
+// whose --version ends " (Apple Git-NNN)" (macOS's own git).
+func TestFetchSourcesAppleGitVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fetch-sources.sh is a POSIX shell script")
+	}
+	bare, c0, _ := localRepo(t)
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip(err)
+	}
+	fake, dir := t.TempDir(), t.TempDir()
+	apple := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.39.5 (Apple Git-154)'; exit 0; fi\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(fake, "git"), []byte(apple), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pins := filepath.Join(dir, "pins")
+	if err := os.WriteFile(pins, []byte("zz git main file://"+filepath.ToSlash(bare)+" "+c0+" archive="+unpinned+" git="+unpinned+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := fetchSources(t, fake+string(os.PathListSeparator)+os.Getenv("PATH"), "-r", "-p", pins, "-o", filepath.Join(dir, "rec"))
+	if err != nil {
+		t.Fatalf("-r: %v\n%s", err, out)
+	}
+	if !regexp.MustCompile(`(?m)^zz archive=[0-9a-f]{64} git=2\.39\.5$`).MatchString(out) {
+		t.Errorf("-r with Apple's git printed:\n%s\nwant zz archive=<sha256> git=2.39.5", out)
 	}
 }
 
