@@ -58,8 +58,9 @@ The libraries' licence notices. Every release archive carries the licence and co
 of the libraries above, unchanged from their sources, in the folder third_party/engine-notices
 (one folder per source, each file at its path in that source), and the Linux packages install
 them in /usr/share/doc/qrvt/engine-notices; the repository holds the same files. Those of ffmpeg,
-x264, libvpx, libaom (with the licences of its fastfeat and vector code), opus, libwebp, LAME and
-zlib are copied from the sources pinned in tools/ffmpreg/pins. Those of wasi-libc (with musl's
+x264, libvpx, libaom, opus, libwebp, LAME and zlib are copied from the sources pinned in
+tools/ffmpreg/pins, with the licences of libaom's fastfeat and vector code, shipped as a
+precaution; not found in the module's names. Those of wasi-libc (with musl's
 COPYRIGHT and cloudlibc's LICENSE), compiler-rt, libc++ and libc++abi are from the commits that
 wasi-sdk's wasi-sdk-33 tag pins as its submodules:
 wasi-libc 161b3195fc2558d2b1ba3eb9ffae3b2b47407623 and
@@ -67,7 +68,10 @@ llvm-project 4434dabb69916856b824f68a64b029c67175e532.
 ffmpeg's GPL-3.0 text is not repeated there: the file LICENSE, in every archive and package, is
 the GPLv3 text. The licences of libvpx and libwebp name The WebM Project authors, and libaom's the
 Alliance for Open Media; each project lists its authors in the AUTHORS file of its source at the
-pinned version.
+pinned version. ffmpeg's files under MIT/X11/BSD-style licences carry their notices in the source
+files themselves, which the hosted bundle and the written offer cover; its IJG-derived files
+(libavcodec/jfdctfst.c, libavcodec/jfdctint_template.c and libavcodec/jrevdct.c) are used
+unmodified from ffmpeg n5.1.10.
 This software is based in part on the work of the Independent JPEG Group.
 
 The WebAssembly runtime github.com/tetratelabs/wazero is licensed under the Apache License,
