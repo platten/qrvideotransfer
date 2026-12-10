@@ -24,7 +24,8 @@ var (
 // offerRefs checks the references of a written offer against the repository at root and its pins:
 // the ffmpeg version it names is the ffmpeg pin's; each tools/ffmpreg path and each script it names
 // exists there; it names the tag form v<version>, at least three years, and the repository's issue
-// tracker as its only URL; and it holds no e-mail address (no "@").
+// tracker as its only URL; and it holds no e-mail address (no "@") and no "{{", since the release
+// footer is a Go template.
 func offerRefs(offer string, ps []ffmpregPin, root string) error {
 	text := normalSpace(offer)
 	var errs []error
@@ -80,6 +81,10 @@ func offerRefs(offer string, ps []ffmpregPin, root string) error {
 	if strings.Contains(text, "@") {
 		fail("the offer holds an @: no e-mail address")
 	}
+	// GoReleaser runs the release footer as a Go template.
+	if strings.Contains(text, "{{") {
+		fail("the offer holds {{, which GoReleaser's footer template would read as an action")
+	}
 	return errors.Join(errs...)
 }
 
@@ -115,6 +120,7 @@ func TestOfferRefs(t *testing.T) {
 		"other URL":      {"ask at", "ask at https://example.invalid/x or", "example.invalid"},
 		"no URL":         {issuesURL, "the issues", "does not name " + issuesURL},
 		"e-mail":         {"naming the", "or mail someone@example.invalid naming the", "@"},
+		"template":       {"naming the", "naming {{ .Tag }}, the", "{{"},
 	} {
 		bad := strings.Replace(good, c.old, c.new, 1)
 		if bad == good {
