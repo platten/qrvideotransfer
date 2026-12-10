@@ -416,14 +416,21 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 		{"clean", pass + "ok  \tx\t1s\n", "0", true},
 	} {
 		log := filepath.Join(dir, c.name+".txt")
-		if err := os.WriteFile(log, []byte(c.log), 0o644); err != nil {
+		// A line the step's grep drops, as a panic's goroutine dump or a -timeout's list of running
+		// tests is: a failing step prints the whole log, so it must appear (M8).
+		const dropped = "goroutine 1 [running]:"
+		if err := os.WriteFile(log, []byte(dropped+"\n"+c.log), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
 		cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"RUNNER_TEMP=" + dir, "FAKE_LOG=" + log, "FAKE_STATUS=" + c.status}
-		if out, err := cmd.CombinedOutput(); (err == nil) != c.ok {
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != c.ok {
 			t.Errorf("%s: the step's exit error %v, want success %v:\n%s", c.name, err, c.ok, out)
+		}
+		if !c.ok && !strings.Contains(string(out), dropped) {
+			t.Errorf("%s: the failing step did not print the whole log (no %q):\n%s", c.name, dropped, out)
 		}
 	}
 }
