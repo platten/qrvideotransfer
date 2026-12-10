@@ -39,9 +39,15 @@ emulation.
     `qrvt_<version>_ffmpreg-source.tar.gz`: the archives, the downloads, and this folder with
     the pins file used, in GNU tar with every entry's time 0, owner 0 and sorted names, through
     `gzip -n`, so two bundles of the same pins on one machine are the same bytes. Releases do not
-    carry it. NOTICE and each release's notes carry a written offer of the module's complete
-    corresponding source for at least three years, requested through the repository's issue
-    tracker; `-b`, run at the release's tag, is how a request is fulfilled. The release's
+    carry it. It is published once for each engine version (owner's answer, 2026-12-10), as the
+    one asset, `qrvt_engine-source-<id>_ffmpreg-source.tar.gz`, of the repository's
+    `engine-source-<id>` release, where `<id>` is the first 8 hex digits of `EngineSHA256`; NOTICE
+    and the offer link it, `tools/dev` records its SHA-256 outside this folder (so that recording
+    it does not change the bundle), and the release workflow's verify job refuses a tag until the
+    asset exists with that SHA-256 (`check-engine-source`). NOTICE and each release's notes also
+    carry a written offer of the module's complete corresponding source for at least three years,
+    requested through the repository's issue tracker; `-b`, run at the release's tag, is how a
+    request is fulfilled. The release's
     `check-dist`, which runs after publication, fails the release workflow when an archive's
     NOTICE lacks the offer; the gate before publication is `tools/dev`'s `TestRepositoryOffer` and
     `TestReleaseOfferGuard`, in the tag commit's CI, which the verify job's `ci-result` requires.
