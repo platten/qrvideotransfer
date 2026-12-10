@@ -138,6 +138,63 @@ func TestNoticeCreditsIJG(t *testing.T) {
 	}
 }
 
+// ijgFiles are ffmpeg's files derived from libjpeg, which its LICENSE.md asks a distributor to
+// credit and, if changed, to document.
+var ijgFiles = []string{"libavcodec/jfdctfst.c", "libavcodec/jfdctint_template.c", "libavcodec/jrevdct.c"}
+
+// noticeFfmpegFiles is NOTICE's sentence on ffmpeg's per-file notices and its IJG-derived files.
+const noticeFfmpegFiles = "ffmpeg's files under MIT/X11/BSD-style licences carry their notices in the source " +
+	"files themselves, which the hosted bundle and the written offer cover; its IJG-derived files " +
+	"(libavcodec/jfdctfst.c, libavcodec/jfdctint_template.c and libavcodec/jrevdct.c) are used " +
+	"unmodified from ffmpeg n5.1.10."
+
+// patchFiles returns the files a git diff names, from its "diff --git a/<x> b/<y>" lines and its
+// "--- a/<x>" and "+++ b/<y>" lines.
+func patchFiles(patch []byte) []string {
+	var fs []string
+	for _, l := range lines(patch) {
+		switch {
+		case strings.HasPrefix(l, "diff --git "):
+			for _, f := range strings.Fields(strings.TrimPrefix(l, "diff --git ")) {
+				fs = append(fs, strings.TrimPrefix(strings.TrimPrefix(f, "a/"), "b/"))
+			}
+		case strings.HasPrefix(l, "--- a/"), strings.HasPrefix(l, "+++ b/"):
+			fs = append(fs, strings.Fields(l[6:])[0])
+		}
+	}
+	slices.Sort(fs)
+	return slices.Compact(fs)
+}
+
+// TestNoticeFfmpegFiles: NOTICE says the IJG-derived files are used unmodified, which holds while
+// tools/ffmpreg/ffmpeg.patch touches none of them, and says where ffmpeg's per-file notices are.
+func TestNoticeFfmpegFiles(t *testing.T) {
+	patch, err := os.ReadFile(filepath.Join(ffmpregDir, "ffmpeg.patch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := patchFiles(patch)
+	if len(files) == 0 {
+		t.Fatal("ffmpeg.patch names no file")
+	}
+	t.Logf("ffmpeg.patch touches %q", files)
+	for _, f := range ijgFiles {
+		if slices.Contains(files, f) {
+			t.Errorf("ffmpeg.patch changes %s, an IJG-derived file: NOTICE must document the change, not call it unmodified", f)
+		}
+	}
+	if got := patchFiles([]byte("diff --git a/x/y.c b/x/y.c\n--- a/x/y.c\n+++ b/x/y.c\n")); !slices.Equal(got, []string{"x/y.c"}) {
+		t.Errorf("patchFiles = %q", got)
+	}
+	notice, err := os.ReadFile(filepath.Join("..", "..", "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(normalSpace(string(notice)), noticeFfmpegFiles) {
+		t.Errorf("NOTICE lacks %q", noticeFfmpegFiles)
+	}
+}
+
 // topBlock returns the top-level block key of a YAML text: its key line and the lines after it up
 // to the next line that starts with neither a space nor #, or "" if there is no such key.
 func topBlock(yaml, key string) string {
