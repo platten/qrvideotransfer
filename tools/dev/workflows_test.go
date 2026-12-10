@@ -438,7 +438,8 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 // TestContainerStepSubstitutions: shellcheck does not read the setup-scripts-container job's quoted
 // sh -euc '...' script, so SC2312 cannot check it (M8, CI hygiene review N4). Each command
 // substitution in it must be a plain assignment of its own, var=$(cmd), whose failure sh -e
-// stops on, never inside test, export or another command, where its failure is masked.
+// stops on, never inside test, export or another command, where its failure is masked; a backtick
+// substitution is refused outright (review finding 6).
 func TestContainerStepSubstitutions(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
 	if err != nil {
@@ -455,11 +456,19 @@ func TestContainerStepSubstitutions(t *testing.T) {
 		t.Fatal("the setup-scripts-container job has no sh -euc '...' script")
 	}
 	s = s[j+len("sh -euc '\n"):]
-	script := s[:strings.Index(s, "\n          '\n")]
-	assign := regexp.MustCompile(`^[a-z_]+=\$\([^$()]*\)$`)
+	k := strings.Index(s, "\n          '\n")
+	if k < 0 {
+		t.Fatal("the setup-scripts-container job's sh -euc script has no closing quote on a line of its own, indented 10")
+	}
+	script := s[:k]
+	assign := regexp.MustCompile(`^[a-z_]+=\$\([^$()` + "`" + `]*\)$`)
 	n := 0
 	for line := range strings.Lines(script) {
 		line = strings.TrimSpace(line)
+		if strings.Contains(line, "`") {
+			t.Errorf("the container script's %q uses a backtick command substitution: use var=$(cmd) on a line of its own", line)
+			continue
+		}
 		if !strings.Contains(line, "$(") {
 			continue
 		}
