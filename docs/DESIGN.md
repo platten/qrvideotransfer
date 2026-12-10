@@ -1294,18 +1294,20 @@ budget-class camera were not filmed and are not verified on real footage.
   (spike S1: 7-9 s first, under 3 s cached).
 - **Loading.** `go-ffmpreg/embed` decompresses the module in its `init`, costing 0.25 s and about 70 MB
   at every start, even for `--help`. `internal/video` loads the compressed module itself, on first use,
-  and passes it to `go-ffmpreg/wasm`: it embeds a byte-for-byte copy of go-ffmpreg v0.6.22's
-  `embed/ffmpreg.wasm.gz` (7.8 MB), checks the SHA-256 of the decompressed module
-  (`357dd97d…bc766`, `video.EngineSHA256`) before compiling it, and keeps one compiled module per
-  process. A test compares the copy with the module cache's file. The compilation cache is
+  and passes it to `go-ffmpreg/wasm`: it embeds the repository's own rebuild (below, "Rebuild"),
+  `ffmpreg.wasm.gz` (7.8 MB), checks the SHA-256 of the decompressed module
+  (`52c58d29…359aa`, `video.EngineSHA256`) before compiling it, and keeps one compiled module per
+  process. `TestEngineModuleHash` pins that hash and the `.gz`'s own (`1beece82…30512`); until
+  M8's engine swap the embedded file was a byte-for-byte copy of go-ffmpreg v0.6.22's
+  `embed/ffmpreg.wasm.gz` (`357dd97d…bc766`). The compilation cache is
   `qrvt/wazero` under `os.UserCacheDir()`.
 - **Rebuild (M8).** `tools/ffmpreg` rebuilds the module from source with the same library set as
   go-ffmpreg v0.6.22: its build scripts, vendored and changed only where a pin replaces a clone or an
   unchecked download, its `ffmpeg.patch` unchanged, and its LICENSE. `tools/ffmpreg/pins` pins every
   input: the `wasi-sdk-33` base image by digest, binaryen, LAME and opus's DNN model (which opus's
   `autogen.sh` would download) by SHA-256, and ffmpeg, x264, zlib, libpng, libwebp, opus, libvpx
-  and aom by commit (x264 at the head of its stable branch: upstream clones master unpinned, and
-  the shipped module's revision cannot be read from it). `fetch-sources.sh` fetches and checks
+  and aom by commit (x264 at the head of its stable branch, b35605ac…, on 2026-12-09: upstream
+  clones master unpinned, and go-ffmpreg's own module's revision cannot be read from it). `fetch-sources.sh` fetches and checks
   every source and builds nothing: each git input becomes a plain archive of its commit (no
   `.git`), with opus's `package_version` and ffmpeg's `VERSION` written in from the pinned version,
   pinned by the SHA-256 of its uncompressed tar stream and the git version that recorded it; an
@@ -1323,8 +1325,8 @@ budget-class camera were not filmed and are not verified on real footage.
   different `.gz` files, because the vendored `build_ffmpeg.sh` runs `gzip -9` without `-n`, so
   `build.sh` recompresses its output with `gzip -9n` (no name, time 0); the `.gz` is
   byte-identical only with the same gzip implementation and version. No build script runs wget, curl or git:
-  `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build, which fails unless it
-  applies completely. binaryen is the x86_64 release, and the base image is pinned by the digest
+  `ffmpeg.patch` is applied with `patch`, and a build fails unless it applies completely (the first
+  builds, on 2026-12-10, applied it). binaryen is the x86_64 release, and the base image is pinned by the digest
   of its linux/amd64 manifest (resolved on 2026-12-10 from the multi-platform index, designer's
   ruling, option ii), so `build.sh` builds with `--platform linux/amd64` and an arm64 host builds
   under emulation. Every input is pinned (the sources on 2026-12-09, the image on 2026-12-10). The
@@ -1339,12 +1341,36 @@ budget-class camera were not filmed and are not verified on real footage.
   reports sizes and x264 output. `go run ./tools/dev ffmpreg-pins -dir <folder outside the
   repository>` downloads the download pins over https only and prints each one's SHA-256 and size,
   compared with a recorded pin and with a checksum file upstream publishes; `-git` fetches a git
-  input at its pin for reading. Not
-  yet run: no container build has been allowed. The engine swap (the rebuilt module replacing the
-  embedded one, `EngineSHA256` updated, spike S1 re-measured) is the planned last commit pair of
-  M8's PR 2c, waiting on the owner's answer and a build. Release prerequisite (SECURITY.md section
-  8): no `v*` tag is made before the script has run, its module has been compared, and the source
-  bundle a release carries corresponds exactly to the module it embeds.
+  input at its pin for reading.
+  **The engine swap (M8, 2026-12-10).** The owner allowed local container builds (2026-12-09). Two
+  clean builds on the development machine (Docker 29.10.1, base image manifest
+  `sha256:737535e2…6d795`, 11 min 39 s and 11 min 57 s) gave the same decompressed module, SHA-256
+  `52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa`, in different raw `.gz` files
+  (`8ee14095cecb98623431fbc46286e2903a2f8a7607f0b0f0b0cd554f853bc2be` and
+  `79f7672da27081b37005379d1aa4b920cd84ba9ad71ae1f3552ac1acb6181f33`, before `build.sh`
+  recompressed with `-n`). The committed `ffmpreg.wasm.gz` is that module through GNU gzip 1.12
+  `-9n`: 7,767,237 bytes, SHA-256 `1beece82b6d13959d0e7ede9ab701785526b2e95536ac6c906b2b17284330512`.
+  The decompressed module is 29 bytes larger than go-ffmpreg v0.6.22's. `TestCandidateEngine`
+  against it: the interface and all four codec and format lists (`-encoders`, `-decoders`,
+  `-demuxers`, `-muxers`) identical; every behaviour subtest passed; every compared frame
+  byte-identical (hevc10hlg 24 frames, hevc444 4, hevc8 24, skip1080 100; `skip.mkv` excluded, its
+  full decode being the hostile case that does not finish in ten minutes); and the x264 output
+  byte-identical, 60,630 bytes, SHA-256 `786e33cb…`, "core 165". With the module swapped in, the
+  whole `internal/video` package ran in 190.1 s (the shipped module, at b8f5a86 on the same
+  machine and tags: 201.2 s), and `test -long -pkg ./internal/video` in 182.6 s (the shipped
+  module's last two long runs, at dc72434 and 343e33b: 185.4 s and 189.4 s), within the
+  designer's bound of about 20%. `EngineSHA256` is now `52c58d29…` and `TestEngineModuleHash` pins
+  both hashes; `TestEngineVersionPinned` ties `-version` to the pinned ffmpeg version and the x264
+  SEI to NOTICE's "core 165". **S1 not re-measured.** Spike S1's figures in this document (the
+  engine's memory per instance, decode and encode speeds, compile time, reservation and resident
+  memory) were measured on go-ffmpreg's module, `357dd97d…bc766`, and were not re-measured for the
+  rebuild, by the owner's standing instruction (the whole path working end to end first,
+  optimisation later). The evidence that they still hold: byte-identical decoding of every
+  compared frame, byte-identical x264 output, a module 29 bytes larger, and the run times above,
+  slightly faster than the shipped module's. Release prerequisite
+  (SECURITY.md section 8): no `v*` tag is made before the script has run, its module has been
+  compared, and the written offer covers the module the release embeds; the first two are met
+  (2026-12-10).
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double
@@ -3139,7 +3165,7 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 | Risk | Mitigation | How it would show |
 | --- | --- | --- |
 | Real phone processing is worse than simulated; grey levels merge or clip | S2 before the default is frozen; pluggable modes; black-and-white fallback; clipping warning | S2 measurements; real-clip regression set |
-| Embedded engine too slow, deadlocks on pipes, or fails on a target | S1 thresholds with named fallbacks; per-core slicing; native ffmpeg option | S1 benchmarks on every CI runner |
+| Embedded engine too slow, deadlocks on pipes, or fails on a target | S1 thresholds with named fallbacks (not re-measured for the M8 rebuild; section 12); per-core slicing; native ffmpeg option | S1 benchmarks on every CI runner |
 | Frame mixing worse than modelled | 2-D phase field; conservative default rate; clean-fraction readout | Simulator phase sweep; S2 clips |
 | Player drops frames or processes the picture | 4-pixel cells keep bitrate low; bitrate caps per preset; `calibrate` counts frame-index gaps | Gap statistics from real playback |
 | Sub-pixel registration fails under shake or stabilisation | Anchors every 30 cells; outlier rejection | Position-error assertion |
@@ -3147,7 +3173,7 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 | Moire when display and camera pixels nearly match | Stripe cancellation; `calibrate` detects moire and advises a change of distance (M5; accepted on the simulator only, not verified on real footage, section 19) | Fringe simulator cases (section 15); the simulator's sub-pixel stripes are off in every preset and no test films them |
 | Miscalibrated confidence or a wrong LDPC table | Honest-confidence test; published-threshold test | Both tests in M1 and M2 |
 | 1 GB scale: 8.5 GB video, 13 GB recording, hours of processing, clip-length limits on phones (not verified, outside v1) | Streaming stages, disk stores, resume, merging split recordings; resume and the scale work are outside v1 | Nightly 1 GB run, not built (outside v1) |
-| One maintainer behind go-ffmpreg; GPL source obligations for the embedded binary | Version and checksum pinned; build script and licence notice in the repository | Release checklist |
+| One maintainer behind go-ffmpreg; GPL source obligations for the embedded binary | The module is the repository's own rebuild from pinned sources (M8); build script and licence notice in the repository; a written offer of the source in NOTICE and the release notes | Release checklist; `check-dist` |
 
 ### Open issues
 

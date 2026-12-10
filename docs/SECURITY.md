@@ -305,14 +305,14 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   `ffmpeg.patch`, changed only where a pin replaces an unpinned input: `tools/ffmpreg/pins` names
   the `wasi-sdk-33` base image by digest, the binaryen, LAME and opus-model downloads by SHA-256,
   and ffmpeg n5.1.10, x264 (upstream clones master unpinned; the pin is the head of its stable
-  branch, since the shipped module's x264 revision could not be determined), zlib, libpng,
+  branch, since the x264 revision of go-ffmpreg's own module could not be determined), zlib, libpng,
   libwebp, opus, libvpx and aom by commit. opus's `autogen.sh` downloads a DNN model, so the model
   is pinned at the SHA-256 opus names (it matched on its first fetch) and put in place before
   `autogen.sh` runs; `build_opus.sh` enables none of DRED, deep PLC or OSCE, so it is probably not
   linked. No script in the build container calls wget, curl or git, and every step after the
   package install has no network; the build tools the container installs by apt are not pinned.
-  `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build: the build fails
-  unless it applies completely. Every input is pinned. The base image is pinned by the digest of
+  `ffmpeg.patch` is applied with `patch`; the build fails unless it applies completely, and the
+  first builds (2026-12-10) applied it. Every input is pinned. The base image is pinned by the digest of
   its linux/amd64 manifest, resolved on 2026-12-10 from the multi-platform index, so `build.sh`
   builds with `--platform linux/amd64` and an arm64 host builds under emulation. The git inputs are pinned by
   commit as read from the upstream repositories on 2026-12-09, and the x264 pin is its stable
@@ -354,11 +354,18 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   and the same frames at the same timestamps for the committed test videos (the first 48 frames
   of each by default; every frame of every clip but `skip.mkv`, the hostile case, with
   `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1`, a local switch the workflow does not set), with sizes and
-  x264 output reported. The script has not yet run: no container
-  build has been allowed, and the embedded module is still go-ffmpreg's own build. Replacing it,
-  with `EngineSHA256` updated, is a reviewed commit after a passing comparison. It is a release
-  prerequisite: no `v*` tag is made before the script has run, its module has been compared, and
-  the source bundle a release carries corresponds exactly to the module it embeds.
+  x264 output reported. **The embedded module is now this script's build** (M8's engine swap):
+  `internal/video/ffmpreg.wasm.gz` is the rebuild of the pins, recompressed with GNU gzip 1.12
+  `-9n` (7,767,237 bytes, SHA-256 `1beece82…30512`), and `EngineSHA256` is the decompressed
+  module's SHA-256, `52c58d29…359aa`, the reproducible identity; `TestEngineModuleHash` pins both
+  hashes, and `TestEngineVersionPinned` ties the module's `-version` to the pinned ffmpeg version
+  and its x264 SEI to NOTICE's "core 165". Two clean Docker builds on the development machine, on
+  2026-12-10, gave the same decompressed module. It is a release prerequisite: no `v*` tag is made
+  before the script has run, its module has been compared, and the written offer in NOTICE and
+  the release notes covers the module the release embeds. The first two are met: the script ran
+  and `TestCandidateEngine` passed against its module on 2026-12-10, and the module was swapped in
+  the same day after the whole `internal/video` package and its long tests passed on it; the
+  offer is checked by `check-dist` at each release.
 
 ## 9. Security test plan
 

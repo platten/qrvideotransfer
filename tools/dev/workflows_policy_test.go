@@ -418,14 +418,16 @@ func TestWorkflowJobPermissionsWiden(t *testing.T) {
 }
 
 // releasePrerequisite is the release prerequisite of the ffmpeg rebuild, as SECURITY.md section 8
-// and REVIEW.md state it (designer's ruling, M8 PR 2c).
+// and REVIEW.md state it (designer's ruling, M8 PR 2c; the written offer replaced the source bundle
+// in M8's engine swap).
 const releasePrerequisite = "no `v*` tag is made before the script has run, its module has been compared, " +
-	"and the source bundle a release carries corresponds exactly to the module it embeds"
+	"and the written offer in NOTICE and the release notes covers the module the release embeds"
 
 // SECURITY.md section 8 once said the repository contains the script that rebuilds the embedded
 // ffmpeg from source, before it did (M7's review); M8 wrote it, in tools/ffmpreg. The section now
-// says the script exists, what it pins and how a candidate module is compared, that it has not yet
-// been run, and keeps the release prerequisite; it no longer says the script is missing.
+// says the script exists, what it pins and how a candidate module is compared, that the embedded
+// module is now its build (M8's engine swap), and keeps the release prerequisite; it no longer
+// says the script is missing or has not run.
 func TestSecurityFfmpegScript(t *testing.T) {
 	// REVIEW.md's deferred-to-M8 row states the same rule.
 	rb, err := os.ReadFile(filepath.Join("..", "..", "docs", "security", "REVIEW.md"))
@@ -445,12 +447,14 @@ func TestSecurityFfmpegScript(t *testing.T) {
 		t.Fatal("SECURITY.md has no section 8 before section 9")
 	}
 	sec := strings.Join(strings.Fields(s[i:j]), " ")
-	if strings.Contains(sec, "is not yet in the repository") {
-		t.Error("SECURITY.md section 8 still says the ffmpeg rebuild script is not in the repository")
+	for _, stale := range []string{"is not yet in the repository", "not yet run", "still go-ffmpreg's own build"} {
+		if strings.Contains(sec, stale) {
+			t.Errorf("SECURITY.md section 8 still says %q", stale)
+		}
 	}
 	for _, want := range []string{
 		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
-		"`ffmpreg-rebuild.yml`", "not yet run", releasePrerequisite,
+		"`ffmpreg-rebuild.yml`", "The embedded module is now this script's build", releasePrerequisite,
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)

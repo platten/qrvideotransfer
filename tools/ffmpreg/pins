@@ -59,9 +59,10 @@
 #   docker buildx imagetools inspect <url>:<version>                     (image: its linux/amd64
 #                                                                         manifest, and the index)
 #
-# x264: upstream clones master unpinned. The shipped module's x264 revision could not be
-# determined: its encoder SEI reads "x264 - core 165" with no revision or commit. The pin is the
-# head of x264's stable branch on the day the pins were written, 2026-12-09.
+# x264: upstream clones master unpinned. The x264 revision of go-ffmpreg's module, embedded before
+# the engine swap, could not be determined: its encoder SEI reads "x264 - core 165" with no
+# revision or commit. The pin is the head of x264's stable branch on the day the pins were written,
+# 2026-12-09, and the module embedded since the swap (2026-12-10) is built from it.
 #
 # opus-model: opus's autogen.sh (line 12) runs dnn/download_model.sh with a SHA-256, which
 # downloads https://media.xiph.org/opus/models/opus_data-<sha256>.tar.gz with wget or curl unless
@@ -86,7 +87,7 @@ wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:737535e2e75a90303
 binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset, checksum=https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz.sha256 matched upstream's .sha256 on 2026-12-09
 zlib git-tag v1.3.2 https://github.com/madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 tag v1.3.2, peeled commit, ls-remote 2026-12-09; archive=58e51346113cff549bb6ff26b127af4f9419ee4199c28ff48e6f4b4846eb288f git=2.43.0
 png git-tag v1.6.58 https://github.com/pnggroup/libpng 3061454d980de7d53608f594194cfac722721d2a tag v1.6.58, peeled commit, ls-remote 2026-12-09; archive=9025073e96140ba14dedbd3392248b30bccc3245f04c477db478b49955bcdd7e git=2.43.0
-x264 git stable https://code.videolan.org/videolan/x264 b35605ace3ddf7c1a5d67a2eb553f034aef41d55 head of refs/heads/stable on 2026-12-09; the shipped module's revision could not be determined; archive=71f5aa82cd9455a980bcf1f0307ea9706ea31f6b4cd64d811ebd591825068032 git=2.43.0
+x264 git stable https://code.videolan.org/videolan/x264 b35605ace3ddf7c1a5d67a2eb553f034aef41d55 head of refs/heads/stable on 2026-12-09; the revision of the module embedded before the engine swap (go-ffmpreg's) could not be determined, and the module embedded now is built from this pin; archive=71f5aa82cd9455a980bcf1f0307ea9706ea31f6b4cd64d811ebd591825068032 git=2.43.0
 webp git-tag v1.6.0 https://chromium.googlesource.com/webm/libwebp 4fa21912338357f89e4fd51cf2368325b59e9bd9 tag v1.6.0, peeled commit, ls-remote 2026-12-09; archive=0fecc692fc9c7d7c2cc7e72e29c255f214ad889a358d95d0dde13573e79233c3 git=2.43.0
 lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download 3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb size 1496810 bytes; first fetch, no upstream checksum
 opus git-tag v1.6.1 https://github.com/xiph/opus 22244de5a79bd1d6d623c32e72bf1954b56235be tag v1.6.1, peeled commit, ls-remote 2026-12-09; archive=34fb9596807779b997c314cbac502554a67f6d7517f4be6b164ddb8af8a2ce5d git=2.43.0

@@ -126,7 +126,8 @@ func TestCheckPinsSkipsComments(t *testing.T) {
 
 // TestFfmpregPatchStepChecked: build_ffmpeg.sh applies ffmpeg.patch with patch, checks patch's exit
 // status itself, and then checks that every file the patch creates exists, each failing the build
-// with a message (designer's ruling, M8 PR 2c: patch is unconfirmed until the first build).
+// with a message (designer's ruling, M8 PR 2c, when patch was unconfirmed; the first builds, on
+// 2026-12-10, applied it).
 func TestFfmpregPatchStepChecked(t *testing.T) {
 	p, err := os.ReadFile(filepath.Join(ffmpregDir, "ffmpeg.patch"))
 	if err != nil {

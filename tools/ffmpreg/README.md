@@ -6,9 +6,11 @@ This folder rebuilds qrvt's embedded video engine, ffmpeg n5.1.10 compiled to We
 with the same libraries. Every input is pinned in `pins`. DESIGN.md section 12 ("Rebuild") and
 SECURITY.md section 8 describe it.
 
-The module qrvt embeds is still go-ffmpreg's own build. Every input is pinned, the git inputs'
-archives included (2026-12-09), and the base image by the digest of its linux/amd64 manifest
-(2026-12-10). `build.sh` builds with `--platform linux/amd64`, so an arm64 host builds under
+The module qrvt embeds is this folder's build of the pins (M8's engine swap, 2026-12-10):
+decompressed SHA-256 `52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa`
+(`EngineSHA256`, which two clean builds reproduced), recompressed with GNU gzip 1.12 `-9n` to
+7,767,237 bytes. Every input is pinned, the git inputs' archives included (2026-12-09), and the
+base image by the digest of its linux/amd64 manifest (2026-12-10). `build.sh` builds with `--platform linux/amd64`, so an arm64 host builds under
 emulation.
 
 ## Files
@@ -65,9 +67,8 @@ emulation.
   changed only where a pin replaces a clone or an unchecked download (each source is unpacked from
   `/sources/<name>.tar.gz`), where opus's model is put in place before its `autogen.sh`, and where
   `git apply /ffmpeg.patch` became `patch -p1 --forward < /ffmpeg.patch` (with `patch` added to
-  the packages), so that no build script runs git, wget or curl. **The patch step is unconfirmed
-  until the first build**: the build fails loudly unless `patch` exits 0 and the patch's two new
-  files exist. The base image is named by digest, and every step after the package install runs
+  the packages), so that no build script runs git, wget or curl. The build fails loudly unless
+  `patch` exits 0 and the patch's two new files exist; the first builds (2026-12-10) applied it. The base image is named by digest, and every step after the package install runs
   without network.
 - `ffmpeg.patch` and `LICENSE`: byte copies of go-ffmpreg v0.6.22's `build/ffmpeg.patch` and
   `LICENSE` (the GPL-3.0), taken from the Go module cache. They are checked against the SHA-256
@@ -97,8 +98,10 @@ known, intended difference from upstream's module.
 
 ## x264
 
-Upstream clones x264's master branch, unpinned. The x264 revision of the shipped module could not
-be determined: its encoder writes only "x264 - core 165", with no revision or commit. Its
+Upstream clones x264's master branch, unpinned. The x264 revision of go-ffmpreg's own module,
+embedded before M8's engine swap, could not be determined: its encoder writes only "x264 - core
+165", with no revision or commit. The module embedded now is built from the pinned commit below,
+and writes the same "core 165". Its
 version.sh reads a revision only from git history (more than one commit), which upstream's
 depth-1 clone did not have, and has no file to set it; nothing is written, so a rebuilt module's
 revision stays empty too. `pins` takes the head of x264's stable branch instead, as of 2026-12-09,

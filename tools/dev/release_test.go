@@ -524,8 +524,9 @@ func TestGoreleaserSigningConditions(t *testing.T) {
 
 // noticeLibraries are the libraries NOTICE must name, each on a line of its own with its version
 // and SPDX licence: the codec libraries go-ffmpreg's build configures ffmpeg with, and the
-// wasi-sdk runtime libraries on its link line. A version of "" is not checked (x264 is cloned from
-// master; musl's comes with wasi-libc's). go-ffmpreg's own row takes its version from go.mod.
+// wasi-sdk runtime libraries on its link line. A version of "" is not checked (musl's comes with
+// wasi-libc's). go-ffmpreg's own row takes its version from go.mod, and x264's its pinned commit
+// from tools/ffmpreg/pins.
 var noticeLibraries = []struct{ name, version, licence string }{
 	{"ffmpeg", "n5.1.10", "GPL-3.0-or-later"},
 	{"x264", "", "GPL-2.0-or-later"},
@@ -566,6 +567,17 @@ func TestNoticeNamesFfmpegLibraries(t *testing.T) {
 	}
 	notice := lines(b)
 	rows := append(slices.Clone(noticeLibraries), struct{ name, version, licence string }{"go-ffmpreg", version, "GPL-3.0-only"})
+	// x264 is pinned by commit (the head of its stable branch): its row names that commit.
+	pins := readPins(t)
+	i := slices.IndexFunc(pins, func(p pin) bool { return p.name == "x264" })
+	if i < 0 {
+		t.Fatal("tools/ffmpreg/pins has no x264 entry")
+	}
+	for j := range rows {
+		if rows[j].name == "x264" {
+			rows[j].version = pins[i].pin
+		}
+	}
 	for _, r := range rows {
 		found := false
 		for _, l := range notice {
