@@ -1,6 +1,7 @@
 package payload
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -43,7 +44,7 @@ func pathRule(p string) string {
 	case len(p) > maxPath:
 		return "path longer than 4096 bytes"
 	case strings.Count(p, "/") >= maxComponents:
-		return "more than 64 components"
+		return "more than " + strconv.Itoa(maxComponents) + " components"
 	case !utf8.ValidString(p):
 		return "not valid UTF-8"
 	case !norm.NFC.IsNormalString(p):

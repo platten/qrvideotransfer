@@ -4733,7 +4733,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **M8 tidy: the path-depth refusal's text names 64 as a literal (from the same review).**
   `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
   `maxComponents`, so a change of the constant would leave the message wrong; the documented
-  number is pinned by `TestPathDepthDocumented`, the message is not.
+  number is pinned by `TestPathDepthDocumented`, the message is not. **Done in M8's
+  rulings-and-tidies pull request** ("fix(payload): the path-depth refusal takes its number from
+  maxComponents"): the message is built from the constant, and `TestPathDepthRefusalNamesTheLimit`
+  checks it against `maxComponents` (with the constant mutated to 63 it failed before the fix).
 - **M8 tidy: the guide's "transfer is encrypted" message on the real decode path (from the review
   of M8's fifth pull request, A2).** On the real path the error line reads `qrvt: payload: reading
   the passphrase: the transfer is encrypted: …`, with no advice line; troubleshooting.md quotes the
