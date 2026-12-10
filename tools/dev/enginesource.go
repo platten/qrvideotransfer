@@ -141,6 +141,27 @@ func checkEngineSource(c *http.Client, api, repo, token, tag, asset, want string
 	if !repoName.MatchString(repo) || strings.Contains(repo, "..") {
 		return fmt.Errorf("repository %q is not owner/name", repo)
 	}
+	api = strings.TrimSuffix(api, "/")
+	if !strings.HasPrefix(api, "https://") {
+		return fmt.Errorf("the API URL %q is not https", api)
+	}
+	// The token goes to the API's own URLs only (review addendum A1): every redirect must be https,
+	// and one to another host (host and port) loses Authorization here, whatever the library's
+	// default.
+	cc := *c
+	cc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" {
+			return fmt.Errorf("redirect to %s refused: https only", req.URL.Redacted())
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if req.URL.Host != via[0].URL.Host {
+			req.Header.Del("Authorization")
+		}
+		return nil
+	}
+	c = &cc
 	get := func(u, accept string) (*http.Response, error) {
 		// u is the runner's GITHUB_API_URL with an owner/name checked above, or the asset URL the API returned.
 		req, err := http.NewRequest(http.MethodGet, u, nil) //nolint:gosec // G704: see above
@@ -152,7 +173,7 @@ func checkEngineSource(c *http.Client, api, repo, token, tag, asset, want string
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 		return c.Do(req) //nolint:gosec // G704: the request above
 	}
-	rel := strings.TrimSuffix(api, "/") + "/repos/" + repo + "/releases/tags/" + url.PathEscape(tag)
+	rel := api + "/repos/" + repo + "/releases/tags/" + url.PathEscape(tag)
 	resp, err := get(rel, "application/vnd.github+json")
 	if err != nil {
 		return err
@@ -184,6 +205,10 @@ func checkEngineSource(c *http.Client, api, repo, token, tag, asset, want string
 	}
 	if assetURL == "" {
 		return fmt.Errorf("release %s has no asset %s", tag, asset)
+	}
+	// The asset's URL comes from the API's answer: the token goes to it only when it is the API's own.
+	if prefix := api + "/repos/" + repo + "/releases/assets/"; !strings.HasPrefix(assetURL, prefix) || strings.Contains(assetURL[len(prefix):], "/") {
+		return fmt.Errorf("release %s's asset URL %s is not under %s; refusing to send the token there", tag, assetURL, prefix)
 	}
 	resp, err = get(assetURL, "application/octet-stream")
 	if err != nil {
