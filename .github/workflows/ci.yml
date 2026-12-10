@@ -355,10 +355,13 @@ jobs:
           docker run --rm --security-opt no-new-privileges -v "$PWD:/src:ro" -w /src -e GOFLAGS=-buildvcs=false "$IMAGE" sh -euc '
             scripts/setup.sh --yes --cross
             export PATH="$HOME/.local/go1.27.4/bin:$HOME/.local/bin:$PATH"
-            test "$(go env GOVERSION)" = go1.27.4
-            export PATH="$(go env GOPATH)/bin:$PATH"
+            go_version=$(go env GOVERSION)
+            test "$go_version" = go1.27.4
+            gopath=$(go env GOPATH)
+            export PATH="$gopath/bin:$PATH"
             go run ./tools/dev check-tools
-            test "$(zig version)" = 0.17.1
+            zig_version=$(zig version)
+            test "$zig_version" = 0.17.1
             command -v qemu-aarch64-static || command -v qemu-aarch64 || test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
           '
         env:

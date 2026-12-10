@@ -4726,7 +4726,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `sh -euc '...'` string, which shellcheck does not read, so its `test "$(go env GOVERSION)"`,
   `export PATH="$(go env GOPATH)/bin:$PATH"` and `test "$(zig version)"` are not checked. They
   cannot pass a wrong version, but SC2312 does not cover every workflow line as long as they stay
-  in that string.
+  in that string. **Done in M8's rulings-and-tidies pull request** ("fix(ci): the container job's
+  script assigns each command substitution first"): the three lines assign the output first
+  (`go_version=$(go env GOVERSION)`, `gopath=$(go env GOPATH)`, `zig_version=$(zig version)`),
+  whose failure `sh -e` stops on, then test or export it, as the Unix step's lines do since M8's
+  CI hygiene. Since shellcheck still cannot read the string, `TestContainerStepSubstitutions`
+  holds it to that form: every command substitution in it must be a plain assignment of its own
+  (it failed on the three lines before the fix).
 - **The Windows race step can fail before any test (from M8's first pull request).** A
   windows/amd64 race binary can stop before running a test with a ThreadSanitizer allocation error
   at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
