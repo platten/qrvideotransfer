@@ -1,0 +1,165 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// issuesURL is where the written offer says to ask for the source: the repository's issue tracker.
+const issuesURL = "https://github.com/platten/qrvideotransfer/issues"
+
+var (
+	offerFfmpeg = regexp.MustCompile(`\bffmpeg (n\d+(?:\.\d+)*)`)
+	offerPath   = regexp.MustCompile(`\btools/ffmpreg(?:/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?)?`)
+	offerScript = regexp.MustCompile(`\b[a-z-]+\.sh\b`)
+	offerURL    = regexp.MustCompile(`https?://[^\s,;)]*[^\s,;).]`)
+)
+
+// offerRefs checks the references of a written offer against the repository at root and its pins:
+// the ffmpeg version it names is the ffmpeg pin's; each tools/ffmpreg path and each script it names
+// exists there; it names the tag form v<version>, at least three years, and the repository's issue
+// tracker as its only URL; and it holds no e-mail address (no "@").
+func offerRefs(offer string, ps []ffmpregPin, root string) error {
+	text := normalSpace(offer)
+	var errs []error
+	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	i := slices.IndexFunc(ps, func(p ffmpregPin) bool { return p.name == "ffmpeg" })
+	versions := offerFfmpeg.FindAllStringSubmatch(text, -1)
+	switch {
+	case i < 0:
+		fail("the pins have no ffmpeg entry")
+	case len(versions) == 0:
+		fail("the offer names no ffmpeg version (ffmpeg n<version>)")
+	}
+	for _, v := range versions {
+		if i >= 0 && v[1] != ps[i].version {
+			fail("the offer names ffmpeg %s, the ffmpeg pin is %s", v[1], ps[i].version)
+		}
+	}
+	paths := offerPath.FindAllString(text, -1)
+	if !slices.Contains(paths, "tools/ffmpreg/pins") {
+		fail("the offer does not name tools/ffmpreg/pins")
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
+			fail("the offer names %s: %v", p, err)
+		}
+	}
+	scripts := offerScript.FindAllString(text, -1)
+	for _, s := range []string{"fetch-sources.sh", "build.sh"} {
+		if !slices.Contains(scripts, s) {
+			fail("the offer does not name %s", s)
+		}
+	}
+	for _, s := range scripts {
+		if _, err := os.Stat(filepath.Join(root, "tools", "ffmpreg", s)); err != nil {
+			fail("the offer names %s, not in tools/ffmpreg: %v", s, err)
+		}
+	}
+	if !strings.Contains(text, "v<version>") {
+		fail("the offer does not name the release's tag form v<version>")
+	}
+	if !strings.Contains(text, "three years") {
+		fail("the offer does not say three years")
+	}
+	urls := offerURL.FindAllString(text, -1)
+	if !slices.Contains(urls, issuesURL) {
+		fail("the offer does not name %s", issuesURL)
+	}
+	for _, u := range urls {
+		if u != issuesURL {
+			fail("the offer names %s; its one URL is %s", u, issuesURL)
+		}
+	}
+	if strings.Contains(text, "@") {
+		fail("the offer holds an @: no e-mail address")
+	}
+	return errors.Join(errs...)
+}
+
+// TestOfferRefs: offerRefs accepts an offer whose references match the repository and pins, and
+// refuses each kind of mismatch.
+func TestOfferRefs(t *testing.T) {
+	root := filepath.Join("..", "..")
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "pins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := parsePins(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(ps, func(p ffmpregPin) bool { return p.name == "ffmpeg" })
+	if i < 0 {
+		t.Fatal("the pins have no ffmpeg entry")
+	}
+	good := "Offer. qrvt embeds ffmpeg " + ps[i].version + " in a WebAssembly module, built by tools/ffmpreg (build.sh) from\n" +
+		"tools/ffmpreg/pins at the tag v<version>. For at least three years; ask at " + issuesURL + " naming the\n" +
+		"release, or rebuild with fetch-sources.sh and build.sh."
+	if err := offerRefs(good, ps, root); err != nil {
+		t.Fatalf("a matching offer: %v", err)
+	}
+	for name, c := range map[string]struct{ old, new, want string }{
+		"ffmpeg version": {"ffmpeg " + ps[i].version, "ffmpeg n4.4.4", "the ffmpeg pin is"},
+		"no version":     {"ffmpeg " + ps[i].version, "an ffmpeg", "names no ffmpeg version"},
+		"missing path":   {"tools/ffmpreg/pins", "tools/ffmpreg/pinz", "tools/ffmpreg/pinz"},
+		"missing script": {"(build.sh)", "(make.sh)", "make.sh"},
+		"tag form":       {"v<version>", "<version>", "tag form"},
+		"years":          {"three years", "two years", "three years"},
+		"other URL":      {"ask at", "ask at https://example.invalid/x or", "example.invalid"},
+		"no URL":         {issuesURL, "the issues", "does not name " + issuesURL},
+		"e-mail":         {"naming the", "or mail someone@example.invalid naming the", "@"},
+	} {
+		bad := strings.Replace(good, c.old, c.new, 1)
+		if bad == good {
+			t.Fatalf("%s: %q is not in the offer", name, c.old)
+		}
+		if err := offerRefs(bad, ps, root); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}
+
+// noticeShipped checks .goreleaser.yaml's text: the archives' files list NOTICE, and the Linux
+// packages' contents install it (src: NOTICE), so that the written offer reaches every archive and
+// package. checkDist checks the archives themselves; the packages are checked here only.
+func noticeShipped(yaml string) error {
+	var errs []error
+	if !regexp.MustCompile(`(?m)^archives:\n(?:[ #].*\n|\n)*?    files:\n(?:      - .*\n)*      - NOTICE\n`).MatchString(yaml) {
+		errs = append(errs, errors.New(".goreleaser.yaml's archives do not list NOTICE in files"))
+	}
+	if !regexp.MustCompile(`(?m)^nfpms:\n(?:[ #].*\n|\n)*?    contents:\n(?:      .*\n)*      - src: NOTICE\n        dst: /usr/share/doc/qrvt/NOTICE\n`).MatchString(yaml) {
+		errs = append(errs, errors.New(".goreleaser.yaml's packages do not install NOTICE (src: NOTICE)"))
+	}
+	return errors.Join(errs...)
+}
+
+// TestGoreleaserShipsNotice: every archive and every Linux package carries NOTICE, and with it the
+// written offer of the engine's source.
+func TestGoreleaserShipsNotice(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml := strings.ReplaceAll(string(b), "\r\n", "\n")
+	if err := noticeShipped(yaml); err != nil {
+		t.Error(err)
+	}
+	for name, old := range map[string]string{
+		"archive": "      - LICENSE\n      - NOTICE\n",
+		"package": "      - src: NOTICE\n        dst: /usr/share/doc/qrvt/NOTICE\n",
+	} {
+		if !strings.Contains(yaml, old) {
+			t.Fatalf("%s: .goreleaser.yaml lacks %q", name, old)
+		}
+		if err := noticeShipped(strings.Replace(yaml, old, "", 1)); err == nil {
+			t.Errorf("%s: a configuration without NOTICE passed", name)
+		}
+	}
+}
