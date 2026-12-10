@@ -6,7 +6,8 @@
 // Tasks: install-tools, check-tools, build, test, cover, lint, fuzz, fuzz-corpus, licenses,
 // vulncheck, changes, changelog, check-workflows, release-snapshot, release, check-tag, ci-result,
 // check-pins, check-dist, check-engine-source, sign-windows, signing-mode, format-vectors, site (the website, from
-// docs/guide and docs/site), testvideos, ffmpreg-pins and realdevice (the owner's machine only).
+// docs/guide and docs/site), testvideos, ffmpreg-pins, fetch-notice and realdevice (the owner's
+// machine only).
 // Run a task with -h for its flags.
 // Builds and ordinary tests run with CGO_ENABLED=0; the race detector needs cgo.
 package main
@@ -72,6 +73,7 @@ var tasks = map[string]func(args []string) error{
 	"testvideos":          testVideos,
 	"realdevice":          realdevice,
 	"ffmpreg-pins":        ffmpregPinsTask,
+	"fetch-notice":        fetchNoticeTask,
 }
 
 func main() {
