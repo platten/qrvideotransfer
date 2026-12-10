@@ -367,7 +367,8 @@ Name files `<device>-<camera mode>-<hand or tripod>`.
 
 - Tell me each monitor's native resolution, so I can generate a pattern for it.
 - For each phone, record the pattern once in each of: its highest resolution at its highest frame rate;
-  4K at 30 fps; 1080p at 30 fps. On an iPhone, once with HDR video on and once with it off.
+  4K at 30 fps; 1080p at 30 fps. On a phone with an HDR video setting, once with it on and once with
+  it off.
 - One extra take per phone on a tripod or propped up.
 - Put the files in `recordings/s2/`.
 

@@ -51,7 +51,7 @@ The files are produced in `spikes/pattern/out/` and copied to `recordings/patter
   - [ ] its highest resolution at its highest frame rate;
   - [ ] 4K at 30 fps;
   - [ ] 1080p at 30 fps.
-- [ ] On an iPhone, record once with HDR video on and once with it off.
+- [ ] On a phone with an HDR video setting, record once with it on and once with it off.
 - [ ] One extra take per phone on a tripod, or propped up.
 - [ ] Put the files in `recordings/s2/`.
 

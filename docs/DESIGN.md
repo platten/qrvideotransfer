@@ -4692,7 +4692,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   against section 8's `cosign verify-blob` command, and correct section 8 if they differ.
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
-  brand in the instructions for what to record.
+  brand in the instructions for what to record. **Done in M8's rulings-and-tidies pull request**
+  ("docs: make the references to the owner's recordings generic"): both now say "a phone with an
+  HDR video setting"; the recordings' sizes and counts are unchanged.
 - **Should `checkSPS` also compare the declared size with the probe? (a question, from M7's
   exit).** The fast path's parameter-set check holds a sequence parameter set's size to the limits
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes

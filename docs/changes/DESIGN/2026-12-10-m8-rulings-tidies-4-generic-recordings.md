@@ -1,0 +1,1 @@
+Section 19 (the designer's ruling Q6 on M8's rulings-and-tidies pull request): the item on the references to the owner's recordings is done; IMPLEMENTATION_PROMPT.md and spikes/S2-REQUEST.md name no phone brand, saying "a phone with an HDR video setting", with the recordings' sizes and counts unchanged.
