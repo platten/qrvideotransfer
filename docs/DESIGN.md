@@ -1294,33 +1294,70 @@ budget-class camera were not filmed and are not verified on real footage.
   (spike S1: 7-9 s first, under 3 s cached).
 - **Loading.** `go-ffmpreg/embed` decompresses the module in its `init`, costing 0.25 s and about 70 MB
   at every start, even for `--help`. `internal/video` loads the compressed module itself, on first use,
-  and passes it to `go-ffmpreg/wasm`: it embeds a byte-for-byte copy of go-ffmpreg v0.6.22's
-  `embed/ffmpreg.wasm.gz` (7.8 MB), checks the SHA-256 of the decompressed module
-  (`357dd97d…bc766`, `video.EngineSHA256`) before compiling it, and keeps one compiled module per
-  process. A test compares the copy with the module cache's file. The compilation cache is
+  and passes it to `go-ffmpreg/wasm`: it embeds the repository's own rebuild (below, "Rebuild"),
+  `ffmpreg.wasm.gz` (7.8 MB), checks the SHA-256 of the decompressed module
+  (`52c58d29…359aa`, `video.EngineSHA256`) before compiling it, and keeps one compiled module per
+  process. `TestEngineModuleHash` pins that hash and the `.gz`'s own (`1beece82…30512`); until
+  M8's engine swap the embedded file was a byte-for-byte copy of go-ffmpreg v0.6.22's
+  `embed/ffmpreg.wasm.gz` (`357dd97d…bc766`). The compilation cache is
   `qrvt/wazero` under `os.UserCacheDir()`.
 - **Rebuild (M8).** `tools/ffmpreg` rebuilds the module from source with the same library set as
   go-ffmpreg v0.6.22: its build scripts, vendored and changed only where a pin replaces a clone or an
   unchecked download, its `ffmpeg.patch` unchanged, and its LICENSE. `tools/ffmpreg/pins` pins every
   input: the `wasi-sdk-33` base image by digest, binaryen, LAME and opus's DNN model (which opus's
   `autogen.sh` would download) by SHA-256, and ffmpeg, x264, zlib, libpng, libwebp, opus, libvpx
-  and aom by commit (x264 at the head of its stable branch: upstream clones master unpinned, and
-  the shipped module's revision cannot be read from it). `fetch-sources.sh` fetches and checks
+  and aom by commit (x264 at the head of its stable branch, b35605ac…, on 2026-12-09: upstream
+  clones master unpinned, and go-ffmpreg's own module's revision cannot be read from it). `fetch-sources.sh` fetches and checks
   every source and builds nothing: each git input becomes a plain archive of its commit (no
   `.git`), with opus's `package_version` and ffmpeg's `VERSION` written in from the pinned version,
   pinned by the SHA-256 of its uncompressed tar stream and the git version that recorded it; an
   existing archive is re-checked by that hash without running git, and a different git's tar
-  fails closed (re-derive with `-r` after confirming the commit). It also writes the per-release
-  source bundle `qrvt_<version>_ffmpreg-source.tar.gz` (fixed times, owners and order; it carries
-  the pins, which `check-dist` compares with the tag's). `build.sh [-o dir] [-s sources]` fetches,
-  or checks the sources in `-s`, then builds in a container whose steps after the package install
+  fails closed (re-derive with `-r` after confirming the commit). With `-b` it writes a source
+  bundle `qrvt_<version>_ffmpreg-source.tar.gz` (fixed times, owners and order; it carries the
+  pins). A release does not carry it: NOTICE and each release's notes carry a written offer of the
+  module's complete corresponding source for at least three years, requested through the
+  repository's issue tracker (owner's answer, 2026-12-09). `check-dist`, which runs after
+  GoReleaser has published, fails the release workflow when an archive's NOTICE lacks the offer;
+  the gate before publication is `TestRepositoryOffer` and `TestReleaseOfferGuard`, which run in
+  the tag commit's CI, which the verify job's `ci-result` requires. The owner fulfils a request
+  with `-b`. **The hosted bundle** (the owner's answer, 2026-12-10): the bundle is also published
+  once for each engine version, as the one asset of the release `engine-source-<the first 8 hex
+  digits of EngineSHA256>`, now `engine-source-52c58d29` with
+  `qrvt_engine-source-52c58d29_ffmpreg-source.tar.gz`, which NOTICE and the offer link. The offer
+  covers the source of ffmpeg and of every library pinned in `tools/ffmpreg/pins`, with the build
+  scripts and the pins; the toolchain's runtime libraries in the module (wasi-libc, libc++ and
+  compiler-rt) come from wasi-sdk 33, whose project publishes their source. `tools/dev`'s
+  `enginesource.go` records the bundle's SHA-256, `4bc826430672d4a42a52074cb975b54395db3d0a3204c182a69051030c3c78b4`
+  (292,001,416 bytes, from `tools/ffmpreg` at f601b85 with GNU tar 1.35, gzip 1.12 and git 2.43.0;
+  two clean runs gave the same bytes), and the digest of the `tools/ffmpreg` files it holds, read
+  from `fetch-sources.sh`'s own copy (`TestEngineSourceInputsUnchanged`, a tripwire that says what
+  to redo when they change), outside `tools/ffmpreg`, since recording them there would change the
+  bundle. `TestEngineSourceTagFollowsEngine` ties the tag to `EngineSHA256`; the verify job's
+  `check-engine-source` downloads the asset and requires that SHA-256, with the job's token, and
+  check-pins refuses while it is a placeholder; CI on pull requests and main never calls it. The
+  engine-source release's notes, for the owner to use verbatim:
+
+  > The complete corresponding source of the ffmpeg WebAssembly module that qrvt embeds: the
+  > source of ffmpeg and of every library pinned in tools/ffmpreg/pins, with the build scripts and
+  > the pins. It matches the engine whose decompressed module has SHA-256
+  > 52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa (EngineSHA256), built from the
+  > pins at the commit this release is tagged at. To verify it, run
+  > tools/ffmpreg/fetch-sources.sh -b at that commit with GNU tar 1.35, gzip 1.12 and git 2.43.0,
+  > the tools that made it, and compare the two SHA-256s; with other versions the bytes can differ,
+  > so instead unpack it and check each archive against its pin in tools/ffmpreg/pins.
+
+  `build.sh [-o dir] [-s sources]` fetches, or checks the sources in `-s`, then builds in a container whose steps after the package install
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
-  an output under `internal/video` or a symbolic link. No build script runs wget, curl or git:
-  `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build, which fails unless it
-  applies completely. binaryen is the x86_64 release, so the build needs an amd64 host. Every
-  input is pinned (2026-12-09) except the base image's digest, which is still `TO-BE-PINNED` while
-  it waits on the owner's answer about container builds (`tools/dev`'s `TestFfmpregPinsComplete`
-  skips until it is filled). The
+  an output under `internal/video` or a symbolic link. The reproducible identity of a build is the
+  decompressed module's SHA-256 (`video.EngineSHA256`): two builds gave the same module in
+  different `.gz` files, because the vendored `build_ffmpeg.sh` runs `gzip -9` without `-n`, so
+  `build.sh` recompresses its output with `gzip -9n` (no name, time 0); the `.gz` is
+  byte-identical only with the same gzip implementation and version. No build script runs wget, curl or git:
+  `ffmpeg.patch` is applied with `patch`, and a build fails unless it applies completely (the first
+  builds, on 2026-12-10, applied it). binaryen is the x86_64 release, and the base image is pinned by the digest
+  of its linux/amd64 manifest (resolved on 2026-12-10 from the multi-platform index, designer's
+  ruling, option ii), so `build.sh` builds with `--platform linux/amd64` and an arm64 host builds
+  under emulation. Every input is pinned (the sources on 2026-12-09, the image on 2026-12-10). The
   `ffmpreg-rebuild` workflow, started by hand only, builds and runs `TestCandidateEngine` against the
   result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and memories
   (`interfaceDiff`, as lists) and `-buildconf`, no unlisted codec or format list difference, and a
@@ -1332,12 +1369,38 @@ budget-class camera were not filmed and are not verified on real footage.
   reports sizes and x264 output. `go run ./tools/dev ffmpreg-pins -dir <folder outside the
   repository>` downloads the download pins over https only and prints each one's SHA-256 and size,
   compared with a recorded pin and with a checksum file upstream publishes; `-git` fetches a git
-  input at its pin for reading. Not
-  yet run: no container build has been allowed. The engine swap (the rebuilt module replacing the
-  embedded one, `EngineSHA256` updated, spike S1 re-measured) is the planned last commit pair of
-  M8's PR 2c, waiting on the owner's answer and a build. Release prerequisite (SECURITY.md section
-  8): no `v*` tag is made before the script has run, its module has been compared, and the source
-  bundle a release carries corresponds exactly to the module it embeds.
+  input at its pin for reading.
+  **The engine swap (M8, 2026-12-10).** The owner allowed local container builds (2026-12-09). Two
+  clean builds on the development machine (Docker 29.10.1, base image manifest
+  `sha256:737535e2…6d795`, 11 min 39 s and 11 min 57 s) gave the same decompressed module, SHA-256
+  `52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa`, in different raw `.gz` files
+  (`8ee14095cecb98623431fbc46286e2903a2f8a7607f0b0f0b0cd554f853bc2be` and
+  `79f7672da27081b37005379d1aa4b920cd84ba9ad71ae1f3552ac1acb6181f33`, before `build.sh`
+  recompressed with `-n`). The committed `ffmpreg.wasm.gz` is that module through GNU gzip 1.12
+  `-9n`: 7,767,237 bytes, SHA-256 `1beece82b6d13959d0e7ede9ab701785526b2e95536ac6c906b2b17284330512`.
+  The decompressed module is 29 bytes larger than go-ffmpreg v0.6.22's. `TestCandidateEngine`
+  against it: the interface and all four codec and format lists (`-encoders`, `-decoders`,
+  `-demuxers`, `-muxers`) identical; every behaviour subtest passed; every compared frame
+  byte-identical (hevc10hlg 24 frames, hevc444 4, hevc8 24, skip1080 100; `skip.mkv` excluded, its
+  full decode being the hostile case that does not finish in ten minutes); and the x264 output
+  byte-identical, 60,630 bytes, SHA-256 `786e33cb…`, "core 165". With the module swapped in, the
+  whole `internal/video` package ran in 190.1 s (the previous module, at b8f5a86 on the same
+  machine and tags: 201.2 s), and `test -long -pkg ./internal/video` in 182.6 s (the previous
+  module's last two long runs, at dc72434 and 343e33b: 185.4 s and 189.4 s), within the
+  designer's bound of about 20%. `EngineSHA256` is now `52c58d29…` and `TestEngineModuleHash` pins
+  both hashes; `TestEngineVersionPinned` ties `-version` to the pinned ffmpeg version and the x264
+  SEI to NOTICE's "core 165". **S1 not re-measured.** Spike S1's figures in this document (the
+  engine's memory per instance, decode and encode speeds, compile time, reservation and resident
+  memory) were measured on go-ffmpreg's module, `357dd97d…bc766`, and were not re-measured for the
+  rebuild, by the owner's standing instruction (the whole path working end to end first,
+  optimisation later). The evidence that they still hold: byte-identical decoding of every
+  compared frame, byte-identical x264 output, a module 29 bytes larger, and the run times above,
+  slightly faster than the previous module's. Release prerequisite
+  (SECURITY.md section 8): no `v*` tag is made before the script has run, its module has been
+  compared, and the written offer covers the module the release embeds; the first two are met
+  (2026-12-10). A further named prerequisite (engine-swap review): no `v*` tag before every
+  archive and package carries the licence notice texts NOTICE promises, checked by a test (section
+  19, M8 exit checklist).
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double
@@ -2980,7 +3043,12 @@ linux/amd64. darwin/arm64 and Windows were not run.
   runs `go run ./tools/dev test -short`, the tests with the release tags, as a smoke run under a
   20-minute limit, the size of CI's coverage steps on that runner, to be re-derived from the
   first releases' timings. After GoReleaser, `go run ./tools/dev check-dist dist` runs
-  release-snapshot's `checkDist` over the real release's files. **The identity that signs**
+  release-snapshot's `checkDist` over the real release's files, and checks `.goreleaser.yaml`'s
+  release footer to be the written offer of the engine's source with `mode: append` (section 19,
+  M8). It runs after publication, so a failure fails the release workflow but cannot refuse the
+  release; the offer's gate before publication is `TestRepositoryOffer` and
+  `TestReleaseOfferGuard` in the tag commit's CI, which `ci-result` requires. GoReleaser appends the footer to release-please's notes on every run: after a re-run,
+  remove the repeated offer paragraph from the release notes by hand. **The identity that signs**
   (R6 F13) is stated in SECURITY.md section 8: the keyless cosign certificate names release.yml at
   `refs/tags/<tag>`, the one form now that a tag push is the one path, expected until the first
   release's or dry run's certificate confirms it. A request that fails, a 5xx among them, ends
@@ -3129,7 +3197,7 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 | Risk | Mitigation | How it would show |
 | --- | --- | --- |
 | Real phone processing is worse than simulated; grey levels merge or clip | S2 before the default is frozen; pluggable modes; black-and-white fallback; clipping warning | S2 measurements; real-clip regression set |
-| Embedded engine too slow, deadlocks on pipes, or fails on a target | S1 thresholds with named fallbacks; per-core slicing; native ffmpeg option | S1 benchmarks on every CI runner |
+| Embedded engine too slow, deadlocks on pipes, or fails on a target | S1 thresholds with named fallbacks (not re-measured for the M8 rebuild; section 12); per-core slicing; native ffmpeg option | S1 benchmarks on every CI runner |
 | Frame mixing worse than modelled | 2-D phase field; conservative default rate; clean-fraction readout | Simulator phase sweep; S2 clips |
 | Player drops frames or processes the picture | 4-pixel cells keep bitrate low; bitrate caps per preset; `calibrate` counts frame-index gaps | Gap statistics from real playback |
 | Sub-pixel registration fails under shake or stabilisation | Anchors every 30 cells; outlier rejection | Position-error assertion |
@@ -3137,7 +3205,7 @@ Thresholds, fallbacks, ownership and exit tests are in IMPLEMENTATION_PROMPT.md.
 | Moire when display and camera pixels nearly match | Stripe cancellation; `calibrate` detects moire and advises a change of distance (M5; accepted on the simulator only, not verified on real footage, section 19) | Fringe simulator cases (section 15); the simulator's sub-pixel stripes are off in every preset and no test films them |
 | Miscalibrated confidence or a wrong LDPC table | Honest-confidence test; published-threshold test | Both tests in M1 and M2 |
 | 1 GB scale: 8.5 GB video, 13 GB recording, hours of processing, clip-length limits on phones (not verified, outside v1) | Streaming stages, disk stores, resume, merging split recordings; resume and the scale work are outside v1 | Nightly 1 GB run, not built (outside v1) |
-| One maintainer behind go-ffmpreg; GPL source obligations for the embedded binary | Version and checksum pinned; build script and licence notice in the repository | Release checklist |
+| One maintainer behind go-ffmpreg; GPL source obligations for the embedded binary | The module is the repository's own rebuild from pinned sources (M8); build script and licence notice in the repository; a written offer of the source in NOTICE and the release notes | Release checklist; `check-dist` |
 
 ### Open issues
 
@@ -4341,16 +4409,55 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   exists, check each library's licence text against the fetched sources, including whether
   libpng is linked, whether any of libc++ is in the module, and whether opus's DNN model is
   linked (build_opus.sh's configure flags enable none of DRED, deep PLC or OSCE; M8's PR 2c).
-- **The source-bundle step in release.yml (designer, M8's PR 2c, option b).** release.yml has no
-  step writing `qrvt_<version>_ffmpreg-source.tar.gz` yet, while `check-dist` requires it: the step
-  lands together with the wasi-sdk digest and the engine swap, and `tools/dev`'s
-  `TestReleaseBundleGuard` fails if the digest is filled without it. Whether a bundle ships with
-  each release, rather than a written offer of the source, is the owner's open question.
-- **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).**
-  `check-dist` compares only the bundle's `ffmpreg/pins` with the tag's; it could also re-hash each
-  `<name>.tar.gz` in Go, with no git and no network (a download's SHA-256, an archive's gunzipped
-  tar stream), so that a hand-made or stale bundle with the right pins file fails. Lands with the
-  engine swap and the source-bundle step.
+- **The source-bundle step in release.yml (designer, M8's PR 2c, option b). Replaced by a written
+  offer (owner's answer, 2026-12-09; M8's engine swap).** A release carries no source bundle and
+  release.yml has no bundle step. NOTICE, in every archive and package, and each release's notes
+  carry a written offer of the embedded module's complete corresponding source for at least three
+  years from the release, requested through the repository's issue tracker. `check-dist` no
+  longer requires `qrvt_<version>_ffmpreg-source.tar.gz`; it runs after GoReleaser has published,
+  so it cannot refuse a release, and fails the release workflow when an archive's NOTICE lacks the
+  offer (`tools/dev`'s `sourceOffer`). The gate before publication is `TestRepositoryOffer` and
+  `TestReleaseOfferGuard`, which run in the tag commit's CI, which the verify job's `ci-result`
+  requires (engine-swap review, finding 4). `TestReleaseOfferGuard`, which replaces
+  `TestReleaseBundleGuard`, fails if the wasi-sdk digest is filled while NOTICE lacks it.
+  `fetch-sources.sh -b` stays: it is how the owner fulfils a request. The offer's wording lives in
+  one place, `sourceOffer`; NOTICE and the release notes are checked against it with white space
+  normalised, and `TestRepositoryOffer` ties its references to the pins (the ffmpeg version, the
+  `tools/ffmpreg` paths and scripts, the tag form, three years, the issue tracker as its one URL,
+  no `@` and no `{{`). The release notes (designer's ruling): release-please writes them, and
+  `.goreleaser.yaml`'s `release.mode: append` adds a folded `footer:` holding the offer after them
+  (GoReleaser v2.20.2 applies the footer in every mode, and append joins it to the existing body
+  after a blank line; the footer is a Go template). `check-dist` fails the release workflow
+  unless mode is append and the footer holds the offer, read from the tag's `.goreleaser.yaml`;
+  `TestRepositoryOffer` checks the same before publication. **Known limit, no guard:** a re-run of the
+  release job appends the footer again; after a re-run, remove the repeated offer paragraph from
+  the release notes by hand.
+- **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).
+  Dropped (M8's engine swap):** the written offer replaces the bundle, so `check-dist` has no
+  bundle to re-hash. A bundle made for a request is checked by `fetch-sources.sh` itself, which
+  re-checks every archive and download against the pins as it writes it.
+- **M8 exit checklist: the source bundles behind the offer (M8's engine swap).** The owner keeps,
+  or can regenerate with `fetch-sources.sh -b`, the source bundle for each released version for
+  the offer's three years.
+- **M8 exit checklist: upload the hosted bundle (the owner's answer of 2026-12-10; a release
+  prerequisite, SECURITY.md section 8).** The owner uploads
+  `qrvt_engine-source-52c58d29_ffmpreg-source.tar.gz`, the bundle whose SHA-256 `tools/dev`
+  records, as the one asset of the release `engine-source-52c58d29`, with the notes in section 12.
+  It is a publishing act, done only on the owner's go-ahead at the time, and waits until this pull
+  request is merged and main is green, with the release's target (`--target`) set to that merge
+  commit. The `v*` tag ruleset must not block `engine-source-*` tags; release.yml's `v*` trigger
+  does not fire on them (`TestReleaseTriggerSkipsEngineSource`). Until the upload, a `v*` tag
+  fails at the verify job's `check-engine-source`. A new engine needs a new bundle, tag and offer
+  URL (`TestEngineSourceTagFollowsEngine`).
+- **M8 exit checklist: the offer in the release notes (M8's engine swap, designer's ruling).** The
+  M8 release dry run must show the footer, the written offer, in a real snapshot's notes, or say
+  plainly that a snapshot cannot show it (release-snapshot runs with `--snapshot`, which publishes
+  no release; whether it writes the notes anywhere is not yet established).
+- **M8 exit checklist: the licence notice texts (engine-swap review, finding 3; a release
+  prerequisite, SECURITY.md section 8).** No `v*` tag before every archive and package carries the
+  licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked by a test. NOTICE
+  says they will be shipped with the first release that embeds the module; a follow-up pull
+  request adds them and the test.
 - **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
   The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
   action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be

@@ -343,54 +343,11 @@ func TestFetchSourcesEmptyOut(t *testing.T) {
 	}
 }
 
-// TestCheckSourceBundle:check-dist requires the release's ffmpeg source bundle, and its
-// ffmpreg/pins to equal the repository's pins at the tag (review finding 10).
-func TestCheckSourceBundle(t *testing.T) {
-	pins := filepath.Join(t.TempDir(), "pins")
-	if err := os.WriteFile(pins, []byte("a file 1 https://x/a "+strings.Repeat("0", 64)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bundle := func(content string) []byte {
-		var b bytes.Buffer
-		zw := gzip.NewWriter(&b)
-		tw := tar.NewWriter(zw)
-		for name, c := range map[string]string{"./ffmpreg/pins": content, "./zlib.tar.gz": "x"} {
-			_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg})
-			_, _ = tw.Write([]byte(c))
-		}
-		_ = tw.Close()
-		_ = zw.Close()
-		return b.Bytes()
-	}
-	want, _ := os.ReadFile(pins)
-	for name, c := range map[string]struct {
-		files map[string][]byte
-		ok    bool
-	}{
-		"missing":   {map[string][]byte{"checksums.txt": nil}, false},
-		"different": {map[string][]byte{"qrvt_1.2.3_ffmpreg-source.tar.gz": bundle("other\n")}, false},
-		"two":       {map[string][]byte{"qrvt_1.2.3_ffmpreg-source.tar.gz": bundle(string(want)), "qrvt_1.2.4_ffmpreg-source.tar.gz": bundle(string(want))}, false},
-		"same":      {map[string][]byte{"qrvt_1.2.3_ffmpreg-source.tar.gz": bundle(string(want))}, true},
-	} {
-		dist := t.TempDir()
-		for f, b := range c.files {
-			if err := os.WriteFile(filepath.Join(dist, f), b, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := checkSourceBundle(dist, pins); (err == nil) != c.ok {
-			t.Errorf("%s: %v, want ok %v", name, err, c.ok)
-		}
-	}
-}
-
-// releaseBundleGuard is the designer's guard (M8 PR 2c, option b): once the wasi-sdk digest is
-// filled, release.yml must have a step producing the source bundle that check-dist requires, so
-// the digest alone cannot unblock a release that check-dist would then refuse. "Producing" is a run
-// command, comments removed and continued lines joined, that starts with
-// tools/ffmpreg/fetch-sources.sh (or sh tools/ffmpreg/fetch-sources.sh) and has -b as a word of its
-// own. Where the step sits against check-dist, and its dist/ path, are not checked (addendum A4).
-func releaseBundleGuard(pins, releaseYml []byte) error {
+// releaseOfferGuard is the tripwire of the written offer (M8's engine swap; it replaces PR 2c's
+// source-bundle guard): once the wasi-sdk digest is filled, the engine can be rebuilt and released,
+// so NOTICE must hold the written offer of its source (sourceOffer). That check-dist checks each
+// archive's NOTICE for it is TestReleaseOfferGuard's second half.
+func releaseOfferGuard(pins, notice []byte) error {
 	ps, err := parsePins(pins)
 	if err != nil {
 		return err
@@ -399,70 +356,59 @@ func releaseBundleGuard(pins, releaseYml []byte) error {
 	if i < 0 {
 		return errors.New("pins has no image entry")
 	}
-	if ps[i].pin == "sha256:"+unpinned {
+	if ps[i].pin == "sha256:"+unpinned || holdsOffer(notice) {
 		return nil
 	}
-	cmds, _ := commands(lines(releaseYml))
-	for _, c := range cmds {
-		// The command proper: the line without its indentation, list dash and run: key.
-		c = strings.TrimSpace(c)
-		c = strings.TrimSpace(strings.TrimPrefix(c, "-"))
-		c = strings.TrimSpace(strings.TrimPrefix(c, "run:"))
-		f := strings.Fields(c)
-		if len(f) > 0 && f[0] == "sh" {
-			f = f[1:]
-		}
-		if len(f) > 0 && f[0] == "tools/ffmpreg/fetch-sources.sh" && slices.Contains(f, "-b") {
-			return nil
-		}
-	}
-	return fmt.Errorf("the wasi-sdk digest is filled (%s) but release.yml has no step running tools/ffmpreg/fetch-sources.sh -b, "+
-		"so check-dist would refuse every release: the digest and the source-bundle step land together (the engine swap)", ps[i].pin)
+	return fmt.Errorf("the wasi-sdk digest is filled (%s) but NOTICE lacks the written offer of the engine's source "+
+		"(tools/dev's sourceOffer), which check-dist requires in every archive: the digest and the offer land together (the engine swap)", ps[i].pin)
 }
 
-// TestReleaseBundleGuard: the repository's pins and release.yml pass the guard; a filled digest
-// with no bundle step fails it, and passes once release.yml produces the bundle.
-func TestReleaseBundleGuard(t *testing.T) {
+// TestReleaseOfferGuard: the repository's pins and NOTICE pass the guard; a filled digest with a
+// NOTICE that lacks the offer fails it, and passes with the offer. check-dist refuses a dist whose
+// archives' NOTICE lacks the offer.
+func TestReleaseOfferGuard(t *testing.T) {
 	pins, err := os.ReadFile(filepath.Join(ffmpregDir, "pins"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	notice, err := os.ReadFile(filepath.Join("..", "..", "NOTICE"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := releaseBundleGuard(pins, rel); err != nil {
+	if err := releaseOfferGuard(pins, notice); err != nil {
 		t.Error(err)
 	}
 	filled := []byte(strings.Replace(string(pins), "sha256:"+unpinned, "sha256:"+strings.Repeat("ab", 32), 1))
-	if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n      - run: go run ./tools/dev check-dist dist\n")); err == nil {
-		t.Error("a filled digest with no bundle step passed")
+	if err := releaseOfferGuard(filled, []byte("qrvt\n\nno offer\n")); err == nil {
+		t.Error("a filled digest with no offer in NOTICE passed")
 	}
-	step := "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          sh tools/ffmpreg/fetch-sources.sh -o \"$RUNNER_TEMP/src\" \\\n            -b \"dist/qrvt_${V}_ffmpreg-source.tar.gz\"\n"
-	if err := releaseBundleGuard(filled, []byte(step)); err != nil {
-		t.Errorf("a filled digest with a bundle step: %v", err)
+	if err := releaseOfferGuard(filled, []byte(fakeNotice)); err != nil {
+		t.Errorf("a filled digest with the offer in NOTICE: %v", err)
 	}
-	if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n      # - run: sh tools/ffmpreg/fetch-sources.sh -b x\n")); err == nil {
-		t.Error("a commented-out bundle step passed")
+	if err := releaseOfferGuard([]byte("# no image\n"), []byte(fakeNotice)); err == nil {
+		t.Error("pins with no image entry passed")
 	}
-	// The command must start with the script (addendum A4): an echo naming it, or a -b inside
-	// another word, does not produce a bundle.
-	for name, run := range map[string]string{
-		"echo":        "      - run: echo TODO: tools/ffmpreg/fetch-sources.sh -b later\n",
-		"inside word": "      - run: sh tools/ffmpreg/fetch-sources.sh -o \"$RUNNER_TEMP/src-b\"\n",
-		"block echo":  "      - run: |\n          echo tools/ffmpreg/fetch-sources.sh -b x\n",
-	} {
-		if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n"+run)); err == nil {
-			t.Errorf("%s: passed", name)
-		}
+	// check-dist checks it: an archive whose NOTICE lacks the offer is refused.
+	dist := fakeDist(t, nil)
+	writeTarGz(t, filepath.Join(dist, "qrvt_1.0.0_linux_amd64.tar.gz"), []string{"LICENSE", "README.md", "qrvt"})
+	if err := checkRelease(dist, repoGoreleaser, noBinCheck); err == nil {
+		t.Error("check-dist passed an archive without NOTICE")
 	}
-	for name, run := range map[string]string{
-		"bare":   "      - run: tools/ffmpreg/fetch-sources.sh -o src -b dist/qrvt_1_ffmpreg-source.tar.gz\n",
-		"inline": "      - name: bundle\n        run: sh tools/ffmpreg/fetch-sources.sh -b dist/x.tar.gz\n",
-	} {
-		if err := releaseBundleGuard(filled, []byte("on: push\njobs:\n  a:\n    steps:\n"+run)); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
+	dist = fakeDist(t, nil)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for n, c := range map[string]string{"LICENSE": "x", "NOTICE": "qrvt\n", "README.md": "x", "qrvt": "x"} {
+		_ = tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg})
+		_, _ = tw.Write([]byte(c))
+	}
+	_ = tw.Close()
+	_ = zw.Close()
+	if err := os.WriteFile(filepath.Join(dist, "qrvt_1.0.0_linux_amd64.tar.gz"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRelease(dist, repoGoreleaser, noBinCheck); err == nil || !strings.Contains(err.Error(), "lacks the written offer") {
+		t.Errorf("check-dist of an archive whose NOTICE lacks the offer gave %v", err)
 	}
 }
 

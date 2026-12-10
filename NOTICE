@@ -17,17 +17,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Third-party components
 ----------------------
 
-Released binaries will embed ffmpeg as a WebAssembly module (codeberg.org/gruf/go-ffmpreg
-v0.6.22). Its build configures ffmpeg with --enable-gpl --enable-version3 --enable-libwebp
---enable-libx264 --enable-libmp3lame --enable-libopus --enable-libvpx --enable-libaom, and the
-module links the libraries below: those codec libraries, and the runtime libraries of the
-wasi-sdk-33 toolchain it is built with (its link line names clang_rt.builtins, libc, libc++,
-libsetjmp, the wasi-emulated libraries and crt1-command.o). Versions are as named in go-ffmpreg
-v0.6.22's build scripts. The licences are each project's published licence, given as SPDX
-identifiers; they were not read from the source as built into the module.
+Released binaries embed ffmpeg as a WebAssembly module: this repository's own rebuild, made
+by tools/ffmpreg from the sources pinned in tools/ffmpreg/pins with the build scripts of
+codeberg.org/gruf/go-ffmpreg v0.6.22. Its build configures ffmpeg with --enable-gpl
+--enable-version3 --enable-libwebp --enable-libx264 --enable-libmp3lame --enable-libopus
+--enable-libvpx --enable-libaom, and the module links the libraries below: those codec libraries,
+and the runtime libraries of the wasi-sdk-33 toolchain it is built with (its link line names
+clang_rt.builtins, libc, libc++, libsetjmp, the wasi-emulated libraries and crt1-command.o).
+Versions are as pinned in tools/ffmpreg/pins. The licences are each project's published licence,
+given as SPDX identifiers; they were not read from the source as built into the module.
 
     ffmpeg        n5.1.10      GPL-3.0-or-later, as configured (--enable-gpl --enable-version3)
-    x264          see below    GPL-2.0-or-later
+    x264          b35605ace3ddf7c1a5d67a2eb553f034aef41d55 GPL-2.0-or-later (see below)
     libvpx        v1.16.0      BSD-3-Clause, with the WebM project's additional patent grant
     libaom        v3.14.1      BSD-2-Clause, with the Alliance for Open Media Patent License 1.0
     opus          v1.6.1       BSD-3-Clause
@@ -43,11 +44,13 @@ identifiers; they were not read from the source as built into the module.
 wasi-libc includes code from musl, under the MIT licence; musl's copyright notice, like the BSD
 notices above, will be shipped with the module's licence notices (below). libc++ is on the link
 line; whether any of it is in the module was not established.
-x264's revision in the module could not be determined: the encoder reports only "core 165".
+x264 is the commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55, the head of its stable branch on
+2026-12-09, as pinned; its encoder reports "core 165", with no revision.
 libpng v1.6.58 is built by the same scripts but, as far as could be determined, is not linked by
 ffmpeg's configuration. Because the module includes GPL code, qrvt as a whole is
-GPL-3.0-or-later. The corresponding source of that module, its build script and its licence
-notices will be shipped with the first release that embeds it.
+GPL-3.0-or-later. The complete corresponding source of that module, with its build script, is
+offered in writing below; the libraries' licence notices will be shipped with the first release
+that embeds it.
 
 The WebAssembly runtime github.com/tetratelabs/wazero is licensed under the Apache License,
 Version 2.0. Its NOTICE file reads:
@@ -83,9 +86,23 @@ notice below.
     SOFTWARE.
 
 The build script of the ffmpeg module is in tools/ffmpreg (build.sh, with go-ffmpreg's licence and
-every source pinned in tools/ffmpreg/pins); each release that embeds a module built by it will carry
-its corresponding source as qrvt_<version>_ffmpreg-source.tar.gz, written by
-tools/ffmpreg/fetch-sources.sh. The x264 revision of the module embedded now, go-ffmpreg's own
-build, could not be determined.
+every source pinned in tools/ffmpreg/pins). The module embedded now is that script's build of
+those pins.
+
+Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 in a WebAssembly module,
+built by tools/ffmpreg (build.sh) from the sources pinned in tools/ffmpreg/pins at the release's
+tag (the letter v followed by the version, for example v1.2.3). For at least three years from the
+date of each release, the qrvt maintainers offer anyone who has a copy of that release the complete
+corresponding source of its module, at no charge: the source of ffmpeg and of every library pinned
+in tools/ffmpreg/pins, with the build scripts and the pins. The toolchain's runtime libraries in the
+module (wasi-libc, libc++ and compiler-rt) come from wasi-sdk 33, whose project publishes their
+source at its wasi-sdk-33 tag. The source of ffmpeg and of the pinned libraries, with the build
+scripts and the pins, is also published once for each engine version, as
+https://github.com/platten/qrvideotransfer/releases/download/engine-source-52c58d29/qrvt_engine-source-52c58d29_ffmpreg-source.tar.gz.
+To request it, open an issue at https://github.com/platten/qrvideotransfer/issues naming the
+release. You need not ask: anyone can fetch the same source and rebuild the module with
+tools/ffmpreg at the release's tag, where fetch-sources.sh fetches every pinned source and checks it
+against its pin, and build.sh builds the module from them. The source of qrvt itself is in the same
+repository at that tag.
 
 Go module dependencies keep their own licences; see go.mod for the list.

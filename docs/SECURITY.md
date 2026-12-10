@@ -267,7 +267,10 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   refuses while any pin is still `TO-BE-PINNED` (`check-pins`, over the tool checksums and the
   embedded ffmpeg's source pins once they exist); and runs the tests with the release build's
   tags. After GoReleaser, `go run ./tools/dev check-dist dist` checks the release's own files as
-  the snapshot's are.
+  the snapshot's are, and that the release notes' footer carries the written offer of the
+  engine's source; it runs after publication, so a failure fails the release workflow but does
+  not withdraw the release. GoReleaser appends that footer to release-please's notes, so after a re-run,
+  remove the repeated offer paragraph from the release notes by hand.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured. Each channel's
   secrets are all or none (M8): the release workflow's first signing step, `go run ./tools/dev
@@ -303,16 +306,16 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   `ffmpeg.patch`, changed only where a pin replaces an unpinned input: `tools/ffmpreg/pins` names
   the `wasi-sdk-33` base image by digest, the binaryen, LAME and opus-model downloads by SHA-256,
   and ffmpeg n5.1.10, x264 (upstream clones master unpinned; the pin is the head of its stable
-  branch, since the shipped module's x264 revision could not be determined), zlib, libpng,
+  branch, since the x264 revision of go-ffmpreg's own module could not be determined), zlib, libpng,
   libwebp, opus, libvpx and aom by commit. opus's `autogen.sh` downloads a DNN model, so the model
   is pinned at the SHA-256 opus names (it matched on its first fetch) and put in place before
   `autogen.sh` runs; `build_opus.sh` enables none of DRED, deep PLC or OSCE, so it is probably not
   linked. No script in the build container calls wget, curl or git, and every step after the
   package install has no network; the build tools the container installs by apt are not pinned.
-  `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build: the build fails
-  unless it applies completely. Every input is pinned except the base image's digest, which is
-  still `TO-BE-PINNED` while it waits on the owner's answer about container builds;
-  `fetch-sources.sh` and `check-pins` refuse until it is filled. The git inputs are pinned by
+  `ffmpeg.patch` is applied with `patch`; the build fails unless it applies completely, and the
+  first builds (2026-12-10) applied it. Every input is pinned. The base image is pinned by the digest of
+  its linux/amd64 manifest, resolved on 2026-12-10 from the multi-platform index, so `build.sh`
+  builds with `--platform linux/amd64` and an arm64 host builds under emulation. The git inputs are pinned by
   commit as read from the upstream repositories on 2026-12-09, and the x264 pin is its stable
   branch's head on that day.
 
@@ -324,9 +327,18 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   fresh fetch is anchored on the commit id, which git verifies; the tar hash lets an existing
   archive or bundle be re-checked without running git, which is never run in it; a different
   git that writes a different tar fails closed, naming both versions, and the pins are then
-  re-derived with `-r` after confirming the commit. The per-release source bundle holds the
-  archives, the downloads and `tools/ffmpreg` with its pins, with fixed times, owners and order,
-  and `check-dist` requires it and its pins to equal the repository's at the tag. The version
+  re-derived with `-r` after confirming the commit. Releases carry no source bundle; it is hosted
+  once per engine version (below, "The hosted bundle"). Besides it,
+  NOTICE, which is in every archive and package, and each release's notes carry a written offer of
+  the module's complete corresponding source for at least three years from the release, requested
+  through the repository's issue tracker. `check-dist` runs after GoReleaser has published, so it
+  cannot refuse a release: it fails the release workflow when an archive's NOTICE, or the
+  configured release-notes footer, lacks the offer. The gate before publication is
+  `TestRepositoryOffer` and `TestReleaseOfferGuard`, which run in the tag commit's CI, which the
+  verify job's `ci-result` requires. The owner fulfils a request with
+  `fetch-sources.sh -b`, whose bundle holds the archives, the downloads and `tools/ffmpreg` with
+  its pins, with fixed times, owners and order; anyone can make the same bundle, or rebuild the
+  module, from the tag. The version
   strings are a known, intended difference from upstream's module; a rebuilt module's `-version`
   must name the pinned ffmpeg version.
 
@@ -335,7 +347,11 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   compares the SHA-256 it lists for the archive's name with the download (a mismatch fails it):
   binaryen's pin matched on 2026-12-09, a consistency check from the same release rather than an
   independent one. `build.sh` writes to `dist/ffmpreg` by default and refuses, before creating
-  anything, an output under `internal/video` or one that is a symbolic link. A rebuilt module is
+  anything, an output under `internal/video` or one that is a symbolic link. The reproducible
+  identity of a build is the SHA-256 of the decompressed module (`video.EngineSHA256`): the
+  vendored `build_ffmpeg.sh` compresses with `gzip -9` without `-n`, so `build.sh` recompresses
+  its output with `gzip -9n` (no name, time 0), and the `.gz` is byte-identical only when made
+  with the same gzip implementation and version. A rebuilt module is
   compared with the embedded one by `TestCandidateEngine` (`QRVT_ENGINE_CANDIDATE`, run by the
   hand-started `ffmpreg-rebuild.yml` workflow, which only uploads an artifact): the same imports,
   exports and memories (compared as lists) and `-buildconf`; no codec or format list difference
@@ -343,11 +359,38 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   and the same frames at the same timestamps for the committed test videos (the first 48 frames
   of each by default; every frame of every clip but `skip.mkv`, the hostile case, with
   `QRVT_ENGINE_CANDIDATE_ALL_FRAMES=1`, a local switch the workflow does not set), with sizes and
-  x264 output reported. The script has not yet run: no container
-  build has been allowed, and the embedded module is still go-ffmpreg's own build. Replacing it,
-  with `EngineSHA256` updated, is a reviewed commit after a passing comparison. It is a release
-  prerequisite: no `v*` tag is made before the script has run, its module has been compared, and
-  the source bundle a release carries corresponds exactly to the module it embeds.
+  x264 output reported. **The embedded module is now this script's build** (M8's engine swap):
+  `internal/video/ffmpreg.wasm.gz` is the rebuild of the pins, recompressed with GNU gzip 1.12
+  `-9n` (7,767,237 bytes, SHA-256 `1beece82…30512`), and `EngineSHA256` is the decompressed
+  module's SHA-256, `52c58d29…359aa`, the reproducible identity; `TestEngineModuleHash` pins both
+  hashes, and `TestEngineVersionPinned` ties the module's `-version` to the pinned ffmpeg version
+  and its x264 SEI to NOTICE's "core 165". Two clean Docker builds on the development machine, on
+  2026-12-10, gave the same decompressed module. It is a release prerequisite: no `v*` tag is made
+  before the script has run, its module has been compared, and the written offer in NOTICE and
+  the release notes covers the module the release embeds. The first two are met: the script ran
+  and `TestCandidateEngine` passed against its module on 2026-12-10, and the module was swapped in
+  the same day after the whole `internal/video` package and its long tests passed on it. For the
+  offer, the gate before publication is `TestRepositoryOffer` and `TestReleaseOfferGuard`, which
+  run in the tag commit's CI, which the verify job's `ci-result` requires; `check-dist`, after
+  publication, fails the release workflow if a release lacks it. **The licence notice texts (a
+  named prerequisite, from the engine-swap review):** no `v*` tag is made before every archive and
+  package carries the licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked
+  by a test. Not yet met: NOTICE says they will be shipped with the first release that embeds the
+  module, and a follow-up pull request adds them and the test. **The hosted bundle (a named
+  prerequisite, the owner's answer of 2026-12-10):** no `v*` tag is made before the
+  `engine-source-52c58d29` release holds the bundle with the SHA-256 recorded in `tools/dev`
+  (`check-engine-source`, in the verify job). The bundle of the module's sources is published once
+  for each engine version, as the one asset of the release `engine-source-<the first 8 hex digits
+  of EngineSHA256>`, which NOTICE and the offer link; `tools/dev` records its SHA-256
+  (`4bc82643…c78b4`, 292,001,416 bytes, made by `fetch-sources.sh -b` with GNU tar 1.35 and gzip
+  1.12) and a digest of the `tools/ffmpreg` files it holds, a tripwire
+  (`TestEngineSourceInputsUnchanged`), outside `tools/ffmpreg`, since recording it there would
+  change the bundle; `TestEngineSourceTagFollowsEngine` ties the tag to `EngineSHA256`. Not yet
+  met: the owner uploads it, a publishing act, on a go-ahead at the time, after this pull request
+  is merged and main is green, with the release's target set to that merge commit; the `v*` tag
+  ruleset must not block `engine-source-*` tags, and release.yml's `v*` trigger does not fire on
+  them (`TestReleaseTriggerSkipsEngineSource`). Until then a `v*` tag fails at verify. CI on pull
+  requests and main does not call the check.
 
 ## 9. Security test plan
 

@@ -1,0 +1,1 @@
+Section 8 (M8's engine swap): the reproducible identity of an engine build is the decompressed module's SHA-256 (`video.EngineSHA256`). `build.sh` recompresses its output with `gzip -9n` (no name, time 0), since the vendored `build_ffmpeg.sh` runs `gzip -9` without `-n`; the `.gz` is byte-identical only with the same gzip implementation and version.

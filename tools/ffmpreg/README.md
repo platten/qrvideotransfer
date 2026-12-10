@@ -6,10 +6,12 @@ This folder rebuilds qrvt's embedded video engine, ffmpeg n5.1.10 compiled to We
 with the same libraries. Every input is pinned in `pins`. DESIGN.md section 12 ("Rebuild") and
 SECURITY.md section 8 describe it.
 
-**Not yet run.** No container build has been allowed yet, and the module qrvt embeds is still
-go-ffmpreg's own build. Every input is pinned (2026-12-09), the git inputs' archives included,
-except the base image's digest, which is still `TO-BE-PINNED` while it waits on the owner's answer
-about container builds; until it is filled, `fetch-sources.sh` refuses to run.
+The module qrvt embeds is this folder's build of the pins (M8's engine swap, 2026-12-10):
+decompressed SHA-256 `52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa`
+(`EngineSHA256`, which two clean builds reproduced), recompressed with GNU gzip 1.12 `-9n` to
+7,767,237 bytes. Every input is pinned, the git inputs' archives included (2026-12-09), and the
+base image by the digest of its linux/amd64 manifest (2026-12-10). `build.sh` builds with `--platform linux/amd64`, so an arm64 host builds under
+emulation.
 
 ## Files
 
@@ -33,19 +35,34 @@ about container builds; until it is filled, `fetch-sources.sh` refuses to run.
     recorded it; gzip does not enter it.
   - An entry already present (a sources folder, or an unpacked bundle given to `build.sh -s`) is
     checked by its hash only, and git is never run in it.
-  - `-r` records the archive pins. With `-b` it writes the per-release source bundle,
+  - `-r` records the archive pins. With `-b` it writes a source bundle,
     `qrvt_<version>_ffmpreg-source.tar.gz`: the archives, the downloads, and this folder with
     the pins file used, in GNU tar with every entry's time 0, owner 0 and sorted names, through
-    `gzip -n`, so two bundles of the same pins on one machine are the same bytes. The release's
-    `check-dist` requires the bundle and that its `ffmpreg/pins` equals the repository's at the
-    tag.
+    `gzip -n`, so two bundles of the same pins on one machine are the same bytes. Releases do not
+    carry it. It is published once for each engine version (owner's answer, 2026-12-10), as the
+    one asset, `qrvt_engine-source-<id>_ffmpreg-source.tar.gz`, of the repository's
+    `engine-source-<id>` release, where `<id>` is the first 8 hex digits of `EngineSHA256`; NOTICE
+    and the offer link it, `tools/dev` records its SHA-256 outside this folder (so that recording
+    it does not change the bundle), and the release workflow's verify job refuses a tag until the
+    asset exists with that SHA-256 (`check-engine-source`). NOTICE and each release's notes also
+    carry a written offer of the module's complete corresponding source for at least three years,
+    requested through the repository's issue tracker; `-b`, run at the release's tag, is how a
+    request is fulfilled. The release's
+    `check-dist`, which runs after publication, fails the release workflow when an archive's
+    NOTICE lacks the offer; the gate before publication is `tools/dev`'s `TestRepositoryOffer` and
+    `TestReleaseOfferGuard`, in the tag commit's CI, which the verify job's `ci-result` requires.
   - It refuses to run while any pin is `TO-BE-PINNED`.
 - `build.sh [-o dir] [-s sources]`: fetches the sources (or checks those in `-s`), then builds the
   module in a container (podman, else docker) and writes `dir/ffmpreg.wasm.gz`, by default in the
   repository's `dist/ffmpreg`. Before it creates anything or looks for a container tool, it refuses
   an output under `internal/video` and an output folder that is a symbolic link; the module is
-  copied out under a temporary name and renamed into place. binaryen is the x86_64 Linux release,
-  so the build needs an amd64 host. Compare the result with the embedded module:
+  copied out under a temporary name and renamed into place. `build_ffmpeg.sh` (vendored, unchanged)
+  compresses with `gzip -9` without `-n`, so `build.sh` decompresses the module and recompresses
+  it with `gzip -9n`: no name, time 0. The reproducible identity of a build is the decompressed
+  module's SHA-256 (`EngineSHA256`); the `.gz` is byte-identical only with the same gzip
+  implementation and version. binaryen is the x86_64 Linux release,
+  so every build runs with `--platform linux/amd64`, under emulation on an arm64 host. Compare the
+  result with the embedded module:
 
   ```
   QRVT_ENGINE_CANDIDATE=<dir>/ffmpreg.wasm.gz go test -run TestCandidateEngine ./internal/video
@@ -58,9 +75,8 @@ about container builds; until it is filled, `fetch-sources.sh` refuses to run.
   changed only where a pin replaces a clone or an unchecked download (each source is unpacked from
   `/sources/<name>.tar.gz`), where opus's model is put in place before its `autogen.sh`, and where
   `git apply /ffmpeg.patch` became `patch -p1 --forward < /ffmpeg.patch` (with `patch` added to
-  the packages), so that no build script runs git, wget or curl. **The patch step is unconfirmed
-  until the first build**: the build fails loudly unless `patch` exits 0 and the patch's two new
-  files exist. The base image is named by digest, and every step after the package install runs
+  the packages), so that no build script runs git, wget or curl. The build fails loudly unless
+  `patch` exits 0 and the patch's two new files exist; the first builds (2026-12-10) applied it. The base image is named by digest, and every step after the package install runs
   without network.
 - `ffmpeg.patch` and `LICENSE`: byte copies of go-ffmpreg v0.6.22's `build/ffmpeg.patch` and
   `LICENSE` (the GPL-3.0), taken from the Go module cache. They are checked against the SHA-256
@@ -84,18 +100,20 @@ project's own version file into its archive from the pinned version, through the
 mechanism, and no version script is edited: opus's `package_version` (`AUTO_UPDATE=no` and
 `PACKAGE_VERSION`, in update_version's own form) and ffmpeg's `VERSION` (the pinned tag, which
 `ffbuild/version.sh` reads first; the embedded module reports `ffmpeg version n5.1.10`). These
-files are inside the archives, so the archive pins and the source bundle cover them. A rebuilt
+files are inside the archives, so the archive pins, and a source bundle made from them, cover them. A rebuilt
 module's `-version` must name the pinned version (`TestCandidateEngine`). The version strings are a
 known, intended difference from upstream's module.
 
 ## x264
 
-Upstream clones x264's master branch, unpinned. The x264 revision of the shipped module could not
-be determined: its encoder writes only "x264 - core 165", with no revision or commit. Its
+Upstream clones x264's master branch, unpinned. The x264 revision of go-ffmpreg's own module,
+embedded before M8's engine swap, could not be determined: its encoder writes only "x264 - core
+165", with no revision or commit. The module embedded now is built from the pinned commit below,
+and writes the same "core 165". Its
 version.sh reads a revision only from git history (more than one commit), which upstream's
 depth-1 clone did not have, and has no file to set it; nothing is written, so a rebuilt module's
 revision stays empty too. `pins` takes the head of x264's stable branch instead, as of 2026-12-09,
-and the pins file, NOTICE and the source bundle carry the exact commit.
+and the pins file and any source bundle made from it carry the exact commit.
 
 ## opus
 

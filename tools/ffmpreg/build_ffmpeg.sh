@@ -33,8 +33,8 @@ export PKG_CONFIG_PATH='/vendor/lib/pkgconfig'
 
 # Apply our own changes
 # (qrvt: with patch, not git apply, so that no build script runs git;
-# unconfirmed until the first build, so the build fails loudly unless
-# the patch applies completely and creates its two new files)
+# the build fails loudly unless the patch applies completely and creates
+# its two new files; the first builds, on 2026-12-10, applied it)
 patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < /ffmpeg.patch || { echo 'build_ffmpeg.sh: ffmpeg.patch did not apply' >&2; exit 1; }
 [ -z "$(find . -name '*.rej' -o -name '*.orig')" ] || { echo 'build_ffmpeg.sh: ffmpeg.patch left a reject or backup file' >&2; exit 1; }
 [ -f fftools/ffmpreg.c ] || { echo 'build_ffmpeg.sh: ffmpeg.patch did not create fftools/ffmpreg.c' >&2; exit 1; }

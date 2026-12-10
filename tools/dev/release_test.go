@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -73,16 +75,30 @@ type fakeArtifact struct {
 	Extra  map[string]any `json:"extra,omitempty"`
 }
 
+// fakeNotice is a fake archive's NOTICE: the written offer, wrapped at other places than in the
+// constant, so that checkDist must compare it with white space normalised.
+var fakeNotice = "qrvt\n\n" + strings.ReplaceAll(sourceOffer, " the ", "\n  the ") + "\n\nother notices\n"
+
+// memberContent is what writeTarGz and writeZip write for an archive member: fakeNotice for a
+// NOTICE, else one byte.
+func memberContent(name string) []byte {
+	if path.Base(name) == "NOTICE" {
+		return []byte(fakeNotice)
+	}
+	return []byte("x")
+}
+
 func writeTarGz(t *testing.T, path string, names []string) {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
 	for _, n := range names {
-		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: 1, Typeflag: tar.TypeReg}); err != nil {
+		c := memberContent(n)
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tw.Write([]byte("x")); err != nil {
+		if _, err := tw.Write(c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -106,7 +122,7 @@ func writeZip(t *testing.T, path string, names []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.Write([]byte("x")); err != nil {
+		if _, err := w.Write(memberContent(n)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -319,6 +335,46 @@ func TestCheckDistArchiveContents(t *testing.T) {
 	}
 }
 
+// TestCheckDistOffer: every archive's NOTICE must hold the written offer of the engine's source
+// (sourceOffer), however it is wrapped; an archive whose NOTICE lacks it, a tar.gz or a zip, is
+// refused by name.
+func TestCheckDistOffer(t *testing.T) {
+	if !holdsOffer([]byte(fakeNotice)) || holdsOffer([]byte("qrvt\n")) {
+		t.Fatal("holdsOffer does not tell fakeNotice from a NOTICE without the offer")
+	}
+	for _, name := range []string{"qrvt_1.0.0_linux_arm64.tar.gz", "qrvt_1.0.0_windows_amd64.zip"} {
+		t.Run(name, func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			var buf bytes.Buffer
+			files := map[string]string{"LICENSE": "x", "NOTICE": "qrvt\n\nno offer here\n", "README.md": "x", "qrvt": "x", "qrvt.exe": "x"}
+			if strings.HasSuffix(name, ".zip") {
+				zw := zip.NewWriter(&buf)
+				for n, c := range files {
+					w, _ := zw.Create(n)
+					_, _ = w.Write([]byte(c))
+				}
+				_ = zw.Close()
+			} else {
+				gz := gzip.NewWriter(&buf)
+				tw := tar.NewWriter(gz)
+				for n, c := range files {
+					_ = tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg})
+					_, _ = tw.Write([]byte(c))
+				}
+				_ = tw.Close()
+				_ = gz.Close()
+			}
+			if err := os.WriteFile(filepath.Join(dist, name), buf.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			want := name + "'s NOTICE lacks the written offer of the engine's source"
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+		})
+	}
+}
+
 func TestSignWindowsNoop(t *testing.T) {
 	t.Setenv("WINDOWS_SIGN_PFX_BASE64", "")
 	if err := signWindows([]string{"some.exe"}); err != nil {
@@ -469,8 +525,9 @@ func TestGoreleaserSigningConditions(t *testing.T) {
 
 // noticeLibraries are the libraries NOTICE must name, each on a line of its own with its version
 // and SPDX licence: the codec libraries go-ffmpreg's build configures ffmpeg with, and the
-// wasi-sdk runtime libraries on its link line. A version of "" is not checked (x264 is cloned from
-// master; musl's comes with wasi-libc's). go-ffmpreg's own row takes its version from go.mod.
+// wasi-sdk runtime libraries on its link line. A version of "" is not checked (musl's comes with
+// wasi-libc's). go-ffmpreg's own row takes its version from go.mod, and x264's its pinned commit
+// from tools/ffmpreg/pins.
 var noticeLibraries = []struct{ name, version, licence string }{
 	{"ffmpeg", "n5.1.10", "GPL-3.0-or-later"},
 	{"x264", "", "GPL-2.0-or-later"},
@@ -511,6 +568,17 @@ func TestNoticeNamesFfmpegLibraries(t *testing.T) {
 	}
 	notice := lines(b)
 	rows := append(slices.Clone(noticeLibraries), struct{ name, version, licence string }{"go-ffmpreg", version, "GPL-3.0-only"})
+	// x264 is pinned by commit (the head of its stable branch): its row names that commit.
+	pins := readPins(t)
+	i := slices.IndexFunc(pins, func(p pin) bool { return p.name == "x264" })
+	if i < 0 {
+		t.Fatal("tools/ffmpreg/pins has no x264 entry")
+	}
+	for j := range rows {
+		if rows[j].name == "x264" {
+			rows[j].version = pins[i].pin
+		}
+	}
 	for _, r := range rows {
 		found := false
 		for _, l := range notice {
@@ -526,6 +594,16 @@ func TestNoticeNamesFfmpegLibraries(t *testing.T) {
 	}
 	if !strings.Contains(string(b), path+" "+version) && !strings.Contains(string(b), path+"\n"+version) {
 		t.Errorf("NOTICE does not name %s %s, the version go.mod requires", path, version)
+	}
+	// The prose names x264's commit too (engine-swap review, finding 6), and every full commit id in
+	// NOTICE is that pin.
+	if !strings.Contains(normalSpace(string(b)), "x264 is the commit "+pins[i].pin+",") {
+		t.Errorf("NOTICE's prose does not say \"x264 is the commit %s,\"", pins[i].pin)
+	}
+	for _, c := range regexp.MustCompile(`\b[0-9a-f]{40}\b`).FindAllString(string(b), -1) {
+		if c != pins[i].pin {
+			t.Errorf("NOTICE names the commit %s, not x264's pin %s", c, pins[i].pin)
+		}
 	}
 }
 

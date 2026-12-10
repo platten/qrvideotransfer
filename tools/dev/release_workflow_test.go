@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -347,6 +348,106 @@ func TestReleaseVerifyJob(t *testing.T) {
 	}
 	if dist >= 0 && !limit.MatchString(distText) {
 		t.Error("the check-dist step has no timeout-minutes")
+	}
+}
+
+// The hosted engine source (owner's answer, 2026-12-10): the verify job checks, with its own token
+// and no other permission, that the engine-source release holds the bundle with the recorded
+// SHA-256, before the tests; CI on pull requests and main never calls the check, which needs the
+// asset to exist.
+func TestReleaseVerifiesEngineSource(t *testing.T) {
+	ls := workflowLines(t, "release.yml")
+	steps := stepsOf(jobOf(ls, "verify"))
+	es, esText := stepWith(steps, "        run: go run ./tools/dev check-engine-source\n")
+	pins, _ := stepWith(steps, "        run: go run ./tools/dev check-pins")
+	tst, _ := stepWith(steps, "        run: go run ./tools/dev test")
+	if es < 0 {
+		t.Fatal("the verify job has no step running go run ./tools/dev check-engine-source")
+	}
+	if es < pins || es > tst {
+		t.Errorf("check-engine-source is step %d; want it after check-pins (%d) and before the tests (%d)", es, pins, tst)
+	}
+	if !strings.Contains(esText, "GITHUB_TOKEN: ${{ github.token }}") {
+		t.Errorf("the check-engine-source step does not pass the job's token through env:\n%s", esText)
+	}
+	if !regexp.MustCompile(`(?m)^        timeout-minutes: \d+$`).MatchString(esText) {
+		t.Error("the check-engine-source step has no timeout-minutes")
+	}
+	for _, l := range strings.Split(esText, "\n") {
+		if strings.Contains(l, "run:") && strings.Contains(l, "${{") {
+			t.Errorf("the check-engine-source step has an expression in run: %s", l)
+		}
+	}
+	// Every other workflow (review addendum A6), and release-snapshot, never reach it.
+	wfs, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil || len(wfs) < 2 {
+		t.Fatalf("workflows: %q, %v", wfs, err)
+	}
+	for _, wf := range wfs {
+		name := filepath.Base(wf)
+		if name == "release.yml" {
+			continue
+		}
+		if strings.Contains(strings.Join(workflowLines(t, name), "\n"), "check-engine-source") {
+			t.Errorf("%s calls check-engine-source; only release.yml's verify job may, since it needs the asset to exist", name)
+		}
+	}
+	src, err := os.ReadFile("release.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []string{"releaseSnapshot", "checkRelease"} {
+		body := funcBody(string(src), fn)
+		if body == "" {
+			b, _ := os.ReadFile("verify.go")
+			body = funcBody(string(b), fn)
+		}
+		if body == "" {
+			t.Fatalf("no func %s in release.go or verify.go", fn)
+		}
+		for _, bad := range []string{"checkEngineSource", "check-engine-source"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s calls %s; a snapshot must not need the hosted asset", fn, bad)
+			}
+		}
+	}
+}
+
+// funcBody returns the text of a top-level func name in Go source src, from its func line to its
+// closing brace at column 0, or "".
+func funcBody(src, name string) string {
+	i := strings.Index(src, "\nfunc "+name+"(")
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(src[i+1:], "\n}\n")
+	if j < 0 {
+		return ""
+	}
+	return src[i+1 : i+1+j+2]
+}
+
+// githubTagFilter reports whether a tag filter of an on: push: tags list matches tag, for the
+// filters used here: a literal, or one with * (any run of characters but /).
+func githubTagFilter(filter, tag string) bool {
+	ok, err := path.Match(filter, tag)
+	return err == nil && ok
+}
+
+// An engine-source-* tag, made by the owner for the hosted bundle, must not start release.yml: its
+// trigger is v* exactly (TestReleaseTriggers), which matches v1.2.3 and not engine-source-<id>.
+func TestReleaseTriggerSkipsEngineSource(t *testing.T) {
+	const want = "on:\n  push:\n    tags: [\"v*\"]"
+	if got := onBlock(workflowLines(t, "release.yml")); got != want {
+		t.Fatalf("release.yml's on block is\n%s\nwant\n%s", got, want)
+	}
+	if !githubTagFilter("v*", "v1.2.3") {
+		t.Error("v* does not match v1.2.3")
+	}
+	for _, tag := range []string{engineSourceTag, "engine-source-00000000"} {
+		if githubTagFilter("v*", tag) {
+			t.Errorf("release.yml's trigger v* matches %s", tag)
+		}
 	}
 }
 

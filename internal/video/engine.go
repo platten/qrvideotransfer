@@ -21,16 +21,17 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 )
 
-// The engine is ffmpeg n5.1.10 with x264, compiled to WebAssembly by go-ffmpreg v0.6.22. This is a
-// byte-for-byte copy of that module's embed/ffmpreg.wasm.gz: qrvt loads it itself, on first use,
-// instead of importing go-ffmpreg/embed, whose init decompresses it at every start (DESIGN.md
-// section 12, "Loading"). A test checks the copy against the module.
+// The engine is ffmpeg n5.1.10 with x264, compiled to WebAssembly by tools/ffmpreg from the sources
+// pinned in tools/ffmpreg/pins (go-ffmpreg v0.6.22's build and library set), and compressed with
+// gzip -9n. qrvt loads it itself, on first use, through go-ffmpreg/wasm (DESIGN.md section 12,
+// "Loading" and "Rebuild"). A test pins both the module's SHA-256 and the .gz's.
 //
 //go:embed ffmpreg.wasm.gz
 var engineGz string
 
-// EngineSHA256 is the SHA-256 of the decompressed engine module, checked before it is compiled.
-const EngineSHA256 = "357dd97d37f5fa01b45865bc5d6e90a9538e8bff236de7f1c143a3bc863bc766"
+// EngineSHA256 is the SHA-256 of the decompressed engine module, checked before it is compiled. It is
+// the reproducible identity of a tools/ffmpreg build.
+const EngineSHA256 = "52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa"
 
 // engine is one compiled module in one wazero runtime; any number of instances run from it.
 type engine struct {

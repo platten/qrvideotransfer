@@ -29,8 +29,9 @@ jobs:
   verify:
     if: github.repository == 'platten/qrvideotransfer'
     runs-on: ubuntu-24.04
-    # The steps' limits, 5 + 125 + 5 + 20, and 10 for the checkout and Go setup.
-    timeout-minutes: 165
+    # The steps' limits (check-tag 5, ci-result 125, check-pins 5, check-engine-source 10, the
+    # tests 20) and 10 for the checkout and Go setup. Not checked by a test.
+    timeout-minutes: 175
     permissions:
       contents: read
       checks: read
@@ -67,11 +68,22 @@ jobs:
           TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ github.token }}
 
-      # No pin may still be TO-BE-PINNED: the tool checksums in tools/dev, and the embedded
-      # ffmpeg's source pins in tools/ffmpreg/pins once that file exists.
+      # No pin may still be TO-BE-PINNED: the tool checksums in tools/dev, the embedded ffmpeg's
+      # source pins in tools/ffmpreg/pins, and the hosted engine source's recorded SHA-256, tools and
+      # input digest in tools/dev (enginesource.go).
       - name: Refuse placeholder pins
         timeout-minutes: 5
         run: go run ./tools/dev check-pins
+
+      # The embedded ffmpeg's source bundle is hosted once per engine version, as the one asset of
+      # the engine-source-<id> release that NOTICE and the written offer link (DESIGN.md section
+      # 19). The release must exist and its asset must have the SHA-256 recorded in tools/dev,
+      # downloaded and hashed here (about 290 MB). Read with the job's token (contents read).
+      - name: Require the hosted engine source
+        timeout-minutes: 10
+        run: go run ./tools/dev check-engine-source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       # A smoke run of the tests with the release build's tags (-short), on the tagged commit
       # itself. 20 minutes, the size of CI's coverage steps on this runner (17 + 7 for the whole

@@ -256,3 +256,33 @@ func TestCheckDistTask(t *testing.T) {
 		t.Error("check-dist of an empty folder passed")
 	}
 }
+
+// TestCheckReleaseNoBundle: check-dist's checks pass a complete dist that holds no ffmpeg source
+// bundle; the written offer in NOTICE replaces the bundle (owner's answer, 2026-12-09).
+func TestCheckReleaseNoBundle(t *testing.T) {
+	if err := checkRelease(fakeDist(t, nil), repoGoreleaser, noBinCheck); err != nil {
+		t.Errorf("a complete dist without a source bundle: %v", err)
+	}
+}
+
+// repoGoreleaser is the repository's .goreleaser.yaml, from this package's directory.
+var repoGoreleaser = filepath.Join("..", "..", ".goreleaser.yaml")
+
+// TestCheckReleaseNotes: check-dist also requires the release notes' footer to carry the written
+// offer, with mode append, in the .goreleaser.yaml the release ran with; an unreadable one fails.
+func TestCheckReleaseNotes(t *testing.T) {
+	b, err := os.ReadFile(repoGoreleaser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(t.TempDir(), "keep.yaml")
+	if err := os.WriteFile(keep, []byte(strings.Replace(string(b), "  mode: append\n", "  mode: keep-existing\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRelease(fakeDist(t, nil), keep, noBinCheck); err == nil || !strings.Contains(err.Error(), "want append") {
+		t.Errorf("keep-existing gave %v", err)
+	}
+	if err := checkRelease(fakeDist(t, nil), filepath.Join(t.TempDir(), "absent.yaml"), noBinCheck); err == nil {
+		t.Error("an absent .goreleaser.yaml passed")
+	}
+}
