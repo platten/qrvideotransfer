@@ -4357,6 +4357,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   unused, and the three `jobPermissionWidenings` entries could go. A question for PR 6's delta
   security review, with no change now; a test that no allow-list entry is stale (each still
   matches a widening) goes with it.
+- **macOS failures that appear only in CI (to note at M8's exit; no action now).** PR 2c's first
+  CI run failed on macos-26 (`fetch-sources.sh -b` used GNU tar's options, which macOS's bsdtar
+  lacks), because the local platform pass runs nothing on macOS; #90's first CI run (M7) also
+  failed partly on a macOS-only path difference.
 - **Done: M8's code tidies (M8's third pull request).** Six tidy items from M7, each with its
   test; no FORMAT change, no golden changed, no behaviour changed but the error wrapping in (4).
   (1) **SECURITY.md section 5's unpinned limits are read back** in their own packages, as

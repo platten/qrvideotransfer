@@ -31,6 +31,8 @@
 # without running git. If a different git ever writes a different tar for the same commit, the
 # check fails closed, naming both git versions: confirm the commit, then re-derive the archive
 # pins with fetch-sources.sh -r, never edit them to match. gzip does not enter the hash.
+# fetch-sources.sh -b, which writes the source bundle, needs GNU tar (gtar, or GNU tar as tar);
+# fetching and checking without -b do not.
 #
 # The version files: an archive has no git history for the version scripts that read it, so
 # fetch-sources.sh writes each project's own version file into its archive from the pinned

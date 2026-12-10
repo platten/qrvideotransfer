@@ -69,6 +69,20 @@ die() {
 # An empty -o would turn the clean-ups below into ones on /.
 [ -n "$out" ] || die "-o is empty; give a folder"
 
+# -b writes the bundle with GNU tar's --sort, --mtime, --owner and --mode: gtar if present, else tar
+# when it is GNU tar (macOS's bsdtar is not). Checked before anything is created; fetching and
+# checking without -b need no GNU tar.
+gnutar=
+if [ -n "$bundle" ]; then
+    if command -v gtar >/dev/null 2>&1; then
+        gnutar=gtar
+    elif tarver=$(tar --version 2>/dev/null) && case $tarver in *"GNU tar"*) true ;; *) false ;; esac then
+        gnutar=tar
+    else
+        die "-b needs GNU tar (gtar, or GNU tar as tar), for a reproducible bundle; none was found"
+    fi
+fi
+
 # entries prints the pins file's entries, without comments and blank lines.
 entries() {
     sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$pins"
@@ -190,6 +204,7 @@ fetch_git() {
     gzip -n "$tmp/$1.tar"
     gitver=$(git --version)
     gitver=${gitver#git version }
+    gitver=${gitver%% *} # Apple's git appends " (Apple Git-NNN)"; the pin is one word
     if [ "$record" = yes ]; then
         mv "$tmp/$1.tar.gz" "$file"
         echo "$1 archive=$got git=$gitver"
@@ -265,7 +280,7 @@ if [ -n "$bundle" ]; then
         "$here/install_binaryen.sh" "$here/build.sh" "$here/fetch-sources.sh" "$here"/build_*.sh \
         "$out/ffmpreg/"
     cp "$pins" "$out/ffmpreg/pins"
-    tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
+    "$gnutar" --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
         --mode='u+rw,go+r,go-w' -C "$out" -cf "$work/bundle.tar" .
     gzip -n "$work/bundle.tar"
     mv "$work/bundle.tar.gz" "$bundle"
