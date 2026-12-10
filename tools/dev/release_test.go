@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -593,6 +594,16 @@ func TestNoticeNamesFfmpegLibraries(t *testing.T) {
 	}
 	if !strings.Contains(string(b), path+" "+version) && !strings.Contains(string(b), path+"\n"+version) {
 		t.Errorf("NOTICE does not name %s %s, the version go.mod requires", path, version)
+	}
+	// The prose names x264's commit too (engine-swap review, finding 6), and every full commit id in
+	// NOTICE is that pin.
+	if !strings.Contains(normalSpace(string(b)), "x264 is the commit "+pins[i].pin+",") {
+		t.Errorf("NOTICE's prose does not say \"x264 is the commit %s,\"", pins[i].pin)
+	}
+	for _, c := range regexp.MustCompile(`\b[0-9a-f]{40}\b`).FindAllString(string(b), -1) {
+		if c != pins[i].pin {
+			t.Errorf("NOTICE names the commit %s, not x264's pin %s", c, pins[i].pin)
+		}
 	}
 }
 

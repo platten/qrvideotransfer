@@ -423,6 +423,17 @@ func TestWorkflowJobPermissionsWiden(t *testing.T) {
 const releasePrerequisite = "no `v*` tag is made before the script has run, its module has been compared, " +
 	"and the written offer in NOTICE and the release notes covers the module the release embeds"
 
+// releaseNoticeTexts is the release prerequisite on the licence notice texts NOTICE promises
+// (designer's ruling on the engine-swap review, finding 3), as SECURITY.md section 8 states it.
+const releaseNoticeTexts = "no `v*` tag is made before every archive and package carries the licence notice texts NOTICE " +
+	"promises (BSD, MIT, Zlib and the rest), checked by a test"
+
+// offerGate is how SECURITY.md section 8 states where the written offer is enforced (finding 4):
+// check-dist runs after GoReleaser has published, so it can only fail the workflow; the gate before
+// publication is the tag commit's CI.
+const offerGate = "the gate before publication is `TestRepositoryOffer` and `TestReleaseOfferGuard`, " +
+	"which run in the tag commit's CI, which the verify job's `ci-result` requires"
+
 // SECURITY.md section 8 once said the repository contains the script that rebuilds the embedded
 // ffmpeg from source, before it did (M7's review); M8 wrote it, in tools/ffmpreg. The section now
 // says the script exists, what it pins and how a candidate module is compared, that the embedded
@@ -447,7 +458,7 @@ func TestSecurityFfmpegScript(t *testing.T) {
 		t.Fatal("SECURITY.md has no section 8 before section 9")
 	}
 	sec := strings.Join(strings.Fields(s[i:j]), " ")
-	for _, stale := range []string{"is not yet in the repository", "not yet run", "still go-ffmpreg's own build"} {
+	for _, stale := range []string{"is not yet in the repository", "not yet run", "still go-ffmpreg's own build", "refuses a release"} {
 		if strings.Contains(sec, stale) {
 			t.Errorf("SECURITY.md section 8 still says %q", stale)
 		}
@@ -455,6 +466,7 @@ func TestSecurityFfmpegScript(t *testing.T) {
 	for _, want := range []string{
 		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
 		"`ffmpreg-rebuild.yml`", "The embedded module is now this script's build", releasePrerequisite,
+		releaseNoticeTexts, "fails the release workflow", offerGate,
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)
