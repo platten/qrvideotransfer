@@ -221,16 +221,23 @@ func checkPins(pinsFile string, ts []tool) error {
 	return nil
 }
 
-// checkPinsTask is the check-pins task: checkPins over tools/ffmpreg/pins and the tool table, and
-// the hosted engine source's recorded identity (enginesource.go).
-func checkPinsTask(args []string) error {
-	_ = newFlags("check-pins").Parse(args) // ExitOnError: never returns an error
-	err := checkPins(ffmpregPins, tools)
-	if left := engineSourcePlaceholders(engineSourceSHA256, engineSourceMadeWith, engineSourceInputsSHA256); len(left) > 0 {
+// checkReleasePins is check-pins' check: checkPins over pinsFile and ts, and the hosted engine
+// source's recorded SHA-256, tools and input digest (enginesource.go), each refused while it is the
+// placeholder.
+func checkReleasePins(pinsFile string, ts []tool, sum, madeWith, inputs string) error {
+	err := checkPins(pinsFile, ts)
+	if left := engineSourcePlaceholders(sum, madeWith, inputs); len(left) > 0 {
 		err = errors.Join(err, fmt.Errorf("%d engine source pins are still %s; refusing to release:\n  %s",
 			len(left), toBePinned, strings.Join(left, "\n  ")))
 	}
-	if err != nil {
+	return err
+}
+
+// checkPinsTask is the check-pins task: checkReleasePins over tools/ffmpreg/pins, the tool table
+// and the hosted engine source's recorded values.
+func checkPinsTask(args []string) error {
+	_ = newFlags("check-pins").Parse(args) // ExitOnError: never returns an error
+	if err := checkReleasePins(ffmpregPins, tools, engineSourceSHA256, engineSourceMadeWith, engineSourceInputsSHA256); err != nil {
 		return err
 	}
 	fmt.Println("check-pins: no pin is", toBePinned)

@@ -173,9 +173,24 @@ func TestEngineSourcePinsRefused(t *testing.T) {
 	if got := engineSourcePlaceholders(strings.Repeat("a", 64), "GNU tar 1.35, GNU gzip 1.12", strings.Repeat("b", 64)); len(got) != 0 {
 		t.Errorf("recorded pins gave %q", got)
 	}
-	if engineSourceSHA256 == toBePinned {
-		if err := checkPinsTask(nil); err == nil || !strings.Contains(err.Error(), "engine source bundle") {
-			t.Errorf("check-pins with the bundle's SHA-256 unrecorded gave %v", err)
+	// check-pins' own check (review addendum A3), over a temporary complete pins file and a pinned
+	// tool, whatever the real values are: each placeholder is refused by name, recorded values pass.
+	pins := filepath.Join(t.TempDir(), "pins")
+	if err := os.WriteFile(pins, []byte("a file 1 https://x/a "+strings.Repeat("0", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ts := []tool{{name: "a", sha256: map[string]string{"linux/amd64": strings.Repeat("0", 64)}}}
+	sum, with, inputs := strings.Repeat("a", 64), "GNU tar 1.35, gzip 1.12, git 2.43.0", strings.Repeat("b", 64)
+	if err := checkReleasePins(pins, ts, sum, with, inputs); err != nil {
+		t.Errorf("recorded engine source pins: %v", err)
+	}
+	for name, c := range map[string][3]string{
+		"sha256":    {toBePinned, with, inputs},
+		"made with": {sum, toBePinned, inputs},
+		"inputs":    {sum, with, toBePinned},
+	} {
+		if err := checkReleasePins(pins, ts, c[0], c[1], c[2]); err == nil || !strings.Contains(err.Error(), "engine source") {
+			t.Errorf("%s placeholder: %v, want check-pins to refuse it", name, err)
 		}
 	}
 }
