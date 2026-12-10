@@ -4763,6 +4763,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   written out as it is; refuse it with file:line, as the other refusals are.
 - **M8 tidy: `TestGuideQuotesTheCode` reads only troubleshooting.md (from the same review).**
   Quotations on the other guide pages, such as calibrate.md and decode.md, are not tied to the code.
+  **Done in M8's rulings-and-tidies pull request** ("test(cli): TestGuideQuotesTheCode reads every
+  guide page"): it reads every page of `docs/guide`: the ```text blocks of each, troubleshooting.md's
+  one-code-span table cells as before (the other pages' tables hold flags and values), and the
+  other pages' prose quotations in double quotes of 16 characters or more, read a paragraph at a
+  time; a prose quotation with no placeholder is tied also when it lies within one string of the
+  code ("passed with margin"), and `internal/cli/ui` is among the packages read. calibrate.md's
+  "measured on your device: …" changed by one word failed it.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
