@@ -80,12 +80,25 @@ type fakeArtifact struct {
 var fakeNotice = "qrvt\n\n" + strings.ReplaceAll(sourceOffer, " the ", "\n  the ") + "\n\nother notices\n"
 
 // memberContent is what writeTarGz and writeZip write for an archive member: fakeNotice for a
-// NOTICE, else one byte.
+// NOTICE, a text naming it for an engine licence notice (which fakeDist also writes into the fake
+// repository), else one byte.
 func memberContent(name string) []byte {
 	if path.Base(name) == "NOTICE" {
 		return []byte(fakeNotice)
 	}
+	if strings.HasPrefix(name, engineNoticeDir+"/") {
+		return []byte("licence notice " + name + "\n")
+	}
 	return []byte("x")
+}
+
+// fakeNoticeFiles returns the repository paths of every engine licence notice.
+func fakeNoticeFiles() []string {
+	var fs []string
+	for _, n := range engineNotices {
+		fs = append(fs, n.file())
+	}
+	return fs
 }
 
 func writeTarGz(t *testing.T, path string, names []string) {
@@ -143,6 +156,17 @@ func fakeDist(t *testing.T, mutate func([]fakeArtifact) []fakeArtifact) string {
 	if err := os.MkdirAll(dist, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The repository's copies of the engine licence notices, which checkDist compares with the
+	// archives'.
+	for _, f := range fakeNoticeFiles() {
+		full := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, memberContent(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var arts []fakeArtifact
 	var sums strings.Builder
 	add := func(a fakeArtifact, content []byte) {
@@ -170,7 +194,7 @@ func fakeDist(t *testing.T, mutate func([]fakeArtifact) []fakeArtifact) string {
 			bin += ".exe"
 		}
 		add(fakeArtifact{Name: "bin_" + goos + "_" + goarch, Goos: goos, Goarch: goarch, Type: "Binary"}, []byte("binary"))
-		files := []string{"LICENSE", "NOTICE", "README.md", bin}
+		files := append([]string{"LICENSE", "NOTICE", "README.md", bin}, fakeNoticeFiles()...)
 		name := "qrvt_1.0.0_" + goos + "_" + goarch
 		if goos == "windows" {
 			name += ".zip"
@@ -368,6 +392,47 @@ func TestCheckDistOffer(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := name + "'s NOTICE lacks the written offer of the engine's source"
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+		})
+	}
+}
+
+// TestCheckDistEngineNotices: every archive must carry every engine licence notice at its repository
+// path, the same bytes as the repository's copy; an archive, a tar.gz or a zip, that lacks one or
+// whose copy differs is refused by name.
+func TestCheckDistEngineNotices(t *testing.T) {
+	last := engineNotices[len(engineNotices)-1].file()
+	for _, c := range []struct{ archive, bin string }{
+		{"qrvt_1.0.0_linux_arm64.tar.gz", "qrvt"},
+		{"qrvt_1.0.0_windows_amd64.zip", "qrvt.exe"},
+	} {
+		write := writeTarGz
+		if strings.HasSuffix(c.archive, ".zip") {
+			write = writeZip
+		}
+		t.Run(c.archive+" lacks", func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			files := []string{"LICENSE", "NOTICE", "README.md", c.bin}
+			for _, f := range fakeNoticeFiles() {
+				if f != last {
+					files = append(files, f)
+				}
+			}
+			write(t, filepath.Join(dist, c.archive), files)
+			want := c.archive + " lacks " + last
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+		})
+		t.Run(c.archive+" differs", func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			// The repository's copy changes; the archive's stays as fakeDist wrote it.
+			if err := os.WriteFile(filepath.Join(filepath.Dir(dist), filepath.FromSlash(last)), []byte("retyped\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			want := c.archive + "'s " + last + " differs from the repository's"
 			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
 			}
