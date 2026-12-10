@@ -4778,7 +4778,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   fake API's case.
 - **M8 tidy: the site task passes an invalid UTF-8 byte through raw (from the same review, A5).**
   Text is copied a whole rune at a time since that pull request, but an invalid byte in a page is
-  written out as it is; refuse it with file:line, as the other refusals are.
+  written out as it is; refuse it with file:line, as the other refusals are. **Done in M8's
+  rulings-and-tidies pull request** ("fix(dev): the site task refuses a byte that is not UTF-8"):
+  each page's lines are checked before conversion, so such a byte is refused with file:line and
+  the byte's value wherever it is, in text, a table cell, a code span or a fence
+  (`TestSiteRefusals`; each case converted before the fix).
 - **M8 tidy: `TestGuideQuotesTheCode` reads only troubleshooting.md (from the same review).**
   Quotations on the other guide pages, such as calibrate.md and decode.md, are not tied to the code.
   **Done in M8's rulings-and-tidies pull request** ("test(cli): TestGuideQuotesTheCode reads every

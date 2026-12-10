@@ -235,6 +235,8 @@ func TestSiteRefusals(t *testing.T) {
 		{"bad item", "# T\n\n- \\\n", ":3: a backslash escape"},
 		{"invalid UTF-8", "# T\n\nCaf\xe9 au lait\n", ":3: a byte that is not UTF-8 (0xe9)"},
 		{"invalid UTF-8 in a cell", "# T\n\n| a |\n| --- |\n| \xff |\n", ":5: a byte that is not UTF-8 (0xff)"},
+		{"invalid UTF-8 in code", "# T\n\nRun `a\xff`.\n", ":3: a byte that is not UTF-8"},
+		{"invalid UTF-8 in a fence", "# T\n\n```\na\xff\n```\n", ":4: a byte that is not UTF-8"},
 		{"mailto", "# T\n\n[a](mailto:x@example.org)\n", ":3: link target \"mailto:x@example.org\": only http(s) URLs"},
 		{"URL with quote", "# T\n\n[a](https://example.org/\")\n", ":3: link target \"https://example.org/\\\"\": a URL with spaces"},
 		{"empty fragment", "# T\n\n[a](#)\n", ":3: link target \"#\": an empty #fragment"},

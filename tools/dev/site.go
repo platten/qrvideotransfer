@@ -213,6 +213,16 @@ func (c *siteConv) convert(p *sitePage) error {
 	p.title, p.ids = "", map[string]bool{}
 	var b strings.Builder
 	ls := p.lines
+	// A byte that is not UTF-8 is refused wherever it is (text, code, a fence), not written out raw.
+	for i, l := range ls {
+		for k := 0; k < len(l); {
+			r, size := utf8.DecodeRuneInString(l[k:])
+			if r == utf8.RuneError && size == 1 {
+				return p.errf(i+1, "a byte that is not UTF-8 (%#x)", l[k])
+			}
+			k += size
+		}
+	}
 	for i := 0; i < len(ls); {
 		kind, why := siteKind(ls[i])
 		if why != "" {
@@ -690,7 +700,8 @@ func (in *siteInline) parse(from, to int, inLink bool) (string, string, error) {
 			t.WriteByte(' ')
 			i++
 		default:
-			// A whole rune, so that UTF-8 text other than ASCII is kept as written.
+			// A whole rune, so that UTF-8 text other than ASCII is kept as written (convert has
+			// refused any byte that is not UTF-8).
 			_, size := utf8.DecodeRuneInString(rest)
 			h.WriteString(html.EscapeString(rest[:size]))
 			t.WriteString(rest[:size])
