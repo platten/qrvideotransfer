@@ -80,14 +80,18 @@ type fakeArtifact struct {
 var fakeNotice = "qrvt\n\n" + strings.ReplaceAll(sourceOffer, " the ", "\n  the ") + "\n\nother notices\n"
 
 // memberContent is what writeTarGz and writeZip write for an archive member: fakeNotice for a
-// NOTICE, a text naming it for an engine licence notice (which fakeDist also writes into the fake
-// repository), else one byte.
+// NOTICE, the repository's own copy for an engine licence notice (which fakeDist also writes into
+// the fake repository), else one byte.
 func memberContent(name string) []byte {
 	if path.Base(name) == "NOTICE" {
 		return []byte(fakeNotice)
 	}
 	if strings.HasPrefix(name, engineNoticeDir+"/") {
-		return []byte("licence notice " + name + "\n")
+		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			panic(err)
+		}
+		return b
 	}
 	return []byte("x")
 }
@@ -437,6 +441,85 @@ func TestCheckDistEngineNotices(t *testing.T) {
 				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
 			}
 		})
+		// The archive's copy and the checkout's agree, but not with engineNotices: refused, so that a
+		// step that changed the checkout before GoReleaser ran is caught (review L3).
+		t.Run(c.archive+" not the table's", func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			retyped := []byte("retyped\n")
+			if err := os.WriteFile(filepath.Join(filepath.Dir(dist), filepath.FromSlash(last)), retyped, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			files := []string{"LICENSE", "NOTICE", "README.md", c.bin}
+			files = append(files, fakeNoticeFiles()...)
+			if strings.HasSuffix(c.archive, ".zip") {
+				writeZipWith(t, filepath.Join(dist, c.archive), files, last, retyped)
+			} else {
+				writeTarGzWith(t, filepath.Join(dist, c.archive), files, last, retyped)
+			}
+			want := c.archive + "'s " + last + " has SHA-256 " + sha256Hex(retyped) + ", engineNotices records "
+			err := checkDist(dist, noBinCheck)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+			if strings.Contains(err.Error(), c.archive+"'s "+last+" differs from the repository's") {
+				t.Fatalf("checkDist = %v; the archive's copy is the checkout's", err)
+			}
+		})
+	}
+}
+
+// writeTarGzWith is writeTarGz with the member override given content.
+func writeTarGzWith(t *testing.T, p string, names []string, override string, content []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, n := range names {
+		c := memberContent(n)
+		if n == override {
+			c = content
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeZipWith is writeZip with the member override given content.
+func writeZipWith(t *testing.T, p string, names []string, override string, content []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, n := range names {
+		c := memberContent(n)
+		if n == override {
+			c = content
+		}
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
