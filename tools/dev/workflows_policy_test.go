@@ -428,6 +428,11 @@ const releasePrerequisite = "no `v*` tag is made before the script has run, its 
 const releaseNoticeTexts = "no `v*` tag is made before every archive and package carries the licence notice texts NOTICE " +
 	"promises (BSD, MIT, Zlib and the rest), checked by a test"
 
+// releaseHostedBundle is the release prerequisite on the hosted engine source (the owner's answer
+// of 2026-12-10), as SECURITY.md section 8 and REVIEW.md state it.
+const releaseHostedBundle = "no `v*` tag is made before the `engine-source-52c58d29` release holds the bundle with the " +
+	"SHA-256 recorded in `tools/dev` (`check-engine-source`, in the verify job)"
+
 // offerGate is how SECURITY.md section 8 states where the written offer is enforced (finding 4):
 // check-dist runs after GoReleaser has published, so it can only fail the workflow; the gate before
 // publication is the tag commit's CI.
@@ -445,8 +450,10 @@ func TestSecurityFfmpegScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(strings.Fields(string(rb)), " "), releasePrerequisite) {
-		t.Errorf("REVIEW.md lacks the release prerequisite %q", releasePrerequisite)
+	for _, want := range []string{releasePrerequisite, releaseNoticeTexts, releaseHostedBundle} {
+		if !strings.Contains(strings.Join(strings.Fields(string(rb)), " "), want) {
+			t.Errorf("REVIEW.md lacks the release prerequisite %q", want)
+		}
 	}
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "SECURITY.md"))
 	if err != nil {
@@ -466,7 +473,7 @@ func TestSecurityFfmpegScript(t *testing.T) {
 	for _, want := range []string{
 		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
 		"`ffmpreg-rebuild.yml`", "The embedded module is now this script's build", releasePrerequisite,
-		releaseNoticeTexts, "fails the release workflow", offerGate,
+		releaseNoticeTexts, "fails the release workflow", offerGate, releaseHostedBundle,
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)
