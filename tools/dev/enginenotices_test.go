@@ -25,6 +25,8 @@ var noticeRow = regexp.MustCompile(`(?m)^    (\S+)  +\S`)
 // TestEngineNotices: every licence notice in engineNotices is in the repository with its recorded
 // SHA-256, under engineNoticeDir, which holds no other file; each comes from a pins entry and is for a
 // library that NOTICE's table names; and every pins entry that NOTICE's table names has a notice.
+// Only the rows marked addresses may hold an @, and NOTICE none; the walk already refuses any file
+// in the folder that is not on the table.
 func TestEngineNotices(t *testing.T) {
 	root := filepath.Join("..", "..")
 	notice, err := os.ReadFile(filepath.Join(root, "NOTICE"))
@@ -62,6 +64,17 @@ func TestEngineNotices(t *testing.T) {
 		if got := sha256.Sum256(b); hex.EncodeToString(got[:]) != n.sha256 {
 			t.Errorf("%s: SHA-256 %x, the table records %s; copy it again from its pinned source, unchanged", f, got, n.sha256)
 		}
+		// Only a table row marked addresses may hold an e-mail address, as upstream publishes it
+		// (DESIGN.md section 12); a mark on a file without one is stale.
+		switch at := bytes.Contains(b, []byte("@")); {
+		case at && !n.addresses:
+			t.Errorf("%s holds an @ but its table row does not allow e-mail addresses", f)
+		case !at && n.addresses:
+			t.Errorf("%s holds no @ but its table row allows e-mail addresses; drop the mark", f)
+		}
+	}
+	if bytes.Contains(notice, []byte("@")) {
+		t.Error("NOTICE holds an @: no e-mail address outside the table's upstream notices")
 	}
 	err = filepath.WalkDir(filepath.Join(root, filepath.FromSlash(engineNoticeDir)), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
