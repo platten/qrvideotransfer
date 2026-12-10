@@ -89,9 +89,9 @@ go-ffmpreg's own build, could not be determined.
 
 Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 in a WebAssembly module,
 built by tools/ffmpreg (build.sh) from the sources pinned in tools/ffmpreg/pins at the release's
-tag, v<version>. For at least three years from the date of each release, the qrvt maintainers offer
-anyone who has a copy of that release the complete corresponding source of its module, at no
-charge: the source of ffmpeg and of every library linked into it, with the build scripts and the
+tag (the letter v followed by the version, for example v1.2.3). For at least three years from the
+date of each release, the qrvt maintainers offer anyone who has a copy of that release the complete
+corresponding source of its module, at no charge: the source of ffmpeg and of every library linked into it, with the build scripts and the
 pins used. To request it, open an issue at https://github.com/platten/qrvideotransfer/issues naming
 the release. You need not ask: anyone can fetch the same source and rebuild the module with
 tools/ffmpreg at the release's tag, where fetch-sources.sh fetches every pinned source and checks it
