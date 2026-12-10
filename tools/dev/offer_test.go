@@ -14,6 +14,9 @@ import (
 // issuesURL is where the written offer says to ask for the source: the repository's issue tracker.
 const issuesURL = "https://github.com/platten/qrvideotransfer/issues"
 
+// offerTagForm is how the written offer names a release's tag, in words, with no angle brackets.
+const offerTagForm = "(the letter v followed by the version, for example v1.2.3)"
+
 var (
 	offerFfmpeg = regexp.MustCompile(`\bffmpeg (n\d+(?:\.\d+)*)`)
 	offerPath   = regexp.MustCompile(`\btools/ffmpreg(?:/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?)?`)
@@ -63,8 +66,12 @@ func offerRefs(offer string, ps []ffmpregPin, root string) error {
 			fail("the offer names %s, not in tools/ffmpreg: %v", s, err)
 		}
 	}
-	if !strings.Contains(text, "v<version>") {
-		fail("the offer does not name the release's tag form v<version>")
+	if !strings.Contains(text, offerTagForm) {
+		fail("the offer does not name the release's tag form %q", offerTagForm)
+	}
+	// GitHub's markdown would take <word> for an HTML tag and drop it from the release notes.
+	if strings.ContainsAny(text, "<>") {
+		fail("the offer holds < or >, which the release notes' markdown could drop as HTML")
 	}
 	if !strings.Contains(text, "three years") {
 		fail("the offer does not say three years")
@@ -105,7 +112,7 @@ func TestOfferRefs(t *testing.T) {
 		t.Fatal("the pins have no ffmpeg entry")
 	}
 	good := "Offer. qrvt embeds ffmpeg " + ps[i].version + " in a WebAssembly module, built by tools/ffmpreg (build.sh) from\n" +
-		"tools/ffmpreg/pins at the tag v<version>. For at least three years; ask at " + issuesURL + " naming the\n" +
+		"tools/ffmpreg/pins at the tag " + strings.Replace(offerTagForm, " ", "\n", 2) + ". For at least three years; ask at " + issuesURL + " naming the\n" +
 		"release, or rebuild with fetch-sources.sh and build.sh."
 	if err := offerRefs(good, ps, root); err != nil {
 		t.Fatalf("a matching offer: %v", err)
@@ -115,7 +122,9 @@ func TestOfferRefs(t *testing.T) {
 		"no version":     {"ffmpeg " + ps[i].version, "an ffmpeg", "names no ffmpeg version"},
 		"missing path":   {"tools/ffmpreg/pins", "tools/ffmpreg/pinz", "tools/ffmpreg/pinz"},
 		"missing script": {"(build.sh)", "(make.sh)", "make.sh"},
-		"tag form":       {"v<version>", "<version>", "tag form"},
+		"tag form":       {"for example v1.2.3", "for example 1.2.3", "tag form"},
+		"angle tag":      {"at the tag", "at the tag v<version>", "< or >"},
+		"angle only >":   {"at the tag", "at the tag ->", "< or >"},
 		"years":          {"three years", "two years", "three years"},
 		"other URL":      {"ask at", "ask at https://example.invalid/x or", "example.invalid"},
 		"no URL":         {issuesURL, "the issues", "does not name " + issuesURL},
