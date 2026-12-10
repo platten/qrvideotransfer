@@ -80,10 +80,10 @@ func locatedPlain(t *testing.T, gx, gy, cell int, mod uint8) bool {
 		t.Fatal(err)
 	}
 	w, h := r.Size()
-	hd := frame.Header{Version: frame.Version, Session: 7, FrameIndex: 0, TotalFrames: 4, GridX: uint16(gx), GridY: uint16(gy), //nolint:gosec // grids below 2048
+	hd := frame.Header{Version: frame.Version, Session: 7, FrameIndex: 0, TotalFrames: 4, GridX: uint16(gx), GridY: uint16(gy),
 		Modulation: mod, InnerCode: 2}
 	syms := make([]uint8, len(r.Layout().DataCells()))
-	g := prng.SplitMix64{State: uint64(gx*7919 + gy*31 + cell)} //nolint:gosec // small positive values
+	g := prng.SplitMix64{State: uint64(gx*7919 + gy*31 + cell)}
 	for i := range syms {
 		syms[i] = uint8(g.Next() >> 56)
 	}
