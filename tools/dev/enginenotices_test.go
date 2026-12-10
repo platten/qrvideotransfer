@@ -114,6 +114,30 @@ func TestEngineNotices(t *testing.T) {
 	}
 }
 
+// ijgCredit is NOTICE's credit to the Independent JPEG Group, which ffmpeg's LICENSE.md asks of a
+// program distributed as an executable (its libjpeg-derived DCT files).
+const ijgCredit = "This software is based in part on the work of the Independent JPEG Group."
+
+// TestNoticeCreditsIJG: while the shipped copy of ffmpeg's LICENSE.md asks for the IJG credit,
+// NOTICE carries it.
+func TestNoticeCreditsIJG(t *testing.T) {
+	root := filepath.Join("..", "..")
+	lic, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(engineNoticeDir), "ffmpeg", "LICENSE.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(normalSpace(string(lic)), "you must credit the IJG") {
+		t.Skip("ffmpeg's LICENSE.md no longer asks for the IJG credit")
+	}
+	notice, err := os.ReadFile(filepath.Join(root, "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(normalSpace(string(notice)), ijgCredit) {
+		t.Errorf("NOTICE lacks %q, which ffmpeg's LICENSE.md asks for", ijgCredit)
+	}
+}
+
 // topBlock returns the top-level block key of a YAML text: its key line and the lines after it up
 // to the next line that starts with neither a space nor #, or "" if there is no such key.
 func topBlock(yaml, key string) string {
