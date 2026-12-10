@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -87,6 +88,64 @@ func TestEngineNotices(t *testing.T) {
 		if slices.ContainsFunc(rows, func(r string) bool { return strings.EqualFold(r, p.name) || strings.EqualFold(r, "lib"+p.name) }) {
 			t.Errorf("NOTICE's table names %s, a pins entry, but engineNotices ships no notice for it", p.name)
 		}
+	}
+}
+
+// topBlock returns the top-level block key of a YAML text: its key line and the lines after it up
+// to the next line that starts with neither a space nor #, or "" if there is no such key.
+func topBlock(yaml, key string) string {
+	ls := strings.SplitAfter(yaml, "\n")
+	for i, l := range ls {
+		if l != key+":\n" {
+			continue
+		}
+		j := i + 1
+		for j < len(ls) && (ls[j] == "\n" || strings.HasPrefix(ls[j], " ") || strings.HasPrefix(ls[j], "#")) {
+			j++
+		}
+		return strings.Join(ls[i:j], "")
+	}
+	return ""
+}
+
+// engineNoticesShipped checks .goreleaser.yaml's text: the archives' files list every notice at its
+// repository path, and the Linux packages' contents install every notice under engineNoticeDocDir.
+func engineNoticesShipped(yaml string) error {
+	archives, packages := topBlock(yaml, "archives"), topBlock(yaml, "nfpms")
+	var errs []error
+	for _, n := range engineNotices {
+		if !strings.Contains(archives, "\n      - "+n.file()+"\n") {
+			errs = append(errs, fmt.Errorf(".goreleaser.yaml's archives do not list %s in files", n.file()))
+		}
+		if !strings.Contains(packages, "\n      - src: "+n.file()+"\n        dst: "+n.docFile()+"\n") {
+			errs = append(errs, fmt.Errorf(".goreleaser.yaml's packages do not install %s at %s", n.file(), n.docFile()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// TestGoreleaserShipsEngineNotices: every archive and every Linux package carries every engine
+// licence notice; a configuration that drops one from either is refused.
+func TestGoreleaserShipsEngineNotices(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml := strings.ReplaceAll(string(b), "\r\n", "\n")
+	if err := engineNoticesShipped(yaml); err != nil {
+		t.Fatal(err)
+	}
+	n := engineNotices[len(engineNotices)-1]
+	for name, old := range map[string]string{
+		"archive": "      - " + n.file() + "\n",
+		"package": "      - src: " + n.file() + "\n        dst: " + n.docFile() + "\n",
+	} {
+		if err := engineNoticesShipped(strings.Replace(yaml, old, "", 1)); err == nil {
+			t.Errorf("%s: a configuration without %s passed", name, n.file())
+		}
+	}
+	if topBlock("a:\n  b\n\n  # c\nd:\n", "a") != "a:\n  b\n\n  # c\n" || topBlock("a:\n", "x") != "" {
+		t.Error("topBlock does not end a block at the next top-level key")
 	}
 }
 
