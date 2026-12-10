@@ -39,7 +39,8 @@
 # version, through the project's own mechanism, and no version script is edited: opus's
 # package_version (AUTO_UPDATE=no and PACKAGE_VERSION, update_version's own form) and ffmpeg's
 # VERSION (the pinned tag, which ffbuild/version.sh reads first). x264's version.sh has no file
-# to read, so its revision stays empty, as in the shipped module. These files are inside the
+# to read, so its revision stays empty, as in the module embedded before M8's engine swap. These
+# files are inside the
 # archives, so the archive pins cover them. The version strings are a known, intended difference
 # from upstream's module.
 #
@@ -74,7 +75,8 @@
 # same (designer's ruling); whether it is linked is part of DESIGN.md section 19's licence-and-
 # linking check.
 #
-# binaryen: the x86_64 Linux release, so the build runs on an amd64 host only. Its .sha256 comes
+# binaryen: the x86_64 Linux release only, so the build is x86_64-only (build.sh passes
+# --platform linux/amd64) and an arm64 host builds under emulation. Its .sha256 comes
 # from the same GitHub release as the archive: a consistency check, not an independent one.
 #
 # libpng is built by upstream and kept, although ffmpeg's configure does not enable it and it is

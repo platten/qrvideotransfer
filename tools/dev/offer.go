@@ -8,9 +8,11 @@ import (
 // sourceOffer is the written offer of the embedded ffmpeg's complete corresponding source (the
 // owner's answer of 2026-12-09, M8's engine swap), which replaces a source bundle in each release.
 // NOTICE, which every archive and package carries, and each release's notes (.goreleaser.yaml's
-// release footer) hold it, compared with whitespace normalised; check-dist refuses a release that
-// lacks it. This constant is the one place its wording lives: NOTICE and the footer are checked
-// against it, and tools/dev's TestRepositoryOffer ties its references to the pins.
+// release footer) hold it, compared with whitespace normalised. check-dist runs after GoReleaser has
+// published, so it fails the release workflow, not the release, when the offer is missing; the gate
+// before publication is TestRepositoryOffer and TestReleaseOfferGuard, in the tag commit's CI, which
+// the verify job's ci-result requires. This constant is the one place its wording lives: NOTICE
+// and the footer are checked against it, and TestRepositoryOffer ties its references to the pins.
 const sourceOffer = "Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 in a WebAssembly " +
 	"module, built by tools/ffmpreg (build.sh) from the sources pinned in tools/ffmpreg/pins at the release's " +
 	"tag (the letter v followed by the version, for example v1.2.3). For at least three years from the date of each release, the qrvt maintainers offer " +

@@ -1316,8 +1316,11 @@ budget-class camera were not filmed and are not verified on real footage.
   bundle `qrvt_<version>_ffmpreg-source.tar.gz` (fixed times, owners and order; it carries the
   pins). A release does not carry it: NOTICE and each release's notes carry a written offer of the
   module's complete corresponding source for at least three years, requested through the
-  repository's issue tracker (owner's answer, 2026-12-09), `check-dist` refuses an archive whose
-  NOTICE lacks the offer, and the owner fulfils a request with `-b`. `build.sh [-o dir] [-s sources]` fetches,
+  repository's issue tracker (owner's answer, 2026-12-09). `check-dist`, which runs after
+  GoReleaser has published, fails the release workflow when an archive's NOTICE lacks the offer;
+  the gate before publication is `TestRepositoryOffer` and `TestReleaseOfferGuard`, which run in
+  the tag commit's CI, which the verify job's `ci-result` requires. The owner fulfils a request
+  with `-b`. `build.sh [-o dir] [-s sources]` fetches,
   or checks the sources in `-s`, then builds in a container whose steps after the package install
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
   an output under `internal/video` or a symbolic link. The reproducible identity of a build is the
@@ -1356,8 +1359,8 @@ budget-class camera were not filmed and are not verified on real footage.
   byte-identical (hevc10hlg 24 frames, hevc444 4, hevc8 24, skip1080 100; `skip.mkv` excluded, its
   full decode being the hostile case that does not finish in ten minutes); and the x264 output
   byte-identical, 60,630 bytes, SHA-256 `786e33cb…`, "core 165". With the module swapped in, the
-  whole `internal/video` package ran in 190.1 s (the shipped module, at b8f5a86 on the same
-  machine and tags: 201.2 s), and `test -long -pkg ./internal/video` in 182.6 s (the shipped
+  whole `internal/video` package ran in 190.1 s (the previous module, at b8f5a86 on the same
+  machine and tags: 201.2 s), and `test -long -pkg ./internal/video` in 182.6 s (the previous
   module's last two long runs, at dc72434 and 343e33b: 185.4 s and 189.4 s), within the
   designer's bound of about 20%. `EngineSHA256` is now `52c58d29…` and `TestEngineModuleHash` pins
   both hashes; `TestEngineVersionPinned` ties `-version` to the pinned ffmpeg version and the x264
@@ -1367,10 +1370,12 @@ budget-class camera were not filmed and are not verified on real footage.
   rebuild, by the owner's standing instruction (the whole path working end to end first,
   optimisation later). The evidence that they still hold: byte-identical decoding of every
   compared frame, byte-identical x264 output, a module 29 bytes larger, and the run times above,
-  slightly faster than the shipped module's. Release prerequisite
+  slightly faster than the previous module's. Release prerequisite
   (SECURITY.md section 8): no `v*` tag is made before the script has run, its module has been
   compared, and the written offer covers the module the release embeds; the first two are met
-  (2026-12-10).
+  (2026-12-10). A further named prerequisite (engine-swap review): no `v*` tag before every
+  archive and package carries the licence notice texts NOTICE promises, checked by a test (section
+  19, M8 exit checklist).
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double
@@ -3013,9 +3018,11 @@ linux/amd64. darwin/arm64 and Windows were not run.
   runs `go run ./tools/dev test -short`, the tests with the release tags, as a smoke run under a
   20-minute limit, the size of CI's coverage steps on that runner, to be re-derived from the
   first releases' timings. After GoReleaser, `go run ./tools/dev check-dist dist` runs
-  release-snapshot's `checkDist` over the real release's files, and requires `.goreleaser.yaml`'s
+  release-snapshot's `checkDist` over the real release's files, and checks `.goreleaser.yaml`'s
   release footer to be the written offer of the engine's source with `mode: append` (section 19,
-  M8). GoReleaser appends the footer to release-please's notes on every run: after a re-run,
+  M8). It runs after publication, so a failure fails the release workflow but cannot refuse the
+  release; the offer's gate before publication is `TestRepositoryOffer` and
+  `TestReleaseOfferGuard` in the tag commit's CI, which `ci-result` requires. GoReleaser appends the footer to release-please's notes on every run: after a re-run,
   remove the repeated offer paragraph from the release notes by hand. **The identity that signs**
   (R6 F13) is stated in SECURITY.md section 8: the keyless cosign certificate names release.yml at
   `refs/tags/<tag>`, the one form now that a tag push is the one path, expected until the first
@@ -4382,8 +4389,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   release.yml has no bundle step. NOTICE, in every archive and package, and each release's notes
   carry a written offer of the embedded module's complete corresponding source for at least three
   years from the release, requested through the repository's issue tracker. `check-dist` no
-  longer requires `qrvt_<version>_ffmpreg-source.tar.gz`; it refuses an archive whose NOTICE lacks
-  the offer (`tools/dev`'s `sourceOffer`), and `TestReleaseOfferGuard`, which replaces
+  longer requires `qrvt_<version>_ffmpreg-source.tar.gz`; it runs after GoReleaser has published,
+  so it cannot refuse a release, and fails the release workflow when an archive's NOTICE lacks the
+  offer (`tools/dev`'s `sourceOffer`). The gate before publication is `TestRepositoryOffer` and
+  `TestReleaseOfferGuard`, which run in the tag commit's CI, which the verify job's `ci-result`
+  requires (engine-swap review, finding 4). `TestReleaseOfferGuard`, which replaces
   `TestReleaseBundleGuard`, fails if the wasi-sdk digest is filled while NOTICE lacks it.
   `fetch-sources.sh -b` stays: it is how the owner fulfils a request. The offer's wording lives in
   one place, `sourceOffer`; NOTICE and the release notes are checked against it with white space
@@ -4392,8 +4402,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   no `@` and no `{{`). The release notes (designer's ruling): release-please writes them, and
   `.goreleaser.yaml`'s `release.mode: append` adds a folded `footer:` holding the offer after them
   (GoReleaser v2.20.2 applies the footer in every mode, and append joins it to the existing body
-  after a blank line; the footer is a Go template). `check-dist` requires mode append and the
-  footer, read from the tag's `.goreleaser.yaml`. **Known limit, no guard:** a re-run of the
+  after a blank line; the footer is a Go template). `check-dist` fails the release workflow
+  unless mode is append and the footer holds the offer, read from the tag's `.goreleaser.yaml`;
+  `TestRepositoryOffer` checks the same before publication. **Known limit, no guard:** a re-run of the
   release job appends the footer again; after a re-run, remove the repeated offer paragraph from
   the release notes by hand.
 - **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).
@@ -4407,6 +4418,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   M8 release dry run must show the footer, the written offer, in a real snapshot's notes, or say
   plainly that a snapshot cannot show it (release-snapshot runs with `--snapshot`, which publishes
   no release; whether it writes the notes anywhere is not yet established).
+- **M8 exit checklist: the licence notice texts (engine-swap review, finding 3; a release
+  prerequisite, SECURITY.md section 8).** No `v*` tag before every archive and package carries the
+  licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked by a test. NOTICE
+  says they will be shipped with the first release that embeds the module; a follow-up pull
+  request adds them and the test.
 - **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
   The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
   action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be

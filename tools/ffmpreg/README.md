@@ -42,7 +42,9 @@ emulation.
     carry it. NOTICE and each release's notes carry a written offer of the module's complete
     corresponding source for at least three years, requested through the repository's issue
     tracker; `-b`, run at the release's tag, is how a request is fulfilled. The release's
-    `check-dist` refuses an archive whose NOTICE lacks the offer.
+    `check-dist`, which runs after publication, fails the release workflow when an archive's
+    NOTICE lacks the offer; the gate before publication is `tools/dev`'s `TestRepositoryOffer` and
+    `TestReleaseOfferGuard`, in the tag commit's CI, which the verify job's `ci-result` requires.
   - It refuses to run while any pin is `TO-BE-PINNED`.
 - `build.sh [-o dir] [-s sources]`: fetches the sources (or checks those in `-s`), then builds the
   module in a container (podman, else docker) and writes `dir/ffmpreg.wasm.gz`, by default in the

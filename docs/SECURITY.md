@@ -268,7 +268,8 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   embedded ffmpeg's source pins once they exist); and runs the tests with the release build's
   tags. After GoReleaser, `go run ./tools/dev check-dist dist` checks the release's own files as
   the snapshot's are, and that the release notes' footer carries the written offer of the
-  engine's source. GoReleaser appends that footer to release-please's notes, so after a re-run,
+  engine's source; it runs after publication, so a failure fails the release workflow but does
+  not withdraw the release. GoReleaser appends that footer to release-please's notes, so after a re-run,
   remove the repeated offer paragraph from the release notes by hand.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured. Each channel's
@@ -329,8 +330,11 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   re-derived with `-r` after confirming the commit. Releases carry no source bundle. Instead,
   NOTICE, which is in every archive and package, and each release's notes carry a written offer of
   the module's complete corresponding source for at least three years from the release, requested
-  through the repository's issue tracker; `check-dist` refuses a release whose archives' NOTICE,
-  or whose configured release-notes footer, lacks it. The owner fulfils a request with
+  through the repository's issue tracker. `check-dist` runs after GoReleaser has published, so it
+  cannot refuse a release: it fails the release workflow when an archive's NOTICE, or the
+  configured release-notes footer, lacks the offer. The gate before publication is
+  `TestRepositoryOffer` and `TestReleaseOfferGuard`, which run in the tag commit's CI, which the
+  verify job's `ci-result` requires. The owner fulfils a request with
   `fetch-sources.sh -b`, whose bundle holds the archives, the downloads and `tools/ffmpreg` with
   its pins, with fixed times, owners and order; anyone can make the same bundle, or rebuild the
   module, from the tag. The version
@@ -364,8 +368,14 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   before the script has run, its module has been compared, and the written offer in NOTICE and
   the release notes covers the module the release embeds. The first two are met: the script ran
   and `TestCandidateEngine` passed against its module on 2026-12-10, and the module was swapped in
-  the same day after the whole `internal/video` package and its long tests passed on it; the
-  offer is checked by `check-dist` at each release.
+  the same day after the whole `internal/video` package and its long tests passed on it. For the
+  offer, the gate before publication is `TestRepositoryOffer` and `TestReleaseOfferGuard`, which
+  run in the tag commit's CI, which the verify job's `ci-result` requires; `check-dist`, after
+  publication, fails the release workflow if a release lacks it. **The licence notice texts (a
+  named prerequisite, from the engine-swap review):** no `v*` tag is made before every archive and
+  package carries the licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked
+  by a test. Not yet met: NOTICE says they will be shipped with the first release that embeds the
+  module, and a follow-up pull request adds them and the test.
 
 ## 9. Security test plan
 
