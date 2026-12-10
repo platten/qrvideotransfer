@@ -81,7 +81,8 @@ func (a *app) calibrateCmd() *cobra.Command {
 	fs := mkCmd.Flags()
 	fs.StringVarP(&mk.output, "output", "o", "", "The calibration video to write (required).\nExample: -o cal.mp4")
 	fs.StringVar(&mk.resolution, "resolution", "1080p", "Resolution of the monitor that will play the video: a preset "+
-		"(480p, 720p, 1080p, 1440p, 4k or its other name 2160p) or WxH.\nExample: --resolution 2560x1440")
+		"(480p, 720p, 1080p, 1440p, 4k or its other name 2160p) or WxH, landscape: portrait frames are not supported.\n"+
+		"Example: --resolution 2560x1440")
 	addEngineFlags(fs, &mk.engine, false)
 
 	var rd engine

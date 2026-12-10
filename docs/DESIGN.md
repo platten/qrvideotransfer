@@ -1570,7 +1570,7 @@ qrvt profiles | version | completion | man
 
 | Flag | Command | Default | Meaning |
 | --- | --- | --- | --- |
-| `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids") |
+| `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids"). Both commands refuse a portrait size, taller than wide, before anything is rendered, as a usage error with an advice line to give the monitor's landscape resolution (designer's ruling Q4, M8, a behaviour change before v1: 31 portrait settings were not located on the rendered frame itself, section 19, "Portrait grids not located"); a square size is allowed, as every square setting encode accepts is located |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
 | `--protection` | encode | `normal` | `fast`, `normal` or `robust` |
@@ -4633,7 +4633,15 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   again.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
-  refuse it at encode before release.
+  refuse it at encode before release. **Answered (designer's ruling Q4, M8): yes; portrait frames
+  are refused before v1.** Done in M8's rulings-and-tidies pull request ("fix(cli): encode and
+  calibrate make refuse portrait frames"). Each `--resolution` preset at each `--cell` in each
+  `--mode` that encode accepted, rendered and given to the detector as the rendered frame itself:
+  every landscape and every square setting is located, and 31 portrait settings (the preset's
+  sides swapped) are not (After v1, "Portrait grids"). encode and calibrate make now refuse a frame
+  taller than wide (`TestEncodeSettingsLocated`, `TestEncodePortraitRefused`); the locator is
+  unchanged, and decode is untouched: a recording of a portrait video made by an older build
+  fails to locate, as before.
 - **Pin shellcheck? (from M7's CI review fix).** `install-tools` pins actionlint but not the
   shellcheck it runs from PATH, so a machine's or runner image's shellcheck upgrade turned
   check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
@@ -5354,6 +5362,16 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
   needs a new source bundle, engine-source tag and owner upload, spike S1 re-measured and every
   video test run on it; and no probe change now, since the one run on the owner's real recordings
   is spent, so a probe change could not be re-verified on real footage.
+- **Portrait grids: the locator fails on the rendered frame itself; cause not diagnosed
+  (designer's ruling Q4, M8).** encode and calibrate make refuse portrait frames until this is
+  fixed. Rendered and given to the detector as they are (no filming), these portrait settings,
+  each in black and white, four greys and colour unless noted, were not located: 480 x 848 at
+  cell 4 (grid 120 x 212); 720 x 1280 at cell 4 (180 x 320); 1080 x 1920 at cells 4 (270 x 480)
+  and 8 (135 x 240); 1440 x 2560 at cells 4 (360 x 640; black and white and four greys only), 8
+  (180 x 320) and 12 (120 x 213); 2160 x 3840 at cells 4 (540 x 960), 8 (270 x 480), 12 (180 x
+  320; black and white and four greys only) and 16 (135 x 240): 31 settings. The two odd cases,
+  located in colour only, are 1440 x 2560 at cell 4 and 2160 x 3840 at cell 12. Every landscape
+  and square setting is located. No diagnosis was made.
 
 ## 20. Sources
 

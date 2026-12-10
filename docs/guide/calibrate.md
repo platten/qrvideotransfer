@@ -13,7 +13,8 @@ qrvt calibrate make -o cal.mp4 --resolution 2560x1440
 ```
 
 Give `--resolution` the resolution of the **monitor that will play the video**: a preset (`480p`,
-`720p`, `1080p`, `1440p`, `4k` or its other name `2160p`) or `WxH`. The default is `1080p`.
+`720p`, `1080p`, `1440p`, `4k` or its other name `2160p`) or `WxH`. The default is `1080p`. Give it
+in landscape, the width first: portrait frames are not supported.
 
 The video is at 60 fps and steps through display rates (12, 30 and 60 fps), cell sizes (4, 8, 12 and
 16 pixels) and modes (black and white, four greys, colour), 4 seconds a step. Only the steps that fit

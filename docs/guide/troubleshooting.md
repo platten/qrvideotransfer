@@ -295,6 +295,7 @@ These are refused before any work starts. A selection of the ones met most often
 | `recording <path>: <reason>` | The recording is missing or unreadable; `recording <path>: is a folder` when a folder was given |
 | `input <path>: <reason>` | A file or folder given to `encode` is missing or unreadable |
 | `--resolution <W>x<H>: <X> x <Y> cells at --cell <c>; the decoder locates grids of at least 120 x 67: <fix>` | Follow the fix it names: a smaller `--cell`, or a larger `--resolution` |
+| `--resolution <W>x<H>: portrait frames are not supported; the width must be at least the height` | Give the monitor's landscape resolution, such as 1920x1080, as the advice line says, and play the video full screen without rotating it. `calibrate make` refuses it too |
 | `--resolution <W>x<H>: the height must be at least 480` | Use a larger video |
 | `--resolution "<value>": use a preset (480p, 720p, 1080p, 1440p, 4k) or WxH such as 1920x1080` | Correct the value |
 | `--cell <c>: use 4, 8, 12 or 16` | |
