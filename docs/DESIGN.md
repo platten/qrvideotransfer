@@ -2983,7 +2983,10 @@ linux/amd64. darwin/arm64 and Windows were not run.
   runs `go run ./tools/dev test -short`, the tests with the release tags, as a smoke run under a
   20-minute limit, the size of CI's coverage steps on that runner, to be re-derived from the
   first releases' timings. After GoReleaser, `go run ./tools/dev check-dist dist` runs
-  release-snapshot's `checkDist` over the real release's files. **The identity that signs**
+  release-snapshot's `checkDist` over the real release's files, and requires `.goreleaser.yaml`'s
+  release footer to be the written offer of the engine's source with `mode: append` (section 19,
+  M8). GoReleaser appends the footer to release-please's notes on every run: after a re-run,
+  remove the repeated offer paragraph from the release notes by hand. **The identity that signs**
   (R6 F13) is stated in SECURITY.md section 8: the keyless cosign certificate names release.yml at
   `refs/tags/<tag>`, the one form now that a tag push is the one path, expected until the first
   release's or dry run's certificate confirms it. A request that fails, a 5xx among them, ends
@@ -4352,7 +4355,17 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   longer requires `qrvt_<version>_ffmpreg-source.tar.gz`; it refuses an archive whose NOTICE lacks
   the offer (`tools/dev`'s `sourceOffer`), and `TestReleaseOfferGuard`, which replaces
   `TestReleaseBundleGuard`, fails if the wasi-sdk digest is filled while NOTICE lacks it.
-  `fetch-sources.sh -b` stays: it is how the owner fulfils a request.
+  `fetch-sources.sh -b` stays: it is how the owner fulfils a request. The offer's wording lives in
+  one place, `sourceOffer`; NOTICE and the release notes are checked against it with white space
+  normalised, and `TestRepositoryOffer` ties its references to the pins (the ffmpeg version, the
+  `tools/ffmpreg` paths and scripts, the tag form, three years, the issue tracker as its one URL,
+  no `@` and no `{{`). The release notes (designer's ruling): release-please writes them, and
+  `.goreleaser.yaml`'s `release.mode: append` adds a folded `footer:` holding the offer after them
+  (GoReleaser v2.20.2 applies the footer in every mode, and append joins it to the existing body
+  after a blank line; the footer is a Go template). `check-dist` requires mode append and the
+  footer, read from the tag's `.goreleaser.yaml`. **Known limit, no guard:** a re-run of the
+  release job appends the footer again; after a re-run, remove the repeated offer paragraph from
+  the release notes by hand.
 - **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).
   Dropped (M8's engine swap):** the written offer replaces the bundle, so `check-dist` has no
   bundle to re-hash. A bundle made for a request is checked by `fetch-sources.sh` itself, which
@@ -4360,6 +4373,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
 - **M8 exit checklist: the source bundles behind the offer (M8's engine swap).** The owner keeps,
   or can regenerate with `fetch-sources.sh -b`, the source bundle for each released version for
   the offer's three years.
+- **M8 exit checklist: the offer in the release notes (M8's engine swap, designer's ruling).** The
+  M8 release dry run must show the footer, the written offer, in a real snapshot's notes, or say
+  plainly that a snapshot cannot show it (release-snapshot runs with `--snapshot`, which publishes
+  no release; whether it writes the notes anywhere is not yet established).
 - **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
   The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
   action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be

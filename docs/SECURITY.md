@@ -267,7 +267,9 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   refuses while any pin is still `TO-BE-PINNED` (`check-pins`, over the tool checksums and the
   embedded ffmpeg's source pins once they exist); and runs the tests with the release build's
   tags. After GoReleaser, `go run ./tools/dev check-dist dist` checks the release's own files as
-  the snapshot's are.
+  the snapshot's are, and that the release notes' footer carries the written offer of the
+  engine's source. GoReleaser appends that footer to release-please's notes, so after a re-run,
+  remove the repeated offer paragraph from the release notes by hand.
 - Releases carry checksums, a keyless cosign signature, an SBOM and build provenance; macOS binaries are
   notarised and Windows binaries signed when the certificates are configured. Each channel's
   secrets are all or none (M8): the release workflow's first signing step, `go run ./tools/dev
@@ -324,9 +326,14 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   fresh fetch is anchored on the commit id, which git verifies; the tar hash lets an existing
   archive or bundle be re-checked without running git, which is never run in it; a different
   git that writes a different tar fails closed, naming both versions, and the pins are then
-  re-derived with `-r` after confirming the commit. The per-release source bundle holds the
-  archives, the downloads and `tools/ffmpreg` with its pins, with fixed times, owners and order,
-  and `check-dist` requires it and its pins to equal the repository's at the tag. The version
+  re-derived with `-r` after confirming the commit. Releases carry no source bundle. Instead,
+  NOTICE, which is in every archive and package, and each release's notes carry a written offer of
+  the module's complete corresponding source for at least three years from the release, requested
+  through the repository's issue tracker; `check-dist` refuses a release whose archives' NOTICE,
+  or whose configured release-notes footer, lacks it. The owner fulfils a request with
+  `fetch-sources.sh -b`, whose bundle holds the archives, the downloads and `tools/ffmpreg` with
+  its pins, with fixed times, owners and order; anyone can make the same bundle, or rebuild the
+  module, from the tag. The version
   strings are a known, intended difference from upstream's module; a rebuilt module's `-version`
   must name the pinned ffmpeg version.
 
