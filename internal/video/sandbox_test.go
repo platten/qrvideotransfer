@@ -32,34 +32,65 @@ func engineFor(t *testing.T) *engine {
 	return e
 }
 
-// TestEngineModuleHash pins the engine's WebAssembly binary (docs/SECURITY.md section 8), and checks
-// that the embedded copy is go-ffmpreg v0.6.22's, byte for byte, when the module cache has it.
+// engineGzSHA256 is the SHA-256 of the committed ffmpreg.wasm.gz: tools/ffmpreg's build,
+// recompressed with GNU gzip 1.12 -9n (no name, time 0).
+const engineGzSHA256 = "1beece82b6d13959d0e7ede9ab701785526b2e95536ac6c906b2b17284330512"
+
+// TestEngineModuleHash pins the engine's WebAssembly binary (docs/SECURITY.md section 8): the
+// decompressed module's SHA-256, EngineSHA256, which engineWasm checks and which is the
+// reproducible identity of a tools/ffmpreg build, and the committed .gz's own SHA-256, so that the
+// file cannot change, even in its compression, without this test changing too.
 func TestEngineModuleHash(t *testing.T) {
 	t.Parallel()
-	if EngineSHA256 != "357dd97d37f5fa01b45865bc5d6e90a9538e8bff236de7f1c143a3bc863bc766" {
+	if EngineSHA256 != "52c58d29157b646a78542e1db56d3afcd1d80dd60a966fed64c9f72a1a6359aa" {
 		t.Fatal("the pinned engine hash changed")
 	}
-	if _, err := engineWasm(); err != nil {
+	mod, err := engineWasm()
+	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := []string{os.Getenv("GOMODCACHE")}
-	if gp := os.Getenv("GOPATH"); gp != "" {
-		dirs = append(dirs, filepath.Join(gp, "pkg", "mod"))
+	if got := fmt.Sprintf("%x", sha256.Sum256(mod)); got != EngineSHA256 {
+		t.Fatalf("the decompressed module's SHA-256 is %s, want %s", got, EngineSHA256)
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(home, "go", "pkg", "mod"))
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(engineGz))); got != engineGzSHA256 {
+		t.Fatalf("internal/video/ffmpreg.wasm.gz's SHA-256 is %s, want %s", got, engineGzSHA256)
 	}
-	for _, d := range dirs {
-		b, err := os.ReadFile(filepath.Join(d, "codeberg.org", "gruf", "go-ffmpreg@v0.6.22", "embed", "ffmpreg.wasm.gz")) //nolint:gosec // test
-		if d == "" || err != nil {
-			continue
+}
+
+// TestEngineVersionPinned ties the embedded module to tools/ffmpreg/pins and NOTICE: its -version
+// names the pinned ffmpeg version (n5.1.10), and the x264 SEI of its H.264 output names the core
+// that NOTICE states ("core 165"), since x264's revision is pinned by commit only.
+func TestEngineVersionPinned(t *testing.T) {
+	e := engineFor(t)
+	v, err := pinnedFFmpegVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCandidateVersion(engineOutput(t, e, "-version"), v); err != nil {
+		t.Error(err)
+	}
+	p := filepath.Join(t.TempDir(), "code.mp4")
+	encodeCode(t, &Embedded{ff{r: e}}, p, 640, 480, 4, 12, 4)
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const core = "core 165"
+	if !bytes.Contains(data, []byte("x264 - "+core+" ")) {
+		i := bytes.Index(data, []byte("x264 - core"))
+		got := "no x264 SEI"
+		if i >= 0 {
+			got = string(data[i:min(len(data), i+24)])
 		}
-		if sha256.Sum256(b) != sha256.Sum256([]byte(engineGz)) {
-			t.Fatal("internal/video/ffmpreg.wasm.gz differs from go-ffmpreg v0.6.22's embed/ffmpreg.wasm.gz")
-		}
-		return
+		t.Errorf("the H.264 output's x264 SEI reads %q, want x264 - %s", got, core)
 	}
-	t.Log("go-ffmpreg's module not found in the module cache; compared with the pinned hash only")
+	notice, err := os.ReadFile(filepath.Join("..", "..", "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(notice, []byte(`"`+core+`"`)) {
+		t.Errorf("NOTICE does not state the module's x264 %q", core)
+	}
 }
 
 // TestInputFS checks the decoding instance's view of the host: one file, readable at any offset and
