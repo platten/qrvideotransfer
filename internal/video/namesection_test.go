@@ -115,11 +115,16 @@ var libpngAPINames = []string{
 	"png_image_begin_read_from_memory",
 }
 
+// opusDNNPrefixes begin the functions of opus's DNN code, which its build compiles only with DRED,
+// deep PLC or OSCE (dnn/lpcnet.h, dnn/dred_encoder.h, dnn/osce.h, dnn/fargan.h).
+var opusDNNPrefixes = []string{"lpcnet_", "dred_", "osce_", "fargan_"}
+
 // TestEngineNameSection reads the embedded module's function names, from its name custom section
 // (kept by the build's wasm-opt --debuginfo), for DESIGN.md section 19's licence-and-linking check,
 // which NOTICE states: libpng is not linked (no libpng function; every png_ name is one of ffmpeg's
 // own), and no C++ function is in the module (no mangled _Z name and no __cxa_ runtime function),
-// although libc++ is on the link line. A new engine that changes either fails here, so that NOTICE
+// although libc++ is on the link line; and no function of opus's DNN code (opusDNNPrefixes) is in
+// it. A new engine that changes either fails here, so that NOTICE
 // is checked again.
 func TestEngineNameSection(t *testing.T) {
 	mod, err := engineWasm()
@@ -152,6 +157,14 @@ func TestEngineNameSection(t *testing.T) {
 	for _, n := range png {
 		if !slices.Contains(ffmpegPNGNames, n) {
 			t.Errorf("the engine module holds %s, not one of ffmpeg's known png_ functions: check whether libpng is linked", n)
+		}
+	}
+	// opus's DNN code (DRED, deep PLC, OSCE: dnn/lpcnet_sources.mk) is not in the module.
+	for _, n := range names {
+		for _, p := range opusDNNPrefixes {
+			if strings.HasPrefix(n, p) {
+				t.Errorf("the engine module holds opus's DNN function %s: opus's model may be linked; update NOTICE", n)
+			}
 		}
 	}
 	if len(cxx) > 0 {
