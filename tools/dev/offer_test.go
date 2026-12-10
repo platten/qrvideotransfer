@@ -126,6 +126,37 @@ func TestOfferRefs(t *testing.T) {
 	}
 }
 
+// TestCheckReleaseNotesOffer: the release footer must hold the offer, as a folded or literal block
+// or inline, wrapped anywhere, with mode append; keep-existing, a missing footer, a footer without
+// the offer, a footer outside the release block and a missing release block are refused.
+func TestCheckReleaseNotesOffer(t *testing.T) {
+	folded := strings.ReplaceAll(sourceOffer, " the ", "\n    the ")
+	head := "version: 2\nproject_name: qrvt\n"
+	tail := "\nsnapshot:\n  version_template: x\n"
+	for name, c := range map[string]struct {
+		yaml string
+		want string
+	}{
+		"folded":       {head + "release:\n  github:\n    owner: o\n  mode: append\n  footer: >-\n    " + folded + "\n" + tail, ""},
+		"literal":      {head + "release:\n  mode: append\n  footer: |\n    ## Source\n\n    " + folded + "\n  prerelease: auto\n" + tail, ""},
+		"inline":       {head + "release:\n  mode: 'append'\n  footer: \"" + sourceOffer + "\"\n", ""},
+		"keep":         {head + "release:\n  mode: keep-existing\n  footer: >-\n    " + folded + "\n" + tail, "want append"},
+		"no footer":    {head + "release:\n  mode: append\n" + tail, "footer lacks"},
+		"other text":   {head + "release:\n  mode: append\n  footer: >-\n    other words\n" + tail, "footer lacks"},
+		"outside":      {head + "release:\n  mode: append\nsnapshot:\n  footer: >-\n    " + folded + "\n", "footer lacks"},
+		"next key cut": {head + "release:\n  mode: append\n  footer: >-\n    other\n  header: >-\n    " + folded + "\n", "footer lacks"},
+		"no release":   {head + tail, "no release block"},
+	} {
+		err := checkReleaseNotesOffer([]byte(c.yaml))
+		if c.want == "" && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}
+
 // noticeShipped checks .goreleaser.yaml's text: the archives' files list NOTICE, and the Linux
 // packages' contents install it (src: NOTICE), so that the written offer reaches every archive and
 // package. checkDist checks the archives themselves; the packages are checked here only.
