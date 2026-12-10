@@ -50,5 +50,5 @@ var engineNotices = []engineNotice{
 	{pin: "webp", notice: "libwebp", path: "PATENTS", sha256: "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"},
 	{pin: "lame", notice: "LAME", path: "COPYING", sha256: "e64f9c5a18f56828c10a575df13ade641aa3af4512a7afe6c411256943b57aaf"},
 	{pin: "lame", notice: "LAME", path: "LICENSE", sha256: "5c1f8d44f1eacbea3e1c31ff6ee11a4e1690ccbed4ee4af16de3b6eb61dc69a8"},
-	{pin: "zlib", notice: "zlib", path: "LICENSE", sha256: "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"},
+	{pin: "zlib", notice: "zlib", path: "LICENSE", sha256: "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2", addresses: true},
 }
