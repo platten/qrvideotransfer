@@ -159,7 +159,12 @@ func ffmpegJob(ctx context.Context, e *engine, input string, args ...string) (st
 // TestSandboxRead: the engine, asked to read a path outside its view, fails (SECURITY.md 9.3).
 func TestSandboxRead(t *testing.T) {
 	t.Parallel()
-	e := engineFor(t)
+	sandboxRead(t, engineFor(t))
+}
+
+// sandboxRead is TestSandboxRead on engine e (TestCandidateEngine runs it on a rebuilt module too).
+func sandboxRead(t *testing.T, e *engine) {
+	t.Helper()
 	dir := t.TempDir()
 	in := copyFile(t, clip("hevc444.mp4"), dir)
 	other := copyFile(t, clip("hevc8.mp4"), t.TempDir())
@@ -180,7 +185,12 @@ func TestSandboxRead(t *testing.T) {
 // itself (SECURITY.md 9.3); the input file is unchanged.
 func TestSandboxWrite(t *testing.T) {
 	t.Parallel()
-	e := engineFor(t)
+	sandboxWrite(t, engineFor(t))
+}
+
+// sandboxWrite is TestSandboxWrite on engine e (TestCandidateEngine runs it on a rebuilt module too).
+func sandboxWrite(t *testing.T, e *engine) {
+	t.Helper()
 	in := copyFile(t, clip("hevc444.mp4"), t.TempDir())
 	before, _ := os.ReadFile(in)
 	for _, out := range []string{"$IN", "/in/new.mp4", "/new.mp4", "new.mp4"} {
@@ -547,7 +557,12 @@ func craftHEVC(neg, pos, lt, n int) []byte {
 // in a clear error within a time bound (SECURITY.md 9.2).
 func TestHostileFiles(t *testing.T) {
 	t.Parallel()
-	b := embedded(t)
+	hostileFiles(t, embedded(t))
+}
+
+// hostileFiles is TestHostileFiles on backend b (TestCandidateEngine runs it on a rebuilt module too).
+func hostileFiles(t *testing.T, b *Embedded) {
+	t.Helper()
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.mp4")
 	encodeCode(t, b, good, 640, 480, 4, 12, 4)

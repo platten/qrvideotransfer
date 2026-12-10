@@ -1,0 +1,70 @@
+# Started by hand only (SECURITY.md section 8, DESIGN.md section 12, "Rebuild"): rebuilds the
+# engine module from the sources pinned in tools/ffmpreg/pins with tools/ffmpreg/build.sh, compares
+# it with the embedded module (TestCandidateEngine), and uploads it as a workflow artifact. Nothing
+# is committed, tagged or released from here; replacing the embedded module is a reviewed commit.
+# For example:
+#   gh workflow run ffmpreg-rebuild.yml --ref <branch>
+name: ffmpreg rebuild
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpreg-rebuild
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.27.4"
+
+jobs:
+  rebuild:
+    name: ffmpreg rebuild (ubuntu-24.04)
+    if: github.repository == 'platten/qrvideotransfer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # Fetches and checks every pinned source, then builds in a container (the runner's docker)
+      # whose base image is pinned by digest.
+      - name: Build the engine from the pinned sources
+        timeout-minutes: 200
+        run: tools/ffmpreg/build.sh -o "$RUNNER_TEMP/ffmpreg"
+
+      # The comparison must run, not skip: the step fails on a skip and unless the test passes.
+      - name: Compare with the embedded engine
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/candidate.txt"
+          go test -count=1 -v -timeout 25m -run '^TestCandidateEngine$' ./internal/video > "$out" 2>&1 || status=$?
+          cat "$out"
+          if [ "${status:-0}" -ne 0 ]; then
+            echo "::error::TestCandidateEngine failed (exit ${status})"
+            exit 1
+          fi
+          if grep -q -- '--- SKIP' "$out" || ! grep -q -- '^--- PASS: TestCandidateEngine ' "$out"; then
+            echo "::error::TestCandidateEngine did not run and pass"
+            exit 1
+          fi
+        env:
+          CGO_ENABLED: "0"
+          QRVT_ENGINE_CANDIDATE: ${{ runner.temp }}/ffmpreg/ffmpreg.wasm.gz
+
+      - name: Keep the rebuilt module
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpreg-candidate
+          path: ${{ runner.temp }}/ffmpreg/
+          if-no-files-found: error
+          retention-days: 30

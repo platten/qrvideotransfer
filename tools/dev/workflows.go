@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -20,7 +21,9 @@ import (
 // action known to do so, nor by go install, run or get at any version query but an exact one, nor
 // by apt without an exact version (DESIGN.md section 17); and no step's if reads an env variable
 // that only the step's own env defines, which it would always see empty (M8); and no run script
-// holds a ${{ }} expression, which GitHub writes into the script's text (M8). Nothing names
+// holds a ${{ }} expression, which GitHub writes into the script's text (M8); and no job's
+// permissions grant a scope beyond the workflow's top-level ones, unless jobPermissionWidenings
+// lists it with a reason (M8). Nothing names
 // QRVT_RECORDINGS outside a comment, so CI never runs the real-device harness. YAML is checked line
 // by line, with a shell line continuation or a folded run scalar joined into one command first,
 // which is enough for workflows written by hand in this repository's style.
@@ -94,6 +97,122 @@ var (
 	groupKey       = regexp.MustCompile(`(^|[\s{,])['"]?group['"]?\s*:`)
 	cancelKey      = regexp.MustCompile(`['"]?cancel-in-progress['"]?\s*:\s*(\$\{\{.*?\}\}|'[^']*'|"[^"]*"|[^,}\s]+)`)
 )
+
+// jobPermissionWidenings are the jobs allowed to widen their workflow's top-level permissions, by
+// "<workflow file> <job> <scope>", each with its reason. Every other job may only narrow them: a
+// job-level grant beyond the top level is refused (M8 review of PR 2c, finding 6).
+var jobPermissionWidenings = map[string]string{
+	"codeql.yml analyze security-events":              "CodeQL uploads its findings as code-scanning alerts",
+	"pages.yml deploy pages":                          "the deploy job publishes the site to GitHub Pages",
+	"pages.yml deploy id-token":                       "the Pages deployment authenticates with an OIDC token",
+	"release-please.yml release-please contents":      "release-please writes the release pull request's branch and the changelog",
+	"release-please.yml release-please issues":        "release-please labels its release pull request",
+	"release-please.yml release-please pull-requests": "release-please opens and updates the release pull request",
+	"release.yml verify checks":                       "ci-result reads the tag's commit's ci result check run",
+	"release.yml goreleaser contents":                 "GoReleaser creates the release and uploads its assets",
+	"release.yml goreleaser id-token":                 "cosign signs keylessly and the provenance is attested with the job's OIDC token",
+	"release.yml goreleaser attestations":             "the build provenance is written as an attestation",
+}
+
+var (
+	// permissionsKey is a permissions key, its indentation and the rest of its line.
+	permissionsKey = regexp.MustCompile(`^(\s*)['"]?permissions['"]?\s*:\s*(.*)$`)
+	// jobKey is a job's key under jobs (two spaces in).
+	jobKey = regexp.MustCompile(`^  ['"]?([A-Za-z0-9_-]+)['"]?\s*:\s*$`)
+	// scopeLevel is a "scope: level" pair.
+	scopeLevel = regexp.MustCompile(`^\s*['"]?([a-z-]+)['"]?\s*:\s*['"]?(none|read|write)['"]?\s*$`)
+)
+
+// permRank orders the permission levels.
+var permRank = map[string]int{"none": 0, "read": 1, "write": 2}
+
+// permissionsAt reads the permissions key on line i: a flow mapping on the line, a block mapping
+// below it, or a scalar (read-all, write-all); scopes maps each scope to its level.
+func permissionsAt(ls []string, i int) (scopes map[string]string, scalar string) {
+	m := permissionsKey.FindStringSubmatch(stripComment(ls[i]))
+	scopes = map[string]string{}
+	rest := strings.TrimSpace(m[2])
+	switch {
+	case strings.HasPrefix(rest, "{"):
+		for _, kv := range strings.Split(strings.Trim(rest, "{} "), ",") {
+			if p := scopeLevel.FindStringSubmatch(kv); p != nil {
+				scopes[p[1]] = p[2]
+			}
+		}
+	case rest != "":
+		scalar = unquote(rest)
+	default:
+		indent := len(m[1])
+		for j := i + 1; j < len(ls); j++ {
+			c := stripComment(ls[j])
+			if strings.TrimSpace(c) == "" {
+				continue
+			}
+			if indentOf(c) <= indent {
+				break
+			}
+			if p := scopeLevel.FindStringSubmatch(c); p != nil {
+				scopes[p[1]] = p[2]
+			}
+		}
+	}
+	return scopes, scalar
+}
+
+// jobPermissionProblems refuses a job whose permissions grant a scope at a higher level than the
+// workflow's top-level permissions, unless jobPermissionWidenings lists it.
+func jobPermissionProblems(name string, ls []string) []string {
+	top, topScalar, hasTop := map[string]string{}, "", false
+	for i, l := range ls {
+		if m := permissionsKey.FindStringSubmatch(stripComment(l)); m != nil && m[1] == "" {
+			top, topScalar = permissionsAt(ls, i)
+			hasTop = true
+		}
+	}
+	if !hasTop {
+		return nil // "no top-level permissions" is reported already
+	}
+	topLevel := func(scope string) int {
+		switch topScalar {
+		case "read-all":
+			return permRank["read"]
+		case "write-all":
+			return permRank["write"]
+		}
+		return permRank[top[scope]] // an absent scope is none
+	}
+	var probs []string
+	inJobs, job := false, ""
+	for i, l := range ls {
+		c := stripComment(l)
+		switch {
+		case strings.HasPrefix(c, "jobs:"):
+			inJobs = true
+		case strings.TrimSpace(c) != "" && indentOf(c) == 0:
+			inJobs = false
+		case inJobs && jobKey.MatchString(c):
+			job = jobKey.FindStringSubmatch(c)[1]
+		case inJobs && job != "":
+			m := permissionsKey.FindStringSubmatch(c)
+			if m == nil || len(m[1]) != 4 {
+				continue
+			}
+			scopes, _ := permissionsAt(ls, i)
+			for scope, level := range scopes {
+				if permRank[level] <= topLevel(scope) {
+					continue
+				}
+				if _, ok := jobPermissionWidenings[filepath.Base(name)+" "+job+" "+scope]; ok {
+					continue
+				}
+				probs = append(probs, fmt.Sprintf("%s: line %d: job %s's permissions widens %s to %s beyond the workflow's top level; narrow it, or list it in jobPermissionWidenings with a reason",
+					name, i+1, job, scope, level))
+			}
+		}
+	}
+	slices.Sort(probs)
+	return probs
+}
 
 // stripComment removes a trailing YAML comment; it is not quote-aware beyond requiring a space
 // before the #, which is how comments are written here.
@@ -518,6 +637,9 @@ func workflowProblems(name string, data []byte, workflow bool) []string {
 			add(line+1, "a step's if reads env.%s, which only the step's own env defines; the if is evaluated before that env "+
 				"exists, so it is always empty there: decide in an earlier step and read its output", name)
 		}
+	}
+	if workflow {
+		probs = append(probs, jobPermissionProblems(name, ls)...)
 	}
 	return probs
 }

@@ -1,0 +1,94 @@
+# Every input of the engine build (tools/ffmpreg/build.sh), pinned: the same library set as
+# go-ffmpreg v0.6.22's build, whose scripts are vendored here (DESIGN.md section 12, SECURITY.md
+# section 8). fetch-sources.sh fetches each source and checks it against its pin; the Dockerfile
+# names the base image by the digest given here.
+#
+# One input per line, five fields separated by spaces, then an optional note, the rest of the line:
+#   <name> <kind> <version> <url> <pin> [note]
+# A name is lower-case letters, digits and hyphens. A note may hold words of the form key=value,
+# which the tools read:
+#   checksum=<url>     a download's published checksum file: ffmpreg-pins fetches it after the
+#                      download, reads the SHA-256 it lists for the download's file name, and prints
+#                      "<name> upstream-sha256=<hex> match" or "MISMATCH" (which fails it).
+#   archive=<sha256>   a git input's archive: the SHA-256 of the uncompressed tar stream
+#   git=<version>      fetch-sources.sh makes from the pinned commit (git archive --format=tar
+#                      --prefix=<name>/ with tar.umask 0022 and no user or system configuration;
+#                      stored through gzip -n), and the git version that recorded it.
+# Every download (kind file) has a note saying where upstream publishes a checksum or signature
+# for it and whether the pin matched it, or "first fetch, no upstream checksum" where upstream
+# publishes none; tools/dev's TestFfmpregPinNotes requires it.
+# kind image:   a container image; the pin is its sha256 manifest digest (sha256:<64 hex>), which
+#               the Dockerfile's FROM repeats.
+# kind git-tag: a git repository at a tag; the pin is the full commit the tag names (40 hex), and
+#               fetch-sources.sh requires the tag to still name it.
+# kind git:     a git repository at a commit; the version names the branch it was taken from.
+# kind file:    a download, stored as <name>.tar.gz; the pin is the file's SHA-256 (64 hex).
+#
+# The archives: a git input reaches the build, and the source bundle, as a plain archive of its
+# pinned commit with no .git folder. git writes the commit's time as every entry's time, so
+# nothing local enters the tar. The trust order: a fresh fetch is anchored on the commit id, which
+# git verifies; the tar stream's hash then lets an existing archive or bundle be re-checked
+# without running git. If a different git ever writes a different tar for the same commit, the
+# check fails closed, naming both git versions: confirm the commit, then re-derive the archive
+# pins with fetch-sources.sh -r, never edit them to match. gzip does not enter the hash.
+# fetch-sources.sh -b, which writes the source bundle, needs GNU tar (gtar, or GNU tar as tar);
+# fetching and checking without -b do not.
+#
+# The version files: an archive has no git history for the version scripts that read it, so
+# fetch-sources.sh writes each project's own version file into its archive from the pinned
+# version, through the project's own mechanism, and no version script is edited: opus's
+# package_version (AUTO_UPDATE=no and PACKAGE_VERSION, update_version's own form) and ffmpeg's
+# VERSION (the pinned tag, which ffbuild/version.sh reads first). x264's version.sh has no file
+# to read, so its revision stays empty, as in the shipped module. These files are inside the
+# archives, so the archive pins cover them. The version strings are a known, intended difference
+# from upstream's module.
+#
+# A pin not yet recorded is the placeholder TO-BE-PINNED: fetch-sources.sh refuses to run, and
+# tools/dev's TestFfmpregPinsComplete lists it and skips, until every one is filled. Every source
+# was pinned on 2026-12-09: the git inputs by commit as read from the upstream repositories that
+# day (git ls-remote; a tag's peeled commit), x264 at its stable branch's head that day, and the
+# downloads by runs of ffmpreg-pins, and the archives (the tar streams) by one run of
+# fetch-sources.sh -r with git 2.43.0. Only the base image's digest is still the placeholder,
+# waiting on the owner's answer about container builds. To fill or renew a pin, on a machine with
+# network:
+#   git ls-remote <url> refs/tags/<version> 'refs/tags/<version>^{}'   (git-tag: the peeled commit)
+#   git ls-remote <url> refs/heads/<version>                            (git: the branch head)
+#   go run ./tools/dev ffmpreg-pins -dir <folder outside the repository> (file: prints each SHA-256)
+#   tools/ffmpreg/fetch-sources.sh -r -o <folder>                        (archive= and git=)
+#   the image's digest from its registry, for the tag named              (image)
+#
+# x264: upstream clones master unpinned. The shipped module's x264 revision could not be
+# determined: its encoder SEI reads "x264 - core 165" with no revision or commit. The pin is the
+# head of x264's stable branch on the day the pins were written, 2026-12-09.
+#
+# opus-model: opus's autogen.sh (line 12) runs dnn/download_model.sh with a SHA-256, which
+# downloads https://media.xiph.org/opus/models/opus_data-<sha256>.tar.gz with wget or curl unless
+# that file is already in opus's folder, checks it with sha256sum (and only warns when no
+# sha256sum exists), and unpacks it. build_opus.sh puts the pinned file there first, so nothing is
+# downloaded. The model's sources are compiled only with --enable-deep-plc, --enable-dred or
+# --enable-osce (Makefile.am); build_opus.sh's configure flags enable none of DRED, deep PLC or
+# OSCE, all off by default, so the model is unpacked but probably not linked. It is pinned all the
+# same (designer's ruling); whether it is linked is part of DESIGN.md section 19's licence-and-
+# linking check.
+#
+# binaryen: the x86_64 Linux release, so the build runs on an amd64 host only. Its .sha256 comes
+# from the same GitHub release as the archive: a consistency check, not an independent one.
+#
+# libpng is built by upstream and kept, although ffmpeg's configure does not enable it and it is
+# probably not linked. LAME's URL is upstream's SourceForge download of version 4.0; its SHA-256
+# and size are from a download (no checksum from upstream was compared).
+
+# wasi-sdk: the digest and release.yml's source-bundle step land together (the engine swap);
+# see the guard test (tools/dev TestReleaseBundleGuard).
+wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED waits on the owner's answer about container builds
+binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset, checksum=https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz.sha256 matched upstream's .sha256 on 2026-12-09
+zlib git-tag v1.3.2 https://github.com/madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 tag v1.3.2, peeled commit, ls-remote 2026-12-09; archive=58e51346113cff549bb6ff26b127af4f9419ee4199c28ff48e6f4b4846eb288f git=2.43.0
+png git-tag v1.6.58 https://github.com/pnggroup/libpng 3061454d980de7d53608f594194cfac722721d2a tag v1.6.58, peeled commit, ls-remote 2026-12-09; archive=9025073e96140ba14dedbd3392248b30bccc3245f04c477db478b49955bcdd7e git=2.43.0
+x264 git stable https://code.videolan.org/videolan/x264 b35605ace3ddf7c1a5d67a2eb553f034aef41d55 head of refs/heads/stable on 2026-12-09; the shipped module's revision could not be determined; archive=71f5aa82cd9455a980bcf1f0307ea9706ea31f6b4cd64d811ebd591825068032 git=2.43.0
+webp git-tag v1.6.0 https://chromium.googlesource.com/webm/libwebp 4fa21912338357f89e4fd51cf2368325b59e9bd9 tag v1.6.0, peeled commit, ls-remote 2026-12-09; archive=0fecc692fc9c7d7c2cc7e72e29c255f214ad889a358d95d0dde13573e79233c3 git=2.43.0
+lame file 4.0 https://sourceforge.net/projects/lame/files/lame-4.0.tar.gz/download 3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb size 1496810 bytes; first fetch, no upstream checksum
+opus git-tag v1.6.1 https://github.com/xiph/opus 22244de5a79bd1d6d623c32e72bf1954b56235be tag v1.6.1, peeled commit, ls-remote 2026-12-09; archive=34fb9596807779b997c314cbac502554a67f6d7517f4be6b164ddb8af8a2ce5d git=2.43.0
+opus-model file v1.6.1 https://media.xiph.org/opus/models/opus_data-a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e.tar.gz a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e hash named by opus v1.6.1's autogen.sh:12, which dnn/download_model.sh checks with sha256sum; upstream names it in the file name; fetched 2026-12-09, 134674421 bytes, matched
+vpx git-tag v1.16.0 https://chromium.googlesource.com/webm/libvpx 1024874c5919305883187e2953de8fcb4c3d7fa6 tag v1.16.0, peeled commit, ls-remote 2026-12-09; archive=b4f3e3438ec72297a3719a9cfed3c4cf6c1f44a946cbce0f6f3c90219cda24b0 git=2.43.0
+aom git-tag v3.14.1 https://aomedia.googlesource.com/aom 03087864cf4bea6abb0d28f95cf7843511413d8f tag v3.14.1, peeled commit, ls-remote 2026-12-09; archive=b1480fe96828e3297b9c3e1d2e74b2c1cda21259d87c58585375fa52a4caf379 git=2.43.0
+ffmpeg git-tag n5.1.10 https://github.com/FFmpeg/FFmpeg 19feb712f5c1821d8a3fa1ad63c5bd2e3b9672eb tag n5.1.10, peeled commit, ls-remote 2026-12-09; archive=afb2da4ae48e1759386c7feebd64a5a1c77639fcd642a693d483bf8815ecceb9 git=2.43.0

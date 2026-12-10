@@ -67,7 +67,7 @@ func TestWorkflowPrivilegedTriggers(t *testing.T) {
 	// The repository's triggers, and the words in permissions and expressions, are not triggers.
 	ok := policyHeader + "on:\n  push:\n  pull_request:\n  schedule:\n    - cron: \"1 2 * * *\"\n  workflow_dispatch:\n" +
 		"  release:\n    types: [published]\n  pull_request_review:\n  merge_group:\n" +
-		"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      issues: write\n      discussions: write\n" +
+		"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      issues: none\n      discussions: none\n" +
 		"    steps:\n      - run: echo \"$C\"\n        env:\n          C: ${{ github.event.issue_comment }}\n"
 	if got := workflowProblems("p.yml", []byte(ok), true); len(got) != 0 {
 		t.Errorf("allowed triggers gave problems: %q", got)
@@ -375,10 +375,66 @@ func TestReleaseSigningMode(t *testing.T) {
 	}
 }
 
+// A job's permissions may narrow the workflow's top-level permissions but not widen them, unless
+// the widening is listed in jobPermissionWidenings with its reason: a job-level write (or any scope
+// the top level does not grant) slipped past the policy before (M8 review of PR 2c, finding 6).
+func TestWorkflowJobPermissionsWiden(t *testing.T) {
+	job := func(perms string) string {
+		return policyHeader + "on: [push]\njobs:\n  a:\n    runs-on: ubuntu-24.04\n" + perms + "    steps:\n" + policyCheckout
+	}
+	for name, perms := range map[string]string{
+		"block": "    permissions:\n      contents: read\n      actions: write\n",
+		"flow":  "    permissions: {contents: read, id-token: write}\n",
+		"write": "    permissions:\n      contents: write\n",
+		"new":   "    permissions:\n      packages: read\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectProblem(t, job(perms), "widens")
+		})
+	}
+	for name, perms := range map[string]string{
+		"same":   "    permissions:\n      contents: read\n",
+		"none":   "    permissions: {}\n",
+		"narrow": "    permissions:\n      contents: none\n",
+		"absent": "",
+	} {
+		if got := workflowProblems("p.yml", []byte(job(perms)), true); len(got) != 0 {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// A listed widening passes, for that file, job and scope only.
+	jobPermissionWidenings["p.yml a actions"] = "a test's reason"
+	defer delete(jobPermissionWidenings, "p.yml a actions")
+	if got := workflowProblems("p.yml", []byte(job("    permissions:\n      contents: read\n      actions: write\n")), true); len(got) != 0 {
+		t.Errorf("a listed widening gave %q", got)
+	}
+	expectProblem(t, job("    permissions:\n      actions: write\n      checks: write\n"), "checks")
+	// A widening in the top-level permissions of a workflow with write-all is refused already.
+	for k, why := range jobPermissionWidenings {
+		if strings.TrimSpace(why) == "" {
+			t.Errorf("jobPermissionWidenings[%q] has no reason", k)
+		}
+	}
+}
+
+// releasePrerequisite is the release prerequisite of the ffmpeg rebuild, as SECURITY.md section 8
+// and REVIEW.md state it (designer's ruling, M8 PR 2c).
+const releasePrerequisite = "no `v*` tag is made before the script has run, its module has been compared, " +
+	"and the source bundle a release carries corresponds exactly to the module it embeds"
+
 // SECURITY.md section 8 once said the repository contains the script that rebuilds the embedded
-// ffmpeg from source; it does not (M8 writes it, and NOTICE defers it). The section says so and makes
-// the script a release prerequisite: no v* tag before it exists.
-func TestSecurityFfmpegScriptNotClaimed(t *testing.T) {
+// ffmpeg from source, before it did (M7's review); M8 wrote it, in tools/ffmpreg. The section now
+// says the script exists, what it pins and how a candidate module is compared, that it has not yet
+// been run, and keeps the release prerequisite; it no longer says the script is missing.
+func TestSecurityFfmpegScript(t *testing.T) {
+	// REVIEW.md's deferred-to-M8 row states the same rule.
+	rb, err := os.ReadFile(filepath.Join("..", "..", "docs", "security", "REVIEW.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(string(rb)), " "), releasePrerequisite) {
+		t.Errorf("REVIEW.md lacks the release prerequisite %q", releasePrerequisite)
+	}
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "SECURITY.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -389,10 +445,13 @@ func TestSecurityFfmpegScriptNotClaimed(t *testing.T) {
 		t.Fatal("SECURITY.md has no section 8 before section 9")
 	}
 	sec := strings.Join(strings.Fields(s[i:j]), " ")
-	if strings.Contains(sec, "The repository contains the script that rebuilds") {
-		t.Error("SECURITY.md section 8 claims the ffmpeg rebuild script is in the repository")
+	if strings.Contains(sec, "is not yet in the repository") {
+		t.Error("SECURITY.md section 8 still says the ffmpeg rebuild script is not in the repository")
 	}
-	for _, want := range []string{"is not yet in the repository", "no `v*` tag is made before it exists"} {
+	for _, want := range []string{
+		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
+		"`ffmpreg-rebuild.yml`", "not yet run", releasePrerequisite,
+	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)
 		}

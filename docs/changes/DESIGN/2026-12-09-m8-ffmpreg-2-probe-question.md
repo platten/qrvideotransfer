@@ -1,0 +1,1 @@
+Section 19 (M8's ffmpeg rebuild, PR 2c): the question "Narrow what the probe can reach?" records the designer's ruling for PR 4: the real answer is a minimal engine build from `tools/ffmpreg` (x264, zlib, the H.264 and HEVC decoders and the containers only), which would need spike S1 re-measured and every video test run on it.

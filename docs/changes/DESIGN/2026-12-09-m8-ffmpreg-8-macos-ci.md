@@ -1,0 +1,1 @@
+Section 19 (M8's ffmpeg rebuild, PR 2c): a note for M8's exit, with no action now. PR 2c's first CI run failed on macos-26 (`fetch-sources.sh -b` used GNU tar's options, which macOS's bsdtar lacks), because the local platform pass runs nothing on macOS; #90's first CI run (M7) also failed partly on a macOS-only path difference.
