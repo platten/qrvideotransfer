@@ -17,6 +17,11 @@ const issuesURL = "https://github.com/platten/qrvideotransfer/issues"
 // offerTagForm is how the written offer names a release's tag, in words, with no angle brackets.
 const offerTagForm = "(the letter v followed by the version, for example v1.2.3)"
 
+// offerToolchain is the offer's sentence on the toolchain's runtime libraries in the module (the
+// owner's answer of 2026-12-10: the offer's scope narrowed to the pinned sources).
+const offerToolchain = "The toolchain's runtime libraries in the module (wasi-libc, libc++ and compiler-rt) come from " +
+	"wasi-sdk 33, whose project publishes their source at its wasi-sdk-33 tag."
+
 var (
 	offerFfmpeg = regexp.MustCompile(`\bffmpeg (n\d+(?:\.\d+)*)`)
 	offerPath   = regexp.MustCompile(`\btools/ffmpreg(?:/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?)?`)
@@ -76,14 +81,21 @@ func offerRefs(offer string, ps []ffmpregPin, root string) error {
 	if !strings.Contains(text, "three years") {
 		fail("the offer does not say three years")
 	}
+	// Exactly two URLs: the issue tracker, and the hosted engine source bundle.
 	urls := offerURL.FindAllString(text, -1)
-	if !slices.Contains(urls, issuesURL) {
-		fail("the offer does not name %s", issuesURL)
+	for _, want := range []string{issuesURL, engineSourceURL} {
+		if !slices.Contains(urls, want) {
+			fail("the offer does not name %s", want)
+		}
 	}
 	for _, u := range urls {
-		if u != issuesURL {
-			fail("the offer names %s; its one URL is %s", u, issuesURL)
+		if u != issuesURL && u != engineSourceURL {
+			fail("the offer names %s; its only URLs are %s and %s", u, issuesURL, engineSourceURL)
 		}
+	}
+	// The toolchain's runtime libraries are named, with where their source is published.
+	if !strings.Contains(text, offerToolchain) {
+		fail("the offer does not say %q", offerToolchain)
 	}
 	if strings.Contains(text, "@") {
 		fail("the offer holds an @: no e-mail address")
@@ -113,7 +125,7 @@ func TestOfferRefs(t *testing.T) {
 	}
 	good := "Offer. qrvt embeds ffmpeg " + ps[i].version + " in a WebAssembly module, built by tools/ffmpreg (build.sh) from\n" +
 		"tools/ffmpreg/pins at the tag " + strings.Replace(offerTagForm, " ", "\n", 2) + ". For at least three years; ask at " + issuesURL + " naming the\n" +
-		"release, or rebuild with fetch-sources.sh and build.sh."
+		"release, or rebuild with fetch-sources.sh and build.sh. " + offerToolchain + " Also at " + engineSourceURL + "."
 	if err := offerRefs(good, ps, root); err != nil {
 		t.Fatalf("a matching offer: %v", err)
 	}
@@ -128,6 +140,9 @@ func TestOfferRefs(t *testing.T) {
 		"years":          {"three years", "two years", "three years"},
 		"other URL":      {"ask at", "ask at https://example.invalid/x or", "example.invalid"},
 		"no URL":         {issuesURL, "the issues", "does not name " + issuesURL},
+		"no bundle URL":  {"Also at " + engineSourceURL, "Also elsewhere", "does not name " + engineSourceURL},
+		"old bundle":     {engineSourceTag + "/", "engine-source-00000000/", "engine-source-00000000"},
+		"toolchain":      {"wasi-sdk-33 tag", "wasi-sdk site", "toolchain's runtime libraries"},
 		"e-mail":         {"naming the", "or mail someone@example.invalid naming the", "@"},
 		"template":       {"naming the", "naming {{ .Tag }}, the", "{{"},
 	} {
