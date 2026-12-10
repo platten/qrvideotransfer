@@ -15,16 +15,29 @@ import (
 )
 
 // TestCheckEngineSource: check-engine-source requires the engine-source release, its asset, and
-// the asset's SHA-256 to equal the recorded one, through a local server standing in for GitHub's
-// REST API; a placeholder or malformed recorded SHA-256 is refused before any request.
+// the asset's SHA-256 to equal the recorded one, through a local https server standing in for
+// GitHub's REST API; a placeholder or malformed recorded SHA-256 is refused before any request. The
+// token goes only to the API's own URLs (review addendum A1): a redirect to another host arrives
+// without Authorization, a redirect to http is refused, an asset URL outside
+// <api>/repos/<repo>/releases/assets/ is refused before any request, and so is an http API.
 func TestCheckEngineSource(t *testing.T) {
 	const tag, asset = "engine-source-0123abcd", "qrvt_engine-source-0123abcd_ffmpreg-source.tar.gz"
 	body := []byte("the bundle")
 	sum := fmt.Sprintf("%x", sha256.Sum256(body))
-	var requests atomic.Int64
+	var requests, elsewhere atomic.Int64
+	var blobAuth atomic.Value
+	blobHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere.Add(1)
+		blobAuth.Store(r.Header.Get("Authorization"))
+		_, _ = w.Write(body)
+	})
+	blob := httptest.NewTLSServer(blobHandler) // another host: another port
+	defer blob.Close()
+	plain := httptest.NewServer(blobHandler)
+	defer plain.Close()
 	mode := ""
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			http.Error(w, "no token", http.StatusUnauthorized)
@@ -40,13 +53,24 @@ func TestCheckEngineSource(t *testing.T) {
 			case "no asset":
 				name = "other.tar.gz"
 			}
-			_, _ = fmt.Fprintf(w, `{"tag_name":%q,"assets":[{"name":%q,"url":%q}]}`, tag, name, srv.URL+"/assets/7")
-		case "/assets/7":
+			u := srv.URL + "/repos/o/r/releases/assets/7"
+			if mode == "foreign asset" {
+				u = blob.URL + "/repos/o/r/releases/assets/7"
+			}
+			_, _ = fmt.Fprintf(w, `{"tag_name":%q,"assets":[{"name":%q,"url":%q}]}`, tag, name, u)
+		case "/repos/o/r/releases/assets/7":
 			if r.Header.Get("Accept") != "application/octet-stream" {
 				http.Error(w, "want octet-stream", http.StatusBadRequest)
 				return
 			}
-			_, _ = w.Write(body)
+			switch mode {
+			case "cross-host":
+				http.Redirect(w, r, blob.URL+"/blob", http.StatusFound)
+			case "to http":
+				http.Redirect(w, r, plain.URL+"/blob", http.StatusFound)
+			default:
+				_, _ = w.Write(body)
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -59,8 +83,13 @@ func TestCheckEngineSource(t *testing.T) {
 		{"absent asset", "no asset", sum, "has no asset " + asset},
 		{"wrong hash", "", strings.Repeat("0", 64), "has SHA-256 " + sum},
 		{"right hash", "", sum, ""},
+		{"cross-host redirect", "cross-host", sum, ""},
+		{"redirect to http", "to http", sum, "https"},
+		{"foreign asset URL", "foreign asset", sum, "not under " + srv.URL + "/repos/o/r/releases/assets/"},
 	} {
 		mode = c.mode
+		blobAuth.Store("unset")
+		elsewhere.Store(0)
 		err := checkEngineSource(srv.Client(), srv.URL, "o/r", "tok", tag, asset, c.want)
 		if c.err == "" && err != nil {
 			t.Errorf("%s: %v", c.name, err)
@@ -68,6 +97,24 @@ func TestCheckEngineSource(t *testing.T) {
 		if c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
 			t.Errorf("%s: %v, want an error containing %q", c.name, err, c.err)
 		}
+		switch c.mode {
+		case "cross-host":
+			if got := blobAuth.Load(); got != "" {
+				t.Errorf("the redirect to another host carried Authorization %q", got)
+			}
+		case "to http", "foreign asset":
+			if n := elsewhere.Load(); n != 0 {
+				t.Errorf("%s: %d requests reached the other server", c.name, n)
+			}
+		}
+	}
+	// An API that is not https is refused before any request.
+	elsewhere.Store(0)
+	if err := checkEngineSource(plain.Client(), plain.URL, "o/r", "tok", tag, asset, sum); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Errorf("an http API gave %v, want a refusal", err)
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("the http API was asked %d times", n)
 	}
 	before := requests.Load()
 	for _, want := range []string{toBePinned, "", "abc"} {
