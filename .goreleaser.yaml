@@ -73,6 +73,14 @@ archives:
       - third_party/engine-notices/lame/COPYING
       - third_party/engine-notices/lame/LICENSE
       - third_party/engine-notices/zlib/LICENSE
+      - third_party/engine-notices/wasi-libc/LICENSE-MIT
+      - third_party/engine-notices/wasi-libc/LICENSE-APACHE
+      - third_party/engine-notices/wasi-libc/LICENSE-APACHE-LLVM
+      - third_party/engine-notices/wasi-libc/libc-bottom-half/cloudlibc/LICENSE
+      - third_party/engine-notices/wasi-libc/libc-top-half/musl/COPYRIGHT
+      - third_party/engine-notices/llvm-project/compiler-rt/LICENSE.TXT
+      - third_party/engine-notices/llvm-project/libcxx/LICENSE.TXT
+      - third_party/engine-notices/llvm-project/libcxxabi/LICENSE.TXT
 
 checksum:
   name_template: checksums.txt
@@ -158,6 +166,22 @@ nfpms:
         dst: /usr/share/doc/qrvt/engine-notices/lame/LICENSE
       - src: third_party/engine-notices/zlib/LICENSE
         dst: /usr/share/doc/qrvt/engine-notices/zlib/LICENSE
+      - src: third_party/engine-notices/wasi-libc/LICENSE-MIT
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/LICENSE-MIT
+      - src: third_party/engine-notices/wasi-libc/LICENSE-APACHE
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/LICENSE-APACHE
+      - src: third_party/engine-notices/wasi-libc/LICENSE-APACHE-LLVM
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/LICENSE-APACHE-LLVM
+      - src: third_party/engine-notices/wasi-libc/libc-bottom-half/cloudlibc/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/libc-bottom-half/cloudlibc/LICENSE
+      - src: third_party/engine-notices/wasi-libc/libc-top-half/musl/COPYRIGHT
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/libc-top-half/musl/COPYRIGHT
+      - src: third_party/engine-notices/llvm-project/compiler-rt/LICENSE.TXT
+        dst: /usr/share/doc/qrvt/engine-notices/llvm-project/compiler-rt/LICENSE.TXT
+      - src: third_party/engine-notices/llvm-project/libcxx/LICENSE.TXT
+        dst: /usr/share/doc/qrvt/engine-notices/llvm-project/libcxx/LICENSE.TXT
+      - src: third_party/engine-notices/llvm-project/libcxxabi/LICENSE.TXT
+        dst: /usr/share/doc/qrvt/engine-notices/llvm-project/libcxxabi/LICENSE.TXT
 
 homebrew_casks:
   - name: qrvt
