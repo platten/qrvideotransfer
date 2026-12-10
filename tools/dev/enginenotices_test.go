@@ -229,7 +229,7 @@ func pinnedArchiveFiles(p string, pin ffmpregPin, paths []string) (map[string][]
 	tr := tar.NewReader(bytes.NewReader(stream))
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return files, nil
 		}
 		if err != nil {
