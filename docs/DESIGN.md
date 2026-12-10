@@ -4377,6 +4377,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
      (path depth; the grid stage's 600 B and 16 MiB; `fastMaxPixels` and `fastMaxDPB`; the vision
      workers' sentence) and two exported ones that exist only under the `unsandboxedhevc` tag, which
      the root test cannot reach (`video.FastPathCopySize`, `video.FastPathPictureTime`). Section 9.5's legal-manifest item is `TestDeepManifestResources`.
+     **Done earlier in M8, found so in M8's rulings-and-tidies pull request:** every one of them is
+     pinned in its own package, as SECURITY.md section 5 says after its table: the path depth by
+     `TestPathDepthDocumented`, the vision workers' and grid stage's memory model by
+     `TestMemoryModelDocumented` (`internal/pipeline`), and the fast path's limits, both exported
+     ones included, by `TestFastPathLimitsDocumented` (under the `unsandboxedhevc` tag; with
+     `FastPathCopySize` and `FastPathPictureTime` mutated it failed on both). Nothing was changed.
   8. **Section 9's test plan across the three systems.** Every section 9 test that can run on a
      system runs there in CI and passes, with these exceptions:
      - *Long only* (no CI job sets `QRVT_LONG_TESTS`): `TestInspectNoiseResources`,
