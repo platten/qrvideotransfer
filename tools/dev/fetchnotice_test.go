@@ -16,7 +16,9 @@ import (
 // request goes through a client whose Transport is a refusingTransport, which refuses and counts
 // every request, or a localOnlyTransport, which passes only requests to the test's own httptest
 // server and refuses and counts every other. A URL that must be refused is checked to have made no
-// request at all.
+// request at all. The client is fetch-notice's only route to the network: there is no package-level
+// client, and only fetchNoticeTask builds a real one. That structure is what keeps these tests
+// offline.
 
 // noticeTestCommit is a well-formed commit for the URL cases.
 const noticeTestCommit = "161b3195fc2558d2b1ba3eb9ffae3b2b47407623"
