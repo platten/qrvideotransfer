@@ -378,11 +378,53 @@ func TestReleaseVerifiesEngineSource(t *testing.T) {
 			t.Errorf("the check-engine-source step has an expression in run: %s", l)
 		}
 	}
-	for _, wf := range []string{"ci.yml", "nightly.yml"} {
-		if strings.Contains(strings.Join(workflowLines(t, wf), "\n"), "check-engine-source") {
-			t.Errorf("%s calls check-engine-source; CI must not depend on the asset existing", wf)
+	// Every other workflow (review addendum A6), and release-snapshot, never reach it.
+	wfs, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil || len(wfs) < 2 {
+		t.Fatalf("workflows: %q, %v", wfs, err)
+	}
+	for _, wf := range wfs {
+		name := filepath.Base(wf)
+		if name == "release.yml" {
+			continue
+		}
+		if strings.Contains(strings.Join(workflowLines(t, name), "\n"), "check-engine-source") {
+			t.Errorf("%s calls check-engine-source; only release.yml's verify job may, since it needs the asset to exist", name)
 		}
 	}
+	src, err := os.ReadFile("release.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []string{"releaseSnapshot", "checkRelease"} {
+		body := funcBody(string(src), fn)
+		if body == "" {
+			b, _ := os.ReadFile("verify.go")
+			body = funcBody(string(b), fn)
+		}
+		if body == "" {
+			t.Fatalf("no func %s in release.go or verify.go", fn)
+		}
+		for _, bad := range []string{"checkEngineSource", "check-engine-source"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s calls %s; a snapshot must not need the hosted asset", fn, bad)
+			}
+		}
+	}
+}
+
+// funcBody returns the text of a top-level func name in Go source src, from its func line to its
+// closing brace at column 0, or "".
+func funcBody(src, name string) string {
+	i := strings.Index(src, "\nfunc "+name+"(")
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(src[i+1:], "\n}\n")
+	if j < 0 {
+		return ""
+	}
+	return src[i+1 : i+1+j+2]
 }
 
 // githubTagFilter reports whether a tag filter of an on: push: tags list matches tag, for the
