@@ -1310,9 +1310,12 @@ budget-class camera were not filmed and are not verified on real footage.
   `.git`), with opus's `package_version` and ffmpeg's `VERSION` written in from the pinned version,
   pinned by the SHA-256 of its uncompressed tar stream and the git version that recorded it; an
   existing archive is re-checked by that hash without running git, and a different git's tar
-  fails closed (re-derive with `-r` after confirming the commit). It also writes the per-release
-  source bundle `qrvt_<version>_ffmpreg-source.tar.gz` (fixed times, owners and order; it carries
-  the pins, which `check-dist` compares with the tag's). `build.sh [-o dir] [-s sources]` fetches,
+  fails closed (re-derive with `-r` after confirming the commit). With `-b` it writes a source
+  bundle `qrvt_<version>_ffmpreg-source.tar.gz` (fixed times, owners and order; it carries the
+  pins). A release does not carry it: NOTICE and each release's notes carry a written offer of the
+  module's complete corresponding source for at least three years, requested through the
+  repository's issue tracker (owner's answer, 2026-12-09), `check-dist` refuses an archive whose
+  NOTICE lacks the offer, and the owner fulfils a request with `-b`. `build.sh [-o dir] [-s sources]` fetches,
   or checks the sources in `-s`, then builds in a container whose steps after the package install
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
   an output under `internal/video` or a symbolic link. No build script runs wget, curl or git:
@@ -4341,16 +4344,22 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   exists, check each library's licence text against the fetched sources, including whether
   libpng is linked, whether any of libc++ is in the module, and whether opus's DNN model is
   linked (build_opus.sh's configure flags enable none of DRED, deep PLC or OSCE; M8's PR 2c).
-- **The source-bundle step in release.yml (designer, M8's PR 2c, option b).** release.yml has no
-  step writing `qrvt_<version>_ffmpreg-source.tar.gz` yet, while `check-dist` requires it: the step
-  lands together with the wasi-sdk digest and the engine swap, and `tools/dev`'s
-  `TestReleaseBundleGuard` fails if the digest is filled without it. Whether a bundle ships with
-  each release, rather than a written offer of the source, is the owner's open question.
-- **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).**
-  `check-dist` compares only the bundle's `ffmpreg/pins` with the tag's; it could also re-hash each
-  `<name>.tar.gz` in Go, with no git and no network (a download's SHA-256, an archive's gunzipped
-  tar stream), so that a hand-made or stale bundle with the right pins file fails. Lands with the
-  engine swap and the source-bundle step.
+- **The source-bundle step in release.yml (designer, M8's PR 2c, option b). Replaced by a written
+  offer (owner's answer, 2026-12-09; M8's engine swap).** A release carries no source bundle and
+  release.yml has no bundle step. NOTICE, in every archive and package, and each release's notes
+  carry a written offer of the embedded module's complete corresponding source for at least three
+  years from the release, requested through the repository's issue tracker. `check-dist` no
+  longer requires `qrvt_<version>_ffmpreg-source.tar.gz`; it refuses an archive whose NOTICE lacks
+  the offer (`tools/dev`'s `sourceOffer`), and `TestReleaseOfferGuard`, which replaces
+  `TestReleaseBundleGuard`, fails if the wasi-sdk digest is filled while NOTICE lacks it.
+  `fetch-sources.sh -b` stays: it is how the owner fulfils a request.
+- **check-dist re-hashing the source bundle's archives (from PR 2c's review addendum, A6).
+  Dropped (M8's engine swap):** the written offer replaces the bundle, so `check-dist` has no
+  bundle to re-hash. A bundle made for a request is checked by `fetch-sources.sh` itself, which
+  re-checks every archive and download against the pins as it writes it.
+- **M8 exit checklist: the source bundles behind the offer (M8's engine swap).** The owner keeps,
+  or can regenerate with `fetch-sources.sh -b`, the source bundle for each released version for
+  the offer's three years.
 - **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
   The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
   action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be

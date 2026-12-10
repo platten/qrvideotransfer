@@ -30,8 +30,9 @@
 #
 # With -b, it also copies tools/ffmpreg (the Dockerfile, the build scripts, ffmpeg.patch, the pins
 # file used, LICENSE, the README and these scripts) into dir/ffmpreg and writes dir as the
-# per-release source bundle qrvt_<version>_ffmpreg-source.tar.gz (DESIGN.md section 12): GNU tar
-# with every entry's time 0, owner 0 and sorted names, through gzip -n.
+# source bundle qrvt_<version>_ffmpreg-source.tar.gz (DESIGN.md section 12): GNU tar with every
+# entry's time 0, owner 0 and sorted names, through gzip -n. Releases do not carry it; run at a
+# release's tag, it fulfils a request under the written offer in NOTICE.
 #
 # -p reads another pins file (tests). It refuses to run while any pin is still the placeholder
 # TO-BE-PINNED (with -r, any but an archive pin or the image's digest).

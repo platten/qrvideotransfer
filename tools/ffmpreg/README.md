@@ -33,12 +33,14 @@ about container builds; until it is filled, `fetch-sources.sh` refuses to run.
     recorded it; gzip does not enter it.
   - An entry already present (a sources folder, or an unpacked bundle given to `build.sh -s`) is
     checked by its hash only, and git is never run in it.
-  - `-r` records the archive pins. With `-b` it writes the per-release source bundle,
+  - `-r` records the archive pins. With `-b` it writes a source bundle,
     `qrvt_<version>_ffmpreg-source.tar.gz`: the archives, the downloads, and this folder with
     the pins file used, in GNU tar with every entry's time 0, owner 0 and sorted names, through
-    `gzip -n`, so two bundles of the same pins on one machine are the same bytes. The release's
-    `check-dist` requires the bundle and that its `ffmpreg/pins` equals the repository's at the
-    tag.
+    `gzip -n`, so two bundles of the same pins on one machine are the same bytes. Releases do not
+    carry it. NOTICE and each release's notes carry a written offer of the module's complete
+    corresponding source for at least three years, requested through the repository's issue
+    tracker; `-b`, run at the release's tag, is how a request is fulfilled. The release's
+    `check-dist` refuses an archive whose NOTICE lacks the offer.
   - It refuses to run while any pin is `TO-BE-PINNED`.
 - `build.sh [-o dir] [-s sources]`: fetches the sources (or checks those in `-s`), then builds the
   module in a container (podman, else docker) and writes `dir/ffmpreg.wasm.gz`, by default in the
@@ -84,7 +86,7 @@ project's own version file into its archive from the pinned version, through the
 mechanism, and no version script is edited: opus's `package_version` (`AUTO_UPDATE=no` and
 `PACKAGE_VERSION`, in update_version's own form) and ffmpeg's `VERSION` (the pinned tag, which
 `ffbuild/version.sh` reads first; the embedded module reports `ffmpeg version n5.1.10`). These
-files are inside the archives, so the archive pins and the source bundle cover them. A rebuilt
+files are inside the archives, so the archive pins, and a source bundle made from them, cover them. A rebuilt
 module's `-version` must name the pinned version (`TestCandidateEngine`). The version strings are a
 known, intended difference from upstream's module.
 
@@ -95,7 +97,7 @@ be determined: its encoder writes only "x264 - core 165", with no revision or co
 version.sh reads a revision only from git history (more than one commit), which upstream's
 depth-1 clone did not have, and has no file to set it; nothing is written, so a rebuilt module's
 revision stays empty too. `pins` takes the head of x264's stable branch instead, as of 2026-12-09,
-and the pins file, NOTICE and the source bundle carry the exact commit.
+and the pins file and any source bundle made from it carry the exact commit.
 
 ## opus
 
