@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,16 +33,92 @@ const (
 	engineSourceAsset = "qrvt_" + engineSourceTag + "_ffmpreg-source.tar.gz"
 	// engineSourceURL is where NOTICE and the offer say the bundle is.
 	engineSourceURL = "https://github.com/platten/qrvideotransfer/releases/download/" + engineSourceTag + "/" + engineSourceAsset
-	// engineSourceSHA256 is the bundle's SHA-256, as fetch-sources.sh -b wrote it.
-	engineSourceSHA256 = toBePinned
-	// engineSourceMadeWith names the GNU tar and gzip versions that wrote the bundle.
-	engineSourceMadeWith = toBePinned
+	// engineSourceSHA256 is the bundle's SHA-256, as fetch-sources.sh -b wrote it from tools/ffmpreg
+	// at f601b85 (292,001,416 bytes; two clean runs gave the same bytes, 2026-12-10).
+	engineSourceSHA256 = "4bc826430672d4a42a52074cb975b54395db3d0a3204c182a69051030c3c78b4"
+	// engineSourceMadeWith names the tools that wrote the bundle (git made its archives).
+	engineSourceMadeWith = "GNU tar 1.35, gzip 1.12, git 2.43.0"
 )
+
+// engineSourceInputsSHA256 is bundleInputsDigest of tools/ffmpreg's files that the bundle copies,
+// as they were when the bundle was made: a tripwire, since a change to any of them changes the
+// bundle (TestEngineSourceInputsUnchanged).
+const engineSourceInputsSHA256 = "9b7719f361e253dfd4d8033fc3017c0002836c1630865a5d5e5c7cda3d8c46e7"
+
+var (
+	// bundleCopyStart is the start of fetch-sources.sh's cp of tools/ffmpreg's files into the bundle.
+	bundleCopyStart = regexp.MustCompile(`^\s*cp "\$here/`)
+	// bundleCopied is one source of that cp: "$here/<file>" or "$here"/<glob>.
+	bundleCopied = regexp.MustCompile(`"\$here/([^"$]+)"|"\$here"/(\S+)`)
+)
+
+// bundleInputs reads, from fetch-sources.sh's text, the files of tools/ffmpreg that -b copies into
+// the bundle: the sources of its cp of "$here/..." files (a line and its continuations), with
+// globs, and the pins file, which it copies as "$pins". It refuses a script whose copy it cannot
+// find, so that the list cannot drift from the script unnoticed.
+func bundleInputs(script []byte) (patterns []string, err error) {
+	ls := lines(script)
+	for i := 0; i < len(ls); i++ {
+		if !bundleCopyStart.MatchString(ls[i]) {
+			continue
+		}
+		cmd := ls[i]
+		for strings.HasSuffix(strings.TrimSpace(cmd), `\`) && i+1 < len(ls) {
+			i++
+			cmd = strings.TrimSuffix(strings.TrimSpace(cmd), `\`) + " " + ls[i]
+		}
+		for _, m := range bundleCopied.FindAllStringSubmatch(cmd, -1) {
+			patterns = append(patterns, m[1]+m[2])
+		}
+		if !strings.Contains(cmd, `"$out/ffmpreg/"`) {
+			return nil, fmt.Errorf("fetch-sources.sh's copy %q does not end in \"$out/ffmpreg/\"", cmd)
+		}
+		if !slices.ContainsFunc(ls, func(l string) bool { return strings.TrimSpace(l) == `cp "$pins" "$out/ffmpreg/pins"` }) {
+			return nil, errors.New(`fetch-sources.sh does not copy the pins as cp "$pins" "$out/ffmpreg/pins"`)
+		}
+		return append(patterns, "pins"), nil
+	}
+	return nil, errors.New("fetch-sources.sh has no cp of \"$here/...\" files into the bundle")
+}
+
+// bundleInputsDigest is the SHA-256, in hex, of the files of dir that patterns name (globs
+// expanded), in sorted order of name: each as its name, a NUL, its length in decimal, a NUL and
+// its content.
+func bundleInputsDigest(dir string, patterns []string) (string, error) {
+	var names []string
+	for _, p := range patterns {
+		m, err := filepath.Glob(filepath.Join(dir, p))
+		if err != nil {
+			return "", err
+		}
+		if len(m) == 0 {
+			return "", fmt.Errorf("%s matches no file in %s", p, dir)
+		}
+		for _, f := range m {
+			names = append(names, filepath.Base(f))
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	h := sha256.New()
+	for _, n := range names {
+		b, err := os.ReadFile(filepath.Join(dir, n)) //nolint:gosec // a file of tools/ffmpreg
+		if err != nil {
+			return "", err
+		}
+		_, _ = fmt.Fprintf(h, "%s\x00%d\x00", n, len(b))
+		_, _ = h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
 
 // engineSourcePlaceholders lists the engine source's pins that are still the placeholder, for
 // check-pins.
-func engineSourcePlaceholders(sum, madeWith string) []string {
+func engineSourcePlaceholders(sum, madeWith, inputs string) []string {
 	var left []string
+	if inputs == toBePinned {
+		left = append(left, "the digest of tools/ffmpreg's files in the engine source bundle (tools/dev's engineSourceInputsSHA256)")
+	}
 	if sum == toBePinned {
 		left = append(left, "the engine source bundle's SHA-256 ("+engineSourceAsset+", tools/dev's engineSourceSHA256)")
 	}

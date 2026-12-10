@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -82,13 +83,47 @@ func TestCheckEngineSource(t *testing.T) {
 	}
 }
 
+// TestEngineSourceInputsUnchanged is the tripwire of the hosted bundle's input: the digest of the
+// files of tools/ffmpreg that fetch-sources.sh -b copies into the bundle, read from the script's own
+// copy, must be the one recorded when the bundle was made.
+func TestEngineSourceInputsUnchanged(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join(ffmpregDir, "fetch-sources.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patterns, err := bundleInputs(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"README.md", "Dockerfile", "LICENSE", "environ", "ffmpeg.patch", "install_binaryen.sh", "build.sh",
+		"fetch-sources.sh", "build_*.sh", "pins"}
+	if !slices.Equal(patterns, want) {
+		t.Errorf("fetch-sources.sh -b copies %q, want %q", patterns, want)
+	}
+	got, err := bundleInputsDigest(ffmpregDir, patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != engineSourceInputsSHA256 {
+		t.Errorf("tools/ffmpreg's files in the engine source bundle have digest %s, recorded %s (tools/dev's engineSourceInputsSHA256).\n"+
+			"They changed since the bundle %s was made, so it no longer holds them. Redo: regenerate the bundle with "+
+			"tools/ffmpreg/fetch-sources.sh -b, record its new SHA-256 (engineSourceSHA256), the tar and gzip versions "+
+			"(engineSourceMadeWith) and this digest; and if the pins changed the engine (EngineSHA256), make a new "+
+			"engine-source tag and update the offer's URL (engineSourceTag).", got, engineSourceInputsSHA256, engineSourceAsset)
+	}
+	// The copy is read from the script: one without it is refused.
+	if _, err := bundleInputs([]byte("#!/bin/sh\necho no copy\n")); err == nil {
+		t.Error("a script without the copy gave no error")
+	}
+}
+
 // TestEngineSourcePinsRefused: check-pins refuses while the bundle's SHA-256 or the tar and gzip
 // versions are the placeholder, and lists nothing once both are recorded.
 func TestEngineSourcePinsRefused(t *testing.T) {
-	if got := engineSourcePlaceholders(toBePinned, toBePinned); len(got) != 2 {
-		t.Errorf("both placeholders gave %q, want two entries", got)
+	if got := engineSourcePlaceholders(toBePinned, toBePinned, toBePinned); len(got) != 3 {
+		t.Errorf("three placeholders gave %q, want three entries", got)
 	}
-	if got := engineSourcePlaceholders(strings.Repeat("a", 64), "GNU tar 1.35, GNU gzip 1.12"); len(got) != 0 {
+	if got := engineSourcePlaceholders(strings.Repeat("a", 64), "GNU tar 1.35, GNU gzip 1.12", strings.Repeat("b", 64)); len(got) != 0 {
 		t.Errorf("recorded pins gave %q", got)
 	}
 	if engineSourceSHA256 == toBePinned {

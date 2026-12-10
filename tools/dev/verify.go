@@ -226,7 +226,7 @@ func checkPins(pinsFile string, ts []tool) error {
 func checkPinsTask(args []string) error {
 	_ = newFlags("check-pins").Parse(args) // ExitOnError: never returns an error
 	err := checkPins(ffmpregPins, tools)
-	if left := engineSourcePlaceholders(engineSourceSHA256, engineSourceMadeWith); len(left) > 0 {
+	if left := engineSourcePlaceholders(engineSourceSHA256, engineSourceMadeWith, engineSourceInputsSHA256); len(left) > 0 {
 		err = errors.Join(err, fmt.Errorf("%d engine source pins are still %s; refusing to release:\n  %s",
 			len(left), toBePinned, strings.Join(left, "\n  ")))
 	}
