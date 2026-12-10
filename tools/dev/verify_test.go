@@ -256,3 +256,11 @@ func TestCheckDistTask(t *testing.T) {
 		t.Error("check-dist of an empty folder passed")
 	}
 }
+
+// TestCheckReleaseNoBundle: check-dist's checks pass a complete dist that holds no ffmpeg source
+// bundle; the written offer in NOTICE replaces the bundle (owner's answer, 2026-12-09).
+func TestCheckReleaseNoBundle(t *testing.T) {
+	if err := checkRelease(fakeDist(t, nil), noBinCheck); err != nil {
+		t.Errorf("a complete dist without a source bundle: %v", err)
+	}
+}

@@ -231,6 +231,14 @@ func checkPinsTask(args []string) error {
 	return nil
 }
 
+// checkRelease is check-dist's checks of a dist folder: checkDist with checkBin, which requires the
+// written offer of the engine's source in every archive's NOTICE. A release carries no source
+// bundle: the offer replaces it (owner's answer, 2026-12-09), and the owner fulfils a request with
+// tools/ffmpreg/fetch-sources.sh -b.
+func checkRelease(dist string, checkBin func(path, goos string) error) error {
+	return checkDist(dist, checkBin)
+}
+
 // checkDistTask is the check-dist task: checkDist, with the static-binary check, over a dist
 // folder GoReleaser wrote, as release-snapshot checks its own; the release workflow runs it on
 // the real release's dist.
@@ -240,10 +248,7 @@ func checkDistTask(args []string) error {
 	if fs.NArg() != 1 {
 		return errors.New("usage: check-dist <dist folder>")
 	}
-	if err := checkDist(fs.Arg(0), checkStatic); err != nil {
-		return err
-	}
-	if err := checkSourceBundle(fs.Arg(0), ffmpregPins); err != nil {
+	if err := checkRelease(fs.Arg(0), checkStatic); err != nil {
 		return err
 	}
 	fmt.Println("check-dist: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")
