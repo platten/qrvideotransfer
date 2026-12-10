@@ -4603,6 +4603,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `video.UnsupportedCodecError`. The real answer is a minimal engine build (x264, zlib, the H.264
   and HEVC decoders and the containers only) from `tools/ffmpreg` (section 12, "Rebuild"), which
   would need spike S1 re-measured and every video test run on it (designer's ruling, for PR 4).
+  **Answered (designer's ruling Q2, M8): nothing changes before v1.** No new engine before v1, and
+  no probe change while it cannot be re-verified on real footage; the question, with both cheaper
+  options (probing the video stream alone, reading the container's codec from its header before
+  ffprobe), is an After v1 note ("Narrow what the probe can reach").
 - **Whitelist native decoder names for `--ffmpeg system`? (a question, from M7's video review
   follow-up; not a commitment).** `-codec_whitelist` matches decoder names, so a native ffmpeg
   without the built-in `h264` or `hevc` decoder (one that decodes H.264 only through an external
@@ -4694,6 +4698,9 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
+  **Answered (designer's ruling Q5, M8): `checkSPS` stays as it is.** The probed size is already
+  enforced on each picture in `emit`, so a picture of another size never reaches the caller;
+  comparing the declared size up front would only hand such a stream to the engine sooner.
 - **M8 tidy: the long-security step keeps only filtered lines of a failing log (from M8's CI
   hygiene review, N2).** The nightly's "Long-only security tests" step prints only the lines its
   grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
@@ -4825,7 +4832,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `-count=50` it passed 50 of 50 times under sh, dash and bash (148 s). `setup.ps1` has no such
   pattern: `Invoke-Bounded` waits on the process with a timeout and ends it with
   `Process.Kill`, with no forked shell or signal; the other scripts under `scripts/` signal no
-  process.
+  process. **Closed (M8, 2026-12-10).** Since that fix (#93, merged 2026-12-09), which made the
+  watchdog end its sleep with SIGKILL and returned `TestSetupShBoundedCleansUp` to the always-on
+  suite in CI, every main CI run (the merges of #94, #95, #96, #97, #99, #100 and #101) and the
+  nightlies of 2026-12-09 and 2026-12-10 passed. `setup.sh` is not changed again.
 - **The Windows race step failed before any test (M8's first pull request, 2026-12-09).** The
   pull request's `-full` platform pass at e8e4d8e had one failure: the windows/amd64 race step of
   `internal/pipeline` stopped after 3 s with 0 tests run, exit status 66. Its whole output was one
@@ -5329,6 +5339,16 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
   of phones not filmed stay simulated. Measuring them is after v1.
 - **A short architecture guide for contributors.** For version 1 this document is the
   architecture document, and the website links to it (designer's ruling, 2026-12-09).
+- **Narrow what the probe can reach (designer's ruling Q2, M8).** The question of M7's video
+  review fix (under M8's open items, "Narrow what the probe can reach?"): ffprobe opens a decoder
+  for every stream, so its stream analysis can still reach any decoder the engine has. The real
+  answer stays a minimal engine build (x264, zlib, the H.264 and HEVC decoders and the containers
+  only). Two cheaper options are kept for then: probe the video stream alone, or read the
+  container's codec from its header before ffprobe runs, refusing any other codec as now. Neither
+  is done before v1: no new engine before v1, since `tools/ffmpreg` is frozen and a new engine
+  needs a new source bundle, engine-source tag and owner upload, spike S1 re-measured and every
+  video test run on it; and no probe change now, since the one run on the owner's real recordings
+  is spent, so a probe change could not be re-verified on real footage.
 
 ## 20. Sources
 
