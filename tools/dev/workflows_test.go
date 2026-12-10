@@ -401,6 +401,9 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\ncat \"$FAKE_LOG\"\nexit \"$FAKE_STATUS\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The script runs under a minimal, explicit environment, not the developer's: an exported status
+	// would otherwise change its ${status:-0} and fail the clean case (M8).
+	t.Setenv("status", "1")
 	pass := strings.Repeat("--- PASS: TestX (1.00s)\n", 8)
 	for _, c := range []struct {
 		name, log, status string
