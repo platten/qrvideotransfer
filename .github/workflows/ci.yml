@@ -159,25 +159,30 @@ jobs:
         # This step is where CI asserts the ratios (the coverage step skips them), so it fails unless
         # all five tests (every caller of geomCostRatio, checked by tools/dev TestHostileCostStep)
         # ran and passed: a skip would otherwise pass green. The log goes to the runner's temporary
-        # directory (cygpath turns its Windows form into Git bash's).
+        # directory (cygpath turns its Windows form into Git bash's), and is printed whole when the
+        # step fails.
         run: |
           out="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/hostile-cost.txt"
           go test -count=1 -v \
             -run '^(TestDetectThreeHostile|TestDetectThreeHostile4K|TestDetectHostileGrid|TestDetectHostileGrid4K|TestDetectMirroredHostile4K)$' \
             ./internal/vision/ > "$out" 2>&1 || status=$?
           grep -E 'real-code neighbours|_test\.go:[0-9]+:|^(--- |ok|FAIL|panic)' "$out" || true
-          if [ "${status:-0}" -ne 0 ]; then
-            echo "::error::go test failed (exit ${status})"
+          fail() {
+            echo "::group::The whole log"
+            cat "$out"
+            echo "::endgroup::"
+            echo "::error::$1"
             exit 1
+          }
+          if [ "${status:-0}" -ne 0 ]; then
+            fail "go test failed (exit ${status})"
           fi
           if grep -q -- '--- SKIP' "$out"; then
-            echo "::error::a hostile-cost test was skipped; this step must assert all five"
-            exit 1
+            fail "a hostile-cost test was skipped; this step must assert all five"
           fi
           passed=$(grep -c -- '^--- PASS' "$out" || true)
           if [ "$passed" -ne 5 ]; then
-            echo "::error::${passed} hostile-cost tests passed, want 5"
-            exit 1
+            fail "${passed} hostile-cost tests passed, want 5"
           fi
         env:
           CGO_ENABLED: "0"

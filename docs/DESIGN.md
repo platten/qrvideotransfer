@@ -4716,6 +4716,11 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
   log in the runner's temporary directory is gone when the job ends. Print the whole log, or
   upload it, when the step fails; ci.yml's "Hostile-cost ratios" step has the same pattern.
+  **Done in M8's rulings-and-tidies pull request** ("fix(ci): a failing long-security or
+  hostile-cost step prints its whole log"): both steps print the grep's lines as before and, on
+  any failure (go test's exit, a skip, a wrong count), the whole log in a collapsed group before
+  the error. `TestNightlyLongSecurityStepRuns` checks that a line the grep drops appears in each
+  failing case (it failed before the fix); check-workflows passes.
 - **M8 tidy: SC2312 cannot see inside the container job's `sh -euc` strings (from M8's CI hygiene
   review, N4).** ci.yml's setup-scripts-container job runs its checks in one quoted
   `sh -euc '...'` string, which shellcheck does not read, so its `test "$(go env GOVERSION)"`,
