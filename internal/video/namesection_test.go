@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -100,7 +102,9 @@ func wasmName(b []byte) (string, []byte, error) {
 }
 
 // ffmpegPNGNames are the png_ function names in the embedded module, all ffmpeg's own (its PNG
-// decoder, encoder, parser and image probe), not libpng's.
+// decoder, encoder, parser and image probe), not libpng's. png_write_chunk and png_write_row are
+// libpng API names too, so the case that libpng is not linked rests on libpngAPINames, of which the
+// module holds none; this list guards against a new png_ name going unnoticed.
 var ffmpegPNGNames = []string{
 	"png_choose_filter", "png_dec_end", "png_dec_init", "png_enc_close", "png_enc_init", "png_filter_row",
 	"png_parse", "png_probe", "png_write_chunk", "png_write_image_data", "png_write_row",
@@ -115,6 +119,47 @@ var libpngAPINames = []string{
 	"png_image_begin_read_from_memory",
 }
 
+// NOTICE's sentences on what the module links, which TestEngineNameSection establishes: each must
+// be in NOTICE (with white space normalised) while the module's names bear it out.
+const (
+	noticeLibpng = "libpng v1.6.58 is built by the same scripts but is not linked: the module's function names " +
+		"hold no libpng function, and each png_ function in it is ffmpeg's own."
+	noticeLibcxx = "libc++ is on the link line, but the module's function names (its name section) hold no C++ " +
+		"function: no mangled name and no C++ runtime function."
+	noticeLibcxxRow = "(linked by flag; no symbols found)"
+	noticeOpusModel = "opus's neural network model is unpacked by its build but not compiled: opus compiles the " +
+		"model's sources only with DRED, deep PLC or OSCE, and the build enables none of them."
+)
+
+// minEngineNames is a floor on the module's function names (21,592 in the module embedded since
+// M8's engine swap), so that a name section emptied or misread cannot pass.
+const minEngineNames = 20000
+
+// knownEngineNames are functions the module must hold: libaom's encoder entry and ffmpeg's own png_
+// functions, so that the parser is seen to read the real names.
+var knownEngineNames = append([]string{"av1_encode"}, ffmpegPNGNames...)
+
+// noticeText returns NOTICE with white space normalised.
+func noticeText(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(strings.Fields(string(b)), " ")
+}
+
+// TestNoticeStatesLinking: NOTICE holds each of its sentences on what the module links, word for
+// word as TestEngineNameSection checks them.
+func TestNoticeStatesLinking(t *testing.T) {
+	notice := noticeText(t)
+	for _, s := range []string{noticeLibpng, noticeLibcxx, noticeLibcxxRow, noticeOpusModel} {
+		if !strings.Contains(notice, s) {
+			t.Errorf("NOTICE lacks %q", s)
+		}
+	}
+}
+
 // opusDNNPrefixes begin the functions of opus's DNN code, which its build compiles only with DRED,
 // deep PLC or OSCE (dnn/lpcnet.h, dnn/dred_encoder.h, dnn/osce.h, dnn/fargan.h).
 var opusDNNPrefixes = []string{"lpcnet_", "dred_", "osce_", "fargan_"}
@@ -124,8 +169,10 @@ var opusDNNPrefixes = []string{"lpcnet_", "dred_", "osce_", "fargan_"}
 // which NOTICE states: libpng is not linked (no libpng function; every png_ name is one of ffmpeg's
 // own), and no C++ function is in the module (no mangled _Z name and no __cxa_ runtime function),
 // although libc++ is on the link line; and no function of opus's DNN code (opusDNNPrefixes) is in
-// it. A new engine that changes either fails here, so that NOTICE
-// is checked again.
+// it. It requires at least minEngineNames names and every one of knownEngineNames, and, for each
+// finding, NOTICE's sentence on it (noticeLibpng, noticeLibcxx and noticeLibcxxRow,
+// noticeOpusModel): a new engine that changes a finding, or a NOTICE that changes its sentence,
+// fails here.
 func TestEngineNameSection(t *testing.T) {
 	mod, err := engineWasm()
 	if err != nil {
@@ -149,26 +196,56 @@ func TestEngineNameSection(t *testing.T) {
 	}
 	slices.Sort(png)
 	t.Logf("%d function names; png_ names %q; C++ names %d", len(names), png, len(cxx))
+	// The names are the real ones: enough of them, and the known ones among them (review N6).
+	if len(names) < minEngineNames {
+		t.Errorf("the engine module has %d function names, fewer than %d: the name section is misread or stripped", len(names), minEngineNames)
+	}
+	for _, n := range knownEngineNames {
+		if !slices.Contains(names, n) {
+			t.Errorf("the engine module has no function %s", n)
+		}
+	}
+	// Each finding, and NOTICE's sentence on it: a change on either side fails (review L5).
+	notice := noticeText(t)
+	stated := func(s string) {
+		if !strings.Contains(notice, s) {
+			t.Errorf("the module bears out NOTICE's sentence %q, which NOTICE lacks", s)
+		}
+	}
+	libpng := false
 	for _, n := range libpngAPINames {
 		if slices.Contains(names, n) {
-			t.Errorf("the engine module holds libpng's %s: libpng is linked; ship its LICENSE and update NOTICE", n)
+			libpng = true
+			t.Errorf("the engine module holds libpng's %s: libpng is linked; ship its LICENSE and correct NOTICE's %q", n, noticeLibpng)
 		}
 	}
 	for _, n := range png {
 		if !slices.Contains(ffmpegPNGNames, n) {
-			t.Errorf("the engine module holds %s, not one of ffmpeg's known png_ functions: check whether libpng is linked", n)
+			libpng = true
+			t.Errorf("the engine module holds %s, not one of ffmpeg's known png_ functions: check whether libpng is linked (NOTICE: %q)", n, noticeLibpng)
 		}
 	}
+	if !libpng {
+		stated(noticeLibpng)
+	}
 	// opus's DNN code (DRED, deep PLC, OSCE: dnn/lpcnet_sources.mk) is not in the module.
+	dnn := false
 	for _, n := range names {
 		for _, p := range opusDNNPrefixes {
 			if strings.HasPrefix(n, p) {
-				t.Errorf("the engine module holds opus's DNN function %s: opus's model may be linked; update NOTICE", n)
+				dnn = true
+				t.Errorf("the engine module holds opus's DNN function %s: opus's model may be linked; correct NOTICE's %q", n, noticeOpusModel)
 			}
 		}
 	}
+	if !dnn {
+		stated(noticeOpusModel)
+	}
 	if len(cxx) > 0 {
-		t.Errorf("the engine module holds %d C++ functions (%q…): libc++ may be in the module; update NOTICE", len(cxx), cxx[:min(len(cxx), 5)])
+		t.Errorf("the engine module holds %d C++ functions (%q…): libc++ may be in the module; correct NOTICE's %q", len(cxx), cxx[:min(len(cxx), 5)], noticeLibcxx)
+	} else {
+		stated(noticeLibcxx)
+		stated(noticeLibcxxRow)
 	}
 	// The parser reads a module it builds itself.
 	tiny := []byte{0, 'a', 's', 'm', 1, 0, 0, 0, 0, 15, 4, 'n', 'a', 'm', 'e', 1, 8, 2, 0, 1, 'f', 1, 2, 'g', 'h'}
