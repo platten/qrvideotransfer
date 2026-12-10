@@ -22,6 +22,11 @@ const offerTagForm = "(the letter v followed by the version, for example v1.2.3)
 const offerToolchain = "The toolchain's runtime libraries in the module (wasi-libc, libc++ and compiler-rt) come from " +
 	"wasi-sdk 33, whose project publishes their source at its wasi-sdk-33 tag."
 
+// offerBundle is the offer's sentence on the hosted bundle, which says what the bundle holds: not
+// the toolchain's source (the designer's wording).
+const offerBundle = "The source of ffmpeg and of the pinned libraries, with the build scripts and the pins, is also " +
+	"published once for each engine version, as " + engineSourceURL + "."
+
 var (
 	offerFfmpeg = regexp.MustCompile(`\bffmpeg (n\d+(?:\.\d+)*)`)
 	offerPath   = regexp.MustCompile(`\btools/ffmpreg(?:/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?)?`)
@@ -93,9 +98,12 @@ func offerRefs(offer string, ps []ffmpregPin, root string) error {
 			fail("the offer names %s; its only URLs are %s and %s", u, issuesURL, engineSourceURL)
 		}
 	}
-	// The toolchain's runtime libraries are named, with where their source is published.
-	if !strings.Contains(text, offerToolchain) {
-		fail("the offer does not say %q", offerToolchain)
+	// The toolchain's runtime libraries are named, with where their source is published, and the
+	// hosted bundle is said to hold what it holds (review addendum A2).
+	for _, s := range []string{offerToolchain, offerBundle} {
+		if !strings.Contains(text, s) {
+			fail("the offer does not say %q", s)
+		}
 	}
 	if strings.Contains(text, "@") {
 		fail("the offer holds an @: no e-mail address")
@@ -125,7 +133,7 @@ func TestOfferRefs(t *testing.T) {
 	}
 	good := "Offer. qrvt embeds ffmpeg " + ps[i].version + " in a WebAssembly module, built by tools/ffmpreg (build.sh) from\n" +
 		"tools/ffmpreg/pins at the tag " + strings.Replace(offerTagForm, " ", "\n", 2) + ". For at least three years; ask at " + issuesURL + " naming the\n" +
-		"release, or rebuild with fetch-sources.sh and build.sh. " + offerToolchain + " Also at " + engineSourceURL + "."
+		"release, or rebuild with fetch-sources.sh and build.sh. " + offerToolchain + " " + offerBundle
 	if err := offerRefs(good, ps, root); err != nil {
 		t.Fatalf("a matching offer: %v", err)
 	}
@@ -140,7 +148,8 @@ func TestOfferRefs(t *testing.T) {
 		"years":          {"three years", "two years", "three years"},
 		"other URL":      {"ask at", "ask at https://example.invalid/x or", "example.invalid"},
 		"no URL":         {issuesURL, "the issues", "does not name " + issuesURL},
-		"no bundle URL":  {"Also at " + engineSourceURL, "Also elsewhere", "does not name " + engineSourceURL},
+		"no bundle URL":  {"as " + engineSourceURL, "elsewhere", "does not name " + engineSourceURL},
+		"bundle scope":   {"The source of ffmpeg and of the pinned libraries, with the build scripts and the pins,", "The same source", "is also published"},
 		"old bundle":     {engineSourceTag + "/", "engine-source-00000000/", "engine-source-00000000"},
 		"toolchain":      {"wasi-sdk-33 tag", "wasi-sdk site", "toolchain's runtime libraries"},
 		"e-mail":         {"naming the", "or mail someone@example.invalid naming the", "@"},
