@@ -253,6 +253,45 @@ func TestGoreleaserShipsEngineNotices(t *testing.T) {
 	}
 }
 
+// ignoredTags returns the entries of .goreleaser.yaml's git.ignore_tags list, unquoted.
+func ignoredTags(yaml string) []string {
+	var tags []string
+	in := false
+	for _, l := range strings.Split(topBlock(yaml, "git"), "\n") {
+		switch {
+		case l == "  ignore_tags:":
+			in = true
+		case in && strings.HasPrefix(l, "    - "):
+			tags = append(tags, strings.Trim(strings.TrimSpace(strings.TrimPrefix(l, "    - ")), `"'`))
+		case in && strings.TrimSpace(l) != "" && !strings.HasPrefix(strings.TrimSpace(l), "#"):
+			in = false
+		}
+	}
+	return tags
+}
+
+// TestGoreleaserIgnoresEngineTags: the engine-source tags are not version tags, and GoReleaser must
+// not take one as the current or previous tag (a snapshot fails on "current tag is not semver").
+// Its git.ignore_tags passes each entry to git describe as --exclude, a glob, but filters the tags
+// pointing at a commit by exact name only (GoReleaser v2.20.2, internal/pipe/git/git.go getTag,
+// getPreviousTag and filterOut), so the list holds both the glob engine-source-* and the current
+// engine tag, engineSourceTag, by name.
+func TestGoreleaserIgnoresEngineTags(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ignoredTags(strings.ReplaceAll(string(b), "\r\n", "\n"))
+	for _, want := range []string{"engine-source-*", engineSourceTag} {
+		if !slices.Contains(got, want) {
+			t.Errorf(".goreleaser.yaml's git.ignore_tags %q lacks %q", got, want)
+		}
+	}
+	if g := ignoredTags("x: 1\ngit:\n  ignore_tags:\n    - \"a-*\"\n    - b\n  tag_sort: x\n    - c\nsnapshot:\n"); !slices.Equal(g, []string{"a-*", "b"}) {
+		t.Errorf("ignoredTags = %q", g)
+	}
+}
+
 // TestEngineNoticeSources ties each notice to its pinned source; rows fetched by fetch-notice, which
 // no pins entry covers, are skipped (their SHA-256 in the table pins them). It needs the source bundle's
 // archives (each pins entry's <name>.tar.gz, as fetch-sources.sh writes them), named by
