@@ -9,8 +9,17 @@ import (
 // owner's answer of 2026-12-09, M8's engine swap), which replaces a source bundle in each release.
 // NOTICE, which every archive and package carries, and each release's notes (.goreleaser.yaml's
 // release footer) hold it, compared with whitespace normalised; check-dist refuses a release that
-// lacks it. The text is the placeholder below until the owner approves the wording.
-const sourceOffer = "PLACEHOLDER: the written offer of the embedded ffmpeg's source, awaiting the owner's approval."
+// lacks it. This constant is the one place its wording lives: NOTICE and the footer are checked
+// against it, and tools/dev's TestRepositoryOffer ties its references to the pins.
+const sourceOffer = "Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 in a WebAssembly " +
+	"module, built by tools/ffmpreg (build.sh) from the sources pinned in tools/ffmpreg/pins at the release's " +
+	"tag, v<version>. For at least three years from the date of each release, the qrvt maintainers offer " +
+	"anyone who has a copy of that release the complete corresponding source of its module, at no charge: " +
+	"the source of ffmpeg and of every library linked into it, with the build scripts and the pins used. To " +
+	"request it, open an issue at https://github.com/platten/qrvideotransfer/issues naming the release. You " +
+	"need not ask: anyone can fetch the same source and rebuild the module with tools/ffmpreg at the " +
+	"release's tag, where fetch-sources.sh fetches every pinned source and checks it against its pin, and " +
+	"build.sh builds the module from them. The source of qrvt itself is in the same repository at that tag."
 
 // normalSpace returns s with every run of white space made one space, and none at either end.
 func normalSpace(s string) string { return strings.Join(strings.Fields(s), " ") }

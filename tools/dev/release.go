@@ -70,7 +70,7 @@ func releaseSnapshot(args []string) error {
 	if err := run(env, gr, "release", "--snapshot", "--clean", "--skip=sign"); err != nil {
 		return err
 	}
-	if err := checkDist("dist", checkStatic); err != nil {
+	if err := checkRelease("dist", ".goreleaser.yaml", checkStatic); err != nil {
 		return err
 	}
 	fmt.Println("release snapshot: all five targets, deb, rpm, apk, SBOMs, checksums, Homebrew cask, Scoop and winget manifests")

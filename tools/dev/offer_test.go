@@ -163,6 +163,30 @@ func TestCheckReleaseNotesOffer(t *testing.T) {
 	}
 }
 
+// TestRepositoryOffer: sourceOffer, the one source of the written offer's text, passes offerRefs
+// against this repository's pins, and NOTICE and .goreleaser.yaml's release footer (mode append)
+// both hold it, compared with white space normalised.
+func TestRepositoryOffer(t *testing.T) {
+	root := filepath.Join("..", "..")
+	if err := offerRefs(sourceOffer, readPins(t), root); err != nil {
+		t.Errorf("sourceOffer: %v", err)
+	}
+	notice, err := os.ReadFile(filepath.Join(root, "NOTICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !holdsOffer(notice) {
+		t.Error("NOTICE lacks the written offer (sourceOffer)")
+	}
+	yaml, err := os.ReadFile(filepath.Join(root, ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkReleaseNotesOffer(yaml); err != nil {
+		t.Error(err)
+	}
+}
+
 // noticeShipped checks .goreleaser.yaml's text: the archives' files list NOTICE, and the Linux
 // packages' contents install it (src: NOTICE), so that the written offer reaches every archive and
 // package. checkDist checks the archives themselves; the packages are checked here only.

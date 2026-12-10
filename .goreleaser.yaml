@@ -173,5 +173,20 @@ release:
   github:
     owner: platten
     name: qrvideotransfer
-  mode: keep-existing
+  # release-please creates the release and its notes; append adds this footer after them. The footer
+  # is the written offer of the embedded ffmpeg's source, the text of tools/dev's sourceOffer, which
+  # check-dist compares (DESIGN.md section 19). It is a Go template, so it must hold no "{{". A
+  # re-run of the release job appends it again: then remove the repeated paragraph by hand.
+  mode: append
+  footer: >-
+    Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 in a WebAssembly
+    module, built by tools/ffmpreg (build.sh) from the sources pinned in tools/ffmpreg/pins at the
+    release's tag, v<version>. For at least three years from the date of each release, the qrvt
+    maintainers offer anyone who has a copy of that release the complete corresponding source of its
+    module, at no charge: the source of ffmpeg and of every library linked into it, with the build
+    scripts and the pins used. To request it, open an issue at
+    https://github.com/platten/qrvideotransfer/issues naming the release. You need not ask: anyone
+    can fetch the same source and rebuild the module with tools/ffmpreg at the release's tag, where
+    fetch-sources.sh fetches every pinned source and checks it against its pin, and build.sh builds
+    the module from them. The source of qrvt itself is in the same repository at that tag.
   prerelease: auto

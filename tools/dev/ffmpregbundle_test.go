@@ -391,7 +391,7 @@ func TestReleaseOfferGuard(t *testing.T) {
 	// check-dist checks it: an archive whose NOTICE lacks the offer is refused.
 	dist := fakeDist(t, nil)
 	writeTarGz(t, filepath.Join(dist, "qrvt_1.0.0_linux_amd64.tar.gz"), []string{"LICENSE", "README.md", "qrvt"})
-	if err := checkRelease(dist, noBinCheck); err == nil {
+	if err := checkRelease(dist, repoGoreleaser, noBinCheck); err == nil {
 		t.Error("check-dist passed an archive without NOTICE")
 	}
 	dist = fakeDist(t, nil)
@@ -407,7 +407,7 @@ func TestReleaseOfferGuard(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dist, "qrvt_1.0.0_linux_amd64.tar.gz"), buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkRelease(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), "lacks the written offer") {
+	if err := checkRelease(dist, repoGoreleaser, noBinCheck); err == nil || !strings.Contains(err.Error(), "lacks the written offer") {
 		t.Errorf("check-dist of an archive whose NOTICE lacks the offer gave %v", err)
 	}
 }
