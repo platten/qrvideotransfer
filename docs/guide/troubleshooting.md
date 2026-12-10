@@ -329,7 +329,12 @@ Leave the flag out, or use `--ffmpeg system` for recordings you made yourself (s
 [Decoding](decode.md#speed)).
 
 With `--ffmpeg system` or a path, an `ffmpeg` that decodes H.264 only through an external library
-fails with ffmpeg's own "not on whitelist" error: qrvt allows only the built-in `h264` and `hevc`
-decoders. Use the embedded engine (leave out `--ffmpeg`) or an ffmpeg with those decoders.
+fails with ffmpeg's own "not on whitelist" error (exit 1): qrvt allows only the built-in `h264` and
+`hevc` decoders. The error line carries the end of ffmpeg's log, and the advice is:
+
+```text
+qrvt lets ffmpeg decode a recording only with its built-in h264 and hevc decoders, and the ffmpeg chosen with --ffmpeg refused them. Use the embedded engine (leave out --ffmpeg), or an ffmpeg that has the built-in h264 and hevc decoders.
+```
+
 `--ffmpeg <path>` must name a program: `qrvt: --ffmpeg <path>: is a folder` or the reason it cannot
 be found.

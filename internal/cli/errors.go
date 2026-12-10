@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	qrvt "github.com/platten/qrvideotransfer"
 	"github.com/platten/qrvideotransfer/internal/frame"
@@ -170,6 +171,13 @@ func guideFor(command string, err error, last *qrvt.Stats, o *qrvt.DecodeOptions
 	case errors.As(err, &ver):
 		g = fmt.Sprintf("The video uses %s %d, which this qrvt cannot read: it was made by a newer qrvt or another program. "+
 			"Update qrvt, or use the program that made the video.", ver.What, ver.Value)
+	case errors.Is(err, video.ErrEngine) && strings.Contains(err.Error(), "not on whitelist"):
+		// A native ffmpeg (--ffmpeg system or a path) without the built-in decoders that
+		// -codec_whitelist names (SECURITY.md T1; designer's ruling Q3, M8). The embedded engine has
+		// them, so only a native one fails so.
+		g = "qrvt lets ffmpeg decode a recording only with its built-in h264 and hevc decoders, and the ffmpeg chosen with " +
+			"--ffmpeg refused them. Use the embedded engine (leave out --ffmpeg), or an ffmpeg that has the built-in h264 and " +
+			"hevc decoders."
 	case errors.Is(err, qrvt.ErrNotImplemented):
 		g = "This part of qrvt is not implemented yet in this build."
 	case errors.Is(err, context.Canceled):

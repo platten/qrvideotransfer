@@ -4612,6 +4612,14 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   clear guidance message (what failed, and to use the embedded engine or an ffmpeg with the
   built-in decoders) instead of the raw engine error? Both are questions; nothing is changed now.
   The engine's enforcement of the whitelist is tested by `TestCodecWhitelistEnforced`.
+  **Answered (designer's ruling Q3, M8): no new whitelist names; guidance added.** Done in M8's
+  rulings-and-tidies pull request ("fix(cli): guidance for a native ffmpeg's \"not on
+  whitelist\" failure"): the whitelist stays `h264,hevc`. An engine failure (`video.ErrEngine`)
+  whose message holds "not on whitelist" keeps its error line and exit 1 and gets an advice line:
+  qrvt lets ffmpeg decode only with its built-in h264 and hevc decoders, and the ffmpeg chosen with
+  `--ffmpeg` refused them; use the embedded engine, or an ffmpeg that has those decoders
+  (`TestNotOnWhitelistGuidance`; troubleshooting.md quotes it). The embedded engine has both
+  decoders, so only a native ffmpeg meets it.
 - **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
   fix).** Under the race detector the sampler intermittently reported the test process's own peak
   (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
