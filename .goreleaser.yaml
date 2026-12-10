@@ -16,6 +16,15 @@ env:
   # the tags (DESIGN.md section 12; measured by M1 stream B).
   - RELEASE_TAGS=noasm,nounsafe
 
+# The engine-source-<hex> tags (the hosted engine source, DESIGN.md section 12) are not version
+# tags: GoReleaser must never take one as the current or previous tag. ignore_tags reaches git
+# describe as --exclude, a glob, but the tags pointing at a commit are filtered by exact name only,
+# so the current engine tag is named too (tools/dev's engineSourceTag; TestGoreleaserIgnoresEngineTags).
+git:
+  ignore_tags:
+    - engine-source-*
+    - engine-source-52c58d29
+
 before:
   hooks:
     - go mod verify

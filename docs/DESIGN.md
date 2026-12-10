@@ -2468,7 +2468,9 @@ GoReleaser from source took 2-5 minutes per CI runner and once hung for 55 minut
 takes seconds. Other `tools/dev` tasks: `licenses` (licence compatibility), `vulncheck` (govulncheck
 over the release build), `check-workflows` (the
 action-pinning and permissions policy, then actionlint), `release-snapshot` (the whole release without
-publishing, then a check that every target and package format was produced), `sign-windows` (called
+publishing, then a check that every target and package format was produced; a local run must
+fetch the tags first, `git fetch --tags`, so that GoReleaser sees the same tags as CI and its
+`git.ignore_tags`, section 19, applies to them), `sign-windows` (called
 by GoReleaser), `signing-mode` (the release workflow's signing modes, section 17), `format-vectors` (regenerates the frame vectors and the reference video, FORMAT.md
 section 13), `fuzz-corpus` (builds the committed fuzz corpora, SECURITY.md section 9.1) and
 `testvideos` (regenerates the committed synthetic "as filmed" clips and their
@@ -4474,7 +4476,17 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   fails at the verify job's `check-engine-source`. A new engine needs a new bundle, tag and offer
   URL (`TestEngineSourceTagFollowsEngine`). **Done (2026-12-10):** the `engine-source-52c58d29`
   release holds the asset (292,001,416 bytes), and the digest GitHub shows for it is the SHA-256
-  `tools/dev` records.
+  `tools/dev` records. Non-version tags in this repository must be invisible to the release
+  tooling. The tag broke the next release snapshot (PR #101's CI): GoReleaser took
+  `engine-source-52c58d29`, the nearest tag, as the current one and failed on "current tag is not
+  semver". `.goreleaser.yaml`'s `git.ignore_tags` now holds the glob `engine-source-*`, which
+  GoReleaser v2.20.2 passes to `git describe` as `--exclude`, and the current tag by name, since it
+  filters the tags pointing at a commit by exact name only; `TestGoreleaserIgnoresEngineTags`
+  requires both, the name being `tools/dev`'s `engineSourceTag`, so a new engine tag cannot be
+  forgotten. In a real `v*` release the current tag comes from `GORELEASER_CURRENT_TAG` (release.yml),
+  but the previous tag is found with `git describe`, which could have returned the engine tag; no
+  template in `.goreleaser.yaml` uses `.PreviousTag` or `.Tag` and the changelog is disabled, so
+  that would only have mislabelled the release, and the glob prevents it too.
 - **M8 exit checklist: the offer in the release notes (M8's engine swap, designer's ruling).** The
   M8 release dry run must show the footer, the written offer, in a real snapshot's notes, or say
   plainly that a snapshot cannot show it (release-snapshot runs with `--snapshot`, which publishes
