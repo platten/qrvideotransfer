@@ -17,7 +17,9 @@
 # -s sources, where entries already present (an unpacked source bundle) are checked by their
 # SHA-256 only. The build runs in a container (podman, else docker) whose base image is pinned by
 # digest; every step after the package install runs without network, so nothing unpinned is
-# downloaded there. binaryen is the x86_64 Linux release: the build needs an amd64 host.
+# downloaded there. binaryen is the x86_64 Linux release and the base image is pinned by its
+# linux/amd64 manifest, so the build always runs with --platform linux/amd64; an arm64 host builds
+# under emulation, much more slowly.
 
 set -eu
 
@@ -102,7 +104,7 @@ for name in binaryen zlib png x264 webp lame opus opus-model vpx aom ffmpeg; do
 done
 
 tag=qrvt-ffmpreg-build:latest
-"$docker" build --no-cache --file="$work/context/Dockerfile" --tag="$tag" "$work/context"
+"$docker" build --platform linux/amd64 --no-cache --file="$work/context/Dockerfile" --tag="$tag" "$work/context"
 id=$("$docker" create "$tag")
 part=$(mktemp "$out/.ffmpreg.wasm.gz.XXXXXX")
 "$docker" cp "$id:/build/ffmpreg.gz" "$part"

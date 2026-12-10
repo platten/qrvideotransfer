@@ -269,6 +269,53 @@ func TestFfmpregBuildShRefusals(t *testing.T) {
 	}
 }
 
+// buildPlatformProblems returns the container build commands of a build script ("$docker" build)
+// that do not pass --platform linux/amd64, and whether it has any build command at all.
+func buildPlatformProblems(script []byte) (bad []string, builds int) {
+	for i, l := range lines(script) {
+		code := l
+		if j := strings.Index(code, "#"); j >= 0 {
+			code = code[:j]
+		}
+		f := strings.Fields(code)
+		if len(f) < 2 || f[0] != `"$docker"` || f[1] != "build" {
+			continue
+		}
+		builds++
+		if !slices.Contains(f, "--platform=linux/amd64") && !strings.Contains(code, " --platform linux/amd64 ") {
+			bad = append(bad, fmt.Sprintf("line %d: %s", i+1, strings.TrimSpace(l)))
+		}
+	}
+	return bad, builds
+}
+
+// TestFfmpregBuildPlatform: build.sh builds for linux/amd64 on every host (designer's ruling, option
+// ii): the base image is pinned by its linux/amd64 manifest, and binaryen is the x86_64 release, so
+// every container build passes --platform linux/amd64; an arm64 host builds under emulation.
+func TestFfmpregBuildPlatform(t *testing.T) {
+	for s, want := range map[string]int{
+		`"$docker" build --no-cache --tag=x ctx` + "\n":                             1,
+		`"$docker" build --platform linux/amd64 --no-cache ctx` + "\n":              0,
+		`"$docker" build --platform=linux/amd64 ctx` + "\n":                         0,
+		`"$docker" build --platform linux/arm64 ctx # --platform linux/amd64 ` + "\n": 1,
+	} {
+		if bad, n := buildPlatformProblems([]byte(s)); len(bad) != want || n != 1 {
+			t.Errorf("%q: problems %q of %d builds, want %d of 1", s, bad, n, want)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(ffmpregDir, "build.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad, n := buildPlatformProblems(b)
+	if n == 0 {
+		t.Error("build.sh has no \"$docker\" build command")
+	}
+	for _, l := range bad {
+		t.Errorf("build.sh %s lacks --platform linux/amd64", l)
+	}
+}
+
 // networkTool is a call of a tool that reaches the network, in any form: a word wget, curl or git
 // anywhere in a line's code, so that "git -c k=v clone" and "$(command -v curl)" are found too.
 var networkTool = regexp.MustCompile(`(^|[^A-Za-z0-9_.-])(wget|curl|git)($|[^A-Za-z0-9_-])`)
@@ -336,6 +383,13 @@ func TestFfmpregPinNotes(t *testing.T) {
 		case "image":
 			if p.pin == "sha256:"+unpinned && !strings.Contains(p.note, "owner") {
 				t.Errorf("pins line %d: %s's placeholder digest has no note that it waits on the owner: %q", p.line, p.name, p.note)
+			}
+			// A filled digest is the linux/amd64 manifest (designer's ruling, option ii): its note
+			// names the platform and the multi-platform index it was resolved from, and the date.
+			if p.pin != "sha256:"+unpinned && (!strings.Contains(p.note, "linux/amd64 manifest") ||
+				!regexp.MustCompile(`\bindex sha256:[0-9a-f]{64}\b`).MatchString(p.note) ||
+				!regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}\b`).MatchString(p.note)) {
+				t.Errorf("pins line %d: %s's digest note %q does not name the linux/amd64 manifest, the index sha256:<digest> it came from and the date", p.line, p.name, p.note)
 			}
 		}
 	}

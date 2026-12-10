@@ -1320,10 +1320,10 @@ budget-class camera were not filmed and are not verified on real footage.
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
   an output under `internal/video` or a symbolic link. No build script runs wget, curl or git:
   `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build, which fails unless it
-  applies completely. binaryen is the x86_64 release, so the build needs an amd64 host. Every
-  input is pinned (2026-12-09) except the base image's digest, which is still `TO-BE-PINNED` while
-  it waits on the owner's answer about container builds (`tools/dev`'s `TestFfmpregPinsComplete`
-  skips until it is filled). The
+  applies completely. binaryen is the x86_64 release, and the base image is pinned by the digest
+  of its linux/amd64 manifest (resolved on 2026-12-10 from the multi-platform index, designer's
+  ruling, option ii), so `build.sh` builds with `--platform linux/amd64` and an arm64 host builds
+  under emulation. Every input is pinned (the sources on 2026-12-09, the image on 2026-12-10). The
   `ffmpreg-rebuild` workflow, started by hand only, builds and runs `TestCandidateEngine` against the
   result (`QRVT_ENGINE_CANDIDATE`): it requires the same imports, exports and memories
   (`interfaceDiff`, as lists) and `-buildconf`, no unlisted codec or format list difference, and a

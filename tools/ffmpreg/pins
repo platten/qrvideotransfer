@@ -17,8 +17,8 @@
 # Every download (kind file) has a note saying where upstream publishes a checksum or signature
 # for it and whether the pin matched it, or "first fetch, no upstream checksum" where upstream
 # publishes none; tools/dev's TestFfmpregPinNotes requires it.
-# kind image:   a container image; the pin is its sha256 manifest digest (sha256:<64 hex>), which
-#               the Dockerfile's FROM repeats.
+# kind image:   a container image; the pin is the sha256 digest of its linux/amd64 manifest
+#               (sha256:<64 hex>), which the Dockerfile's FROM repeats.
 # kind git-tag: a git repository at a tag; the pin is the full commit the tag names (40 hex), and
 #               fetch-sources.sh requires the tag to still name it.
 # kind git:     a git repository at a commit; the version names the branch it was taken from.
@@ -48,14 +48,16 @@
 # was pinned on 2026-12-09: the git inputs by commit as read from the upstream repositories that
 # day (git ls-remote; a tag's peeled commit), x264 at its stable branch's head that day, and the
 # downloads by runs of ffmpreg-pins, and the archives (the tar streams) by one run of
-# fetch-sources.sh -r with git 2.43.0. Only the base image's digest is still the placeholder,
-# waiting on the owner's answer about container builds. To fill or renew a pin, on a machine with
-# network:
+# fetch-sources.sh -r with git 2.43.0. The base image's digest was pinned on 2026-12-10 (designer's
+# ruling, option ii): the linux/amd64 manifest, not the multi-platform index, so build.sh passes
+# --platform linux/amd64 on every build and an arm64 host builds under emulation. To fill or renew a
+# pin, on a machine with network:
 #   git ls-remote <url> refs/tags/<version> 'refs/tags/<version>^{}'   (git-tag: the peeled commit)
 #   git ls-remote <url> refs/heads/<version>                            (git: the branch head)
 #   go run ./tools/dev ffmpreg-pins -dir <folder outside the repository> (file: prints each SHA-256)
 #   tools/ffmpreg/fetch-sources.sh -r -o <folder>                        (archive= and git=)
-#   the image's digest from its registry, for the tag named              (image)
+#   docker buildx imagetools inspect <url>:<version>                     (image: its linux/amd64
+#                                                                         manifest, and the index)
 #
 # x264: upstream clones master unpinned. The shipped module's x264 revision could not be
 # determined: its encoder SEI reads "x264 - core 165" with no revision or commit. The pin is the
@@ -80,7 +82,7 @@
 
 # wasi-sdk: the digest and the written offer of the engine's source in NOTICE land together (the
 # engine swap); see the guard test (tools/dev TestReleaseOfferGuard).
-wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:TO-BE-PINNED waits on the owner's answer about container builds
+wasi-sdk image wasi-sdk-33 ghcr.io/webassembly/wasi-sdk sha256:737535e2e75a90303fb2b9783c03002c1b8623264e2c853297e9a965a6b6d795 the linux/amd64 manifest of the multi-platform index sha256:f4d3519a6d4b36e8fd541019e13cb8d232980d9586e2b185f872ab97ea15bcfd, resolved on 2026-12-10 with docker buildx imagetools inspect (Docker 29.10.1)
 binaryen file version_132 https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 size 117057408 bytes; upstream publishes a .sha256 asset, checksum=https://github.com/WebAssembly/binaryen/releases/download/version_132/binaryen-version_132-x86_64-linux.tar.gz.sha256 matched upstream's .sha256 on 2026-12-09
 zlib git-tag v1.3.2 https://github.com/madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 tag v1.3.2, peeled commit, ls-remote 2026-12-09; archive=58e51346113cff549bb6ff26b127af4f9419ee4199c28ff48e6f4b4846eb288f git=2.43.0
 png git-tag v1.6.58 https://github.com/pnggroup/libpng 3061454d980de7d53608f594194cfac722721d2a tag v1.6.58, peeled commit, ls-remote 2026-12-09; archive=9025073e96140ba14dedbd3392248b30bccc3245f04c477db478b49955bcdd7e git=2.43.0

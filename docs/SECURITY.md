@@ -312,9 +312,9 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   linked. No script in the build container calls wget, curl or git, and every step after the
   package install has no network; the build tools the container installs by apt are not pinned.
   `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build: the build fails
-  unless it applies completely. Every input is pinned except the base image's digest, which is
-  still `TO-BE-PINNED` while it waits on the owner's answer about container builds;
-  `fetch-sources.sh` and `check-pins` refuse until it is filled. The git inputs are pinned by
+  unless it applies completely. Every input is pinned. The base image is pinned by the digest of
+  its linux/amd64 manifest, resolved on 2026-12-10 from the multi-platform index, so `build.sh`
+  builds with `--platform linux/amd64` and an arm64 host builds under emulation. The git inputs are pinned by
   commit as read from the upstream repositories on 2026-12-09, and the x264 pin is its stable
   branch's head on that day.
 

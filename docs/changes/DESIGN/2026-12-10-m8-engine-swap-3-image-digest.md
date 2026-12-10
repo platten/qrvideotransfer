@@ -1,0 +1,1 @@
+Section 12 (M8's engine swap, the designer's ruling, option ii): the wasi-sdk-33 base image is pinned by the digest of its linux/amd64 manifest, resolved on 2026-12-10 from the multi-platform index, so every input is pinned; `build.sh` builds with `--platform linux/amd64`, and an arm64 host builds under emulation.

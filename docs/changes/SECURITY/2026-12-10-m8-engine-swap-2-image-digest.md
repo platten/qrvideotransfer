@@ -1,0 +1,1 @@
+Section 8 (M8's engine swap, the designer's ruling, option ii): every input of the engine build is pinned; the base image by the digest of its linux/amd64 manifest, resolved on 2026-12-10 from the multi-platform index, so `fetch-sources.sh` and `check-pins` no longer refuse. `build.sh` builds with `--platform linux/amd64`, and an arm64 host builds under emulation.

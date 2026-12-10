@@ -6,10 +6,10 @@ This folder rebuilds qrvt's embedded video engine, ffmpeg n5.1.10 compiled to We
 with the same libraries. Every input is pinned in `pins`. DESIGN.md section 12 ("Rebuild") and
 SECURITY.md section 8 describe it.
 
-**Not yet run.** No container build has been allowed yet, and the module qrvt embeds is still
-go-ffmpreg's own build. Every input is pinned (2026-12-09), the git inputs' archives included,
-except the base image's digest, which is still `TO-BE-PINNED` while it waits on the owner's answer
-about container builds; until it is filled, `fetch-sources.sh` refuses to run.
+The module qrvt embeds is still go-ffmpreg's own build. Every input is pinned, the git inputs'
+archives included (2026-12-09), and the base image by the digest of its linux/amd64 manifest
+(2026-12-10). `build.sh` builds with `--platform linux/amd64`, so an arm64 host builds under
+emulation.
 
 ## Files
 
@@ -47,7 +47,8 @@ about container builds; until it is filled, `fetch-sources.sh` refuses to run.
   repository's `dist/ffmpreg`. Before it creates anything or looks for a container tool, it refuses
   an output under `internal/video` and an output folder that is a symbolic link; the module is
   copied out under a temporary name and renamed into place. binaryen is the x86_64 Linux release,
-  so the build needs an amd64 host. Compare the result with the embedded module:
+  so every build runs with `--platform linux/amd64`, under emulation on an arm64 host. Compare the
+  result with the embedded module:
 
   ```
   QRVT_ENGINE_CANDIDATE=<dir>/ffmpreg.wasm.gz go test -run TestCandidateEngine ./internal/video
