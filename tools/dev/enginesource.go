@@ -102,7 +102,7 @@ func bundleInputsDigest(dir string, patterns []string) (string, error) {
 	names = slices.Compact(names)
 	h := sha256.New()
 	for _, n := range names {
-		b, err := os.ReadFile(filepath.Join(dir, n)) //nolint:gosec // a file of tools/ffmpreg
+		b, err := os.ReadFile(filepath.Join(dir, n))
 		if err != nil {
 			return "", err
 		}
