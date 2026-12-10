@@ -343,8 +343,8 @@ func fileSHA256(p string) (string, error) {
 
 // checkDist checks a GoReleaser dist directory: a static binary and an archive (zip on Windows,
 // tar.gz elsewhere, holding the binary, LICENSE, NOTICE with the written offer of the engine's
-// source, README.md, and every engine licence notice of engineNotices at its repository path, the
-// same bytes as the repository's copy beside dir) for each of the five targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
+// source, README.md, and every engine licence notice of engineNotices at its repository path, with
+// the SHA-256 the table records and the same bytes as the repository's copy beside dir) for each of the five targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
 // both Linux targets; an SBOM per archive; a checksum file that covers them; the Homebrew cask
 // and the Scoop and winget manifests.
 func checkDist(dir string, checkBin func(path, goos string) error) error {
@@ -450,11 +450,17 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 				fail("%s: %v", a.Name, err)
 				continue
 			}
-			for _, name := range names {
+			for _, n := range engineNotices {
+				name := n.file()
 				b, ok := got[name]
 				if !ok {
 					fail("%s lacks %s", a.Name, name)
 					continue
+				}
+				// The table's SHA-256 too, so that check-dist stands on its own even if a step changed
+				// the checkout before GoReleaser ran.
+				if sum := sha256Hex(b); sum != n.sha256 {
+					fail("%s's %s has SHA-256 %s, engineNotices records %s", a.Name, name, sum, n.sha256)
 				}
 				if repo, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))); err != nil {
 					fail("%s: %v", a.Name, err)
