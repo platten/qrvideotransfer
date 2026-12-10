@@ -383,7 +383,8 @@ func TestNightlyLongSecurityStep(t *testing.T) {
 // TestNightlyLongSecurityStepRuns runs the long-security step's script, read from nightly.yml,
 // under bash -e as the runner does, with a fake go first on PATH that prints a canned log and
 // exits with a given status: a subtest's skip, seven passes, or a failing go test must fail the
-// step, and eight clean passes must pass it.
+// step, and eight clean passes must pass it. The script runs under a minimal, explicit environment
+// (PATH, RUNNER_TEMP and the fake's two variables), not the developer's (M8).
 func TestNightlyLongSecurityStepRuns(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if runtime.GOOS == "windows" || err != nil {
@@ -419,8 +420,8 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-			"RUNNER_TEMP="+dir, "FAKE_LOG="+log, "FAKE_STATUS="+c.status)
+		cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"RUNNER_TEMP=" + dir, "FAKE_LOG=" + log, "FAKE_STATUS=" + c.status}
 		if out, err := cmd.CombinedOutput(); (err == nil) != c.ok {
 			t.Errorf("%s: the step's exit error %v, want success %v:\n%s", c.name, err, c.ok, out)
 		}

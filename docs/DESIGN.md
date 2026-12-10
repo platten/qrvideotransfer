@@ -4732,7 +4732,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   environment through (`os.Environ()`), so an exported `status` variable in a developer's shell
   would change the script's `${status:-0}` and could fail the clean case; it can never make a bad
   case pass. Run the script under a minimal, explicit environment instead. No change in that pull
-  request (designer's ruling).
+  request (designer's ruling). **Done in M8's rulings-and-tidies pull request** ("fix(dev): run
+  the long-security step's script under a minimal environment"): the script gets PATH,
+  RUNNER_TEMP and the fake's two variables only; the test exports `status=1` itself, which failed
+  the clean case before the fix.
 - **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
   request).** Its round trip checks the decoder against its own output, so a traceback fault the
   decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
