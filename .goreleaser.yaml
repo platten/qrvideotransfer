@@ -16,6 +16,15 @@ env:
   # the tags (DESIGN.md section 12; measured by M1 stream B).
   - RELEASE_TAGS=noasm,nounsafe
 
+# The engine-source-<hex> tags (the hosted engine source, DESIGN.md section 12) are not version
+# tags: GoReleaser must never take one as the current or previous tag. ignore_tags reaches git
+# describe as --exclude, a glob, but the tags pointing at a commit are filtered by exact name only,
+# so the current engine tag is named too (tools/dev's engineSourceTag; TestGoreleaserIgnoresEngineTags).
+git:
+  ignore_tags:
+    - engine-source-*
+    - engine-source-52c58d29
+
 before:
   hooks:
     - go mod verify
@@ -53,10 +62,34 @@ archives:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # The licence notices of the engine's libraries (NOTICE; tools/dev's engineNotices, which
+    # TestGoreleaserShipsEngineNotices and check-dist compare with this list), at their repository paths.
     files:
       - LICENSE
       - NOTICE
       - README.md
+      - third_party/engine-notices/ffmpeg/LICENSE.md
+      - third_party/engine-notices/x264/COPYING
+      - third_party/engine-notices/vpx/LICENSE
+      - third_party/engine-notices/vpx/PATENTS
+      - third_party/engine-notices/aom/LICENSE
+      - third_party/engine-notices/aom/PATENTS
+      - third_party/engine-notices/aom/third_party/fastfeat/LICENSE
+      - third_party/engine-notices/aom/third_party/vector/LICENSE
+      - third_party/engine-notices/opus/COPYING
+      - third_party/engine-notices/webp/COPYING
+      - third_party/engine-notices/webp/PATENTS
+      - third_party/engine-notices/lame/COPYING
+      - third_party/engine-notices/lame/LICENSE
+      - third_party/engine-notices/zlib/LICENSE
+      - third_party/engine-notices/wasi-libc/LICENSE-MIT
+      - third_party/engine-notices/wasi-libc/LICENSE-APACHE
+      - third_party/engine-notices/wasi-libc/LICENSE-APACHE-LLVM
+      - third_party/engine-notices/wasi-libc/libc-bottom-half/cloudlibc/LICENSE
+      - third_party/engine-notices/wasi-libc/libc-top-half/musl/COPYRIGHT
+      - third_party/engine-notices/llvm-project/compiler-rt/LICENSE.TXT
+      - third_party/engine-notices/llvm-project/libcxx/LICENSE.TXT
+      - third_party/engine-notices/llvm-project/libcxxabi/LICENSE.TXT
 
 checksum:
   name_template: checksums.txt
@@ -113,6 +146,51 @@ nfpms:
         dst: /usr/share/doc/qrvt/NOTICE
       - src: README.md
         dst: /usr/share/doc/qrvt/README.md
+      # The engine's licence notices, as in the archives (tools/dev's engineNotices).
+      - src: third_party/engine-notices/ffmpeg/LICENSE.md
+        dst: /usr/share/doc/qrvt/engine-notices/ffmpeg/LICENSE.md
+      - src: third_party/engine-notices/x264/COPYING
+        dst: /usr/share/doc/qrvt/engine-notices/x264/COPYING
+      - src: third_party/engine-notices/vpx/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/vpx/LICENSE
+      - src: third_party/engine-notices/vpx/PATENTS
+        dst: /usr/share/doc/qrvt/engine-notices/vpx/PATENTS
+      - src: third_party/engine-notices/aom/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/aom/LICENSE
+      - src: third_party/engine-notices/aom/PATENTS
+        dst: /usr/share/doc/qrvt/engine-notices/aom/PATENTS
+      - src: third_party/engine-notices/aom/third_party/fastfeat/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/aom/third_party/fastfeat/LICENSE
+      - src: third_party/engine-notices/aom/third_party/vector/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/aom/third_party/vector/LICENSE
+      - src: third_party/engine-notices/opus/COPYING
+        dst: /usr/share/doc/qrvt/engine-notices/opus/COPYING
+      - src: third_party/engine-notices/webp/COPYING
+        dst: /usr/share/doc/qrvt/engine-notices/webp/COPYING
+      - src: third_party/engine-notices/webp/PATENTS
+        dst: /usr/share/doc/qrvt/engine-notices/webp/PATENTS
+      - src: third_party/engine-notices/lame/COPYING
+        dst: /usr/share/doc/qrvt/engine-notices/lame/COPYING
+      - src: third_party/engine-notices/lame/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/lame/LICENSE
+      - src: third_party/engine-notices/zlib/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/zlib/LICENSE
+      - src: third_party/engine-notices/wasi-libc/LICENSE-MIT
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/LICENSE-MIT
+      - src: third_party/engine-notices/wasi-libc/LICENSE-APACHE
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/LICENSE-APACHE
+      - src: third_party/engine-notices/wasi-libc/LICENSE-APACHE-LLVM
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/LICENSE-APACHE-LLVM
+      - src: third_party/engine-notices/wasi-libc/libc-bottom-half/cloudlibc/LICENSE
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/libc-bottom-half/cloudlibc/LICENSE
+      - src: third_party/engine-notices/wasi-libc/libc-top-half/musl/COPYRIGHT
+        dst: /usr/share/doc/qrvt/engine-notices/wasi-libc/libc-top-half/musl/COPYRIGHT
+      - src: third_party/engine-notices/llvm-project/compiler-rt/LICENSE.TXT
+        dst: /usr/share/doc/qrvt/engine-notices/llvm-project/compiler-rt/LICENSE.TXT
+      - src: third_party/engine-notices/llvm-project/libcxx/LICENSE.TXT
+        dst: /usr/share/doc/qrvt/engine-notices/llvm-project/libcxx/LICENSE.TXT
+      - src: third_party/engine-notices/llvm-project/libcxxabi/LICENSE.TXT
+        dst: /usr/share/doc/qrvt/engine-notices/llvm-project/libcxxabi/LICENSE.TXT
 
 homebrew_casks:
   - name: qrvt

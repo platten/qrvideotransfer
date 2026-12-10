@@ -24,8 +24,8 @@ codeberg.org/gruf/go-ffmpreg v0.6.22. Its build configures ffmpeg with --enable-
 --enable-libvpx --enable-libaom, and the module links the libraries below: those codec libraries,
 and the runtime libraries of the wasi-sdk-33 toolchain it is built with (its link line names
 clang_rt.builtins, libc, libc++, libsetjmp, the wasi-emulated libraries and crt1-command.o).
-Versions are as pinned in tools/ffmpreg/pins. The licences are each project's published licence,
-given as SPDX identifiers; they were not read from the source as built into the module.
+Versions are as pinned in tools/ffmpreg/pins. The licences are given as SPDX identifiers; each
+library's own licence and copyright notices ship with every release (below).
 
     ffmpeg        n5.1.10      GPL-3.0-or-later, as configured (--enable-gpl --enable-version3)
     x264          b35605ace3ddf7c1a5d67a2eb553f034aef41d55 GPL-2.0-or-later (see below)
@@ -38,19 +38,41 @@ given as SPDX identifiers; they were not read from the source as built into the 
     wasi-libc     wasi-sdk-33  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
     musl          in wasi-libc MIT
     compiler-rt   wasi-sdk-33  Apache-2.0 WITH LLVM-exception (its builtins)
-    libc++        wasi-sdk-33  Apache-2.0 WITH LLVM-exception
+    libc++        wasi-sdk-33  Apache-2.0 WITH LLVM-exception (linked by flag; no symbols found)
     go-ffmpreg    v0.6.22      GPL-3.0-only (its build scripts and its patch to ffmpeg)
 
-wasi-libc includes code from musl, under the MIT licence; musl's copyright notice, like the BSD
-notices above, will be shipped with the module's licence notices (below). libc++ is on the link
-line; whether any of it is in the module was not established.
+wasi-libc includes code from musl, under the MIT licence, and from cloudlibc, under its own
+licence; both notices ship with the others (below). libc++ is on the link line, but the module's
+function names (its name section) hold no C++ function: no mangled name and no C++ runtime
+function.
 x264 is the commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55, the head of its stable branch on
 2026-12-09, as pinned; its encoder reports "core 165", with no revision.
-libpng v1.6.58 is built by the same scripts but, as far as could be determined, is not linked by
-ffmpeg's configuration. Because the module includes GPL code, qrvt as a whole is
-GPL-3.0-or-later. The complete corresponding source of that module, with its build script, is
-offered in writing below; the libraries' licence notices will be shipped with the first release
-that embeds it.
+libpng v1.6.58 is built by the same scripts but is not linked: the module's function names hold
+no libpng function, and each png_ function in it is ffmpeg's own. opus's neural network model is
+unpacked by its build but not compiled: opus compiles the model's sources only with DRED, deep PLC
+or OSCE, and the build enables none of them. Because the module includes GPL code, qrvt as a whole
+is GPL-3.0-or-later. The complete corresponding source of that module, with its build script, is
+offered in writing below.
+
+The libraries' licence notices. Every release archive carries the licence and copyright notices
+of the libraries above, unchanged from their sources, in the folder third_party/engine-notices
+(one folder per source, each file at its path in that source), and the Linux packages install
+them in /usr/share/doc/qrvt/engine-notices; the repository holds the same files. Those of ffmpeg,
+x264, libvpx, libaom, opus, libwebp, LAME and zlib are copied from the sources pinned in
+tools/ffmpreg/pins, with the licences of libaom's fastfeat and vector code, shipped as a
+precaution; not found in the module's names. Those of wasi-libc (with musl's
+COPYRIGHT and cloudlibc's LICENSE), compiler-rt, libc++ and libc++abi are from the commits that
+wasi-sdk's wasi-sdk-33 tag pins as its submodules:
+wasi-libc 161b3195fc2558d2b1ba3eb9ffae3b2b47407623 and
+llvm-project 4434dabb69916856b824f68a64b029c67175e532.
+ffmpeg's GPL-3.0 text is not repeated there: the file LICENSE, in every archive and package, is
+the GPLv3 text. The licences of libvpx and libwebp name The WebM Project authors, and libaom's the
+Alliance for Open Media; each project lists its authors in the AUTHORS file of its source at the
+pinned version. ffmpeg's files under MIT/X11/BSD-style licences carry their notices in the source
+files themselves, which the hosted bundle and the written offer cover; its IJG-derived files
+(libavcodec/jfdctfst.c, libavcodec/jfdctint_template.c and libavcodec/jrevdct.c) are used
+unmodified from ffmpeg n5.1.10.
+This software is based in part on the work of the Independent JPEG Group.
 
 The WebAssembly runtime github.com/tetratelabs/wazero is licensed under the Apache License,
 Version 2.0. Its NOTICE file reads:

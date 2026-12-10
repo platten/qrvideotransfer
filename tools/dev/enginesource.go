@@ -38,6 +38,11 @@ const (
 	engineSourceSHA256 = "4bc826430672d4a42a52074cb975b54395db3d0a3204c182a69051030c3c78b4"
 	// engineSourceMadeWith names the tools that wrote the bundle (git made its archives).
 	engineSourceMadeWith = "GNU tar 1.35, gzip 1.12, git 2.43.0"
+	// engineSourceBytes is the bundle's size, and engineSourceUploaded the day the owner uploaded it
+	// to the engine-source release, where the digest GitHub shows matched engineSourceSHA256. SECURITY.md
+	// section 8 and REVIEW.md state both (TestSecurityFfmpegScript).
+	engineSourceBytes    = 292001416
+	engineSourceUploaded = "2026-12-10"
 )
 
 // engineSourceInputsSHA256 is bundleInputsDigest of tools/ffmpreg's files that the bundle copies,

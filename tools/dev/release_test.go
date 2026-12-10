@@ -80,12 +80,29 @@ type fakeArtifact struct {
 var fakeNotice = "qrvt\n\n" + strings.ReplaceAll(sourceOffer, " the ", "\n  the ") + "\n\nother notices\n"
 
 // memberContent is what writeTarGz and writeZip write for an archive member: fakeNotice for a
-// NOTICE, else one byte.
+// NOTICE, the repository's own copy for an engine licence notice (which fakeDist also writes into
+// the fake repository), else one byte.
 func memberContent(name string) []byte {
 	if path.Base(name) == "NOTICE" {
 		return []byte(fakeNotice)
 	}
+	if strings.HasPrefix(name, engineNoticeDir+"/") {
+		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			panic(err)
+		}
+		return b
+	}
 	return []byte("x")
+}
+
+// fakeNoticeFiles returns the repository paths of every engine licence notice.
+func fakeNoticeFiles() []string {
+	var fs []string
+	for _, n := range engineNotices {
+		fs = append(fs, n.file())
+	}
+	return fs
 }
 
 func writeTarGz(t *testing.T, path string, names []string) {
@@ -143,6 +160,17 @@ func fakeDist(t *testing.T, mutate func([]fakeArtifact) []fakeArtifact) string {
 	if err := os.MkdirAll(dist, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The repository's copies of the engine licence notices, which checkDist compares with the
+	// archives'.
+	for _, f := range fakeNoticeFiles() {
+		full := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, memberContent(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var arts []fakeArtifact
 	var sums strings.Builder
 	add := func(a fakeArtifact, content []byte) {
@@ -170,7 +198,7 @@ func fakeDist(t *testing.T, mutate func([]fakeArtifact) []fakeArtifact) string {
 			bin += ".exe"
 		}
 		add(fakeArtifact{Name: "bin_" + goos + "_" + goarch, Goos: goos, Goarch: goarch, Type: "Binary"}, []byte("binary"))
-		files := []string{"LICENSE", "NOTICE", "README.md", bin}
+		files := append([]string{"LICENSE", "NOTICE", "README.md", bin}, fakeNoticeFiles()...)
 		name := "qrvt_1.0.0_" + goos + "_" + goarch
 		if goos == "windows" {
 			name += ".zip"
@@ -372,6 +400,126 @@ func TestCheckDistOffer(t *testing.T) {
 				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
 			}
 		})
+	}
+}
+
+// TestCheckDistEngineNotices: every archive must carry every engine licence notice at its repository
+// path, the same bytes as the repository's copy; an archive, a tar.gz or a zip, that lacks one or
+// whose copy differs is refused by name.
+func TestCheckDistEngineNotices(t *testing.T) {
+	last := engineNotices[len(engineNotices)-1].file()
+	for _, c := range []struct{ archive, bin string }{
+		{"qrvt_1.0.0_linux_arm64.tar.gz", "qrvt"},
+		{"qrvt_1.0.0_windows_amd64.zip", "qrvt.exe"},
+	} {
+		write := writeTarGz
+		if strings.HasSuffix(c.archive, ".zip") {
+			write = writeZip
+		}
+		t.Run(c.archive+" lacks", func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			files := []string{"LICENSE", "NOTICE", "README.md", c.bin}
+			for _, f := range fakeNoticeFiles() {
+				if f != last {
+					files = append(files, f)
+				}
+			}
+			write(t, filepath.Join(dist, c.archive), files)
+			want := c.archive + " lacks " + last
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+		})
+		t.Run(c.archive+" differs", func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			// The repository's copy changes; the archive's stays as fakeDist wrote it.
+			if err := os.WriteFile(filepath.Join(filepath.Dir(dist), filepath.FromSlash(last)), []byte("retyped\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			want := c.archive + "'s " + last + " differs from the repository's"
+			if err := checkDist(dist, noBinCheck); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+		})
+		// The archive's copy and the checkout's agree, but not with engineNotices: refused, so that a
+		// step that changed the checkout before GoReleaser ran is caught (review L3).
+		t.Run(c.archive+" not the table's", func(t *testing.T) {
+			dist := fakeDist(t, nil)
+			retyped := []byte("retyped\n")
+			if err := os.WriteFile(filepath.Join(filepath.Dir(dist), filepath.FromSlash(last)), retyped, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			files := []string{"LICENSE", "NOTICE", "README.md", c.bin}
+			files = append(files, fakeNoticeFiles()...)
+			if strings.HasSuffix(c.archive, ".zip") {
+				writeZipWith(t, filepath.Join(dist, c.archive), files, last, retyped)
+			} else {
+				writeTarGzWith(t, filepath.Join(dist, c.archive), files, last, retyped)
+			}
+			want := c.archive + "'s " + last + " has SHA-256 " + sha256Hex(retyped) + ", engineNotices records "
+			err := checkDist(dist, noBinCheck)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("checkDist = %v, want an error containing %q", err, want)
+			}
+			if strings.Contains(err.Error(), c.archive+"'s "+last+" differs from the repository's") {
+				t.Fatalf("checkDist = %v; the archive's copy is the checkout's", err)
+			}
+		})
+	}
+}
+
+// writeTarGzWith is writeTarGz with the member override given content.
+func writeTarGzWith(t *testing.T, p string, names []string, override string, content []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, n := range names {
+		c := memberContent(n)
+		if n == override {
+			c = content
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(c)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeZipWith is writeZip with the member override given content.
+func writeZipWith(t *testing.T, p string, names []string, override string, content []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, n := range names {
+		c := memberContent(n)
+		if n == override {
+			c = content
+		}
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -595,14 +743,20 @@ func TestNoticeNamesFfmpegLibraries(t *testing.T) {
 	if !strings.Contains(string(b), path+" "+version) && !strings.Contains(string(b), path+"\n"+version) {
 		t.Errorf("NOTICE does not name %s %s, the version go.mod requires", path, version)
 	}
-	// The prose names x264's commit too (engine-swap review, finding 6), and every full commit id in
-	// NOTICE is that pin.
+	// The prose names x264's commit too (engine-swap review, finding 6), and the commits of wasi-libc
+	// and llvm-project that the wasi-sdk-33 runtime's notices come from; every full commit id in
+	// NOTICE is one of those three.
 	if !strings.Contains(normalSpace(string(b)), "x264 is the commit "+pins[i].pin+",") {
 		t.Errorf("NOTICE's prose does not say \"x264 is the commit %s,\"", pins[i].pin)
 	}
+	for _, s := range []string{"wasi-libc " + wasiLibcCommit, "llvm-project " + llvmCommit} {
+		if !strings.Contains(normalSpace(string(b)), s) {
+			t.Errorf("NOTICE does not name %q, where the wasi-sdk-33 runtime's notices come from", s)
+		}
+	}
 	for _, c := range regexp.MustCompile(`\b[0-9a-f]{40}\b`).FindAllString(string(b), -1) {
-		if c != pins[i].pin {
-			t.Errorf("NOTICE names the commit %s, not x264's pin %s", c, pins[i].pin)
+		if c != pins[i].pin && c != wasiLibcCommit && c != llvmCommit {
+			t.Errorf("NOTICE names the commit %s, not x264's pin %s nor a wasi-sdk-33 submodule's", c, pins[i].pin)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -433,6 +434,27 @@ const releaseNoticeTexts = "no `v*` tag is made before every archive and package
 const releaseHostedBundle = "no `v*` tag is made before the `engine-source-52c58d29` release holds the bundle with the " +
 	"SHA-256 recorded in `tools/dev` (`check-engine-source`, in the verify job)"
 
+// noticeTextsMet and hostedBundleMet are how SECURITY.md section 8 and REVIEW.md record that those
+// two prerequisites are met (M8's licence-notices pull request; the owner's upload of 2026-12-10).
+// hostedBundleMet's date and size are tools/dev's engineSourceUploaded and engineSourceBytes.
+// noticeTextsMet says what each check covers: check-dist opens the archives only; the packages are
+// covered by TestGoreleaserShipsEngineNotices (their configuration) and the release-snapshot run.
+const noticeTextsMet = "Met: every archive and Linux package carries the licence notice texts; `check-dist` requires " +
+	"them in every archive, `TestGoreleaserShipsEngineNotices` checks the packages' configuration and the " +
+	"release-snapshot run builds them, and `TestEngineNotices` pins each file"
+
+var hostedBundleMet = "Met on " + engineSourceUploaded + ": the `" + engineSourceTag + "` release holds the bundle (" +
+	thousands(engineSourceBytes) + " bytes), and the digest GitHub shows for it is the SHA-256 recorded in `tools/dev`"
+
+// thousands writes n with a comma between each group of three digits.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
 // offerGate is how SECURITY.md section 8 states where the written offer is enforced (finding 4):
 // check-dist runs after GoReleaser has published, so it can only fail the workflow; the gate before
 // publication is the tag commit's CI.
@@ -450,10 +472,14 @@ func TestSecurityFfmpegScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{releasePrerequisite, releaseNoticeTexts, releaseHostedBundle} {
-		if !strings.Contains(strings.Join(strings.Fields(string(rb)), " "), want) {
+	review := strings.Join(strings.Fields(string(rb)), " ")
+	for _, want := range []string{releasePrerequisite, releaseNoticeTexts, releaseHostedBundle, noticeTextsMet, hostedBundleMet} {
+		if !strings.Contains(review, want) {
 			t.Errorf("REVIEW.md lacks the release prerequisite %q", want)
 		}
+	}
+	if strings.Contains(review, "named prerequisites remain open") {
+		t.Error("REVIEW.md still says the named prerequisites remain open")
 	}
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "SECURITY.md"))
 	if err != nil {
@@ -465,7 +491,7 @@ func TestSecurityFfmpegScript(t *testing.T) {
 		t.Fatal("SECURITY.md has no section 8 before section 9")
 	}
 	sec := strings.Join(strings.Fields(s[i:j]), " ")
-	for _, stale := range []string{"is not yet in the repository", "not yet run", "still go-ffmpreg's own build", "refuses a release"} {
+	for _, stale := range []string{"is not yet in the repository", "not yet run", "still go-ffmpreg's own build", "refuses a release", "Not yet met"} {
 		if strings.Contains(sec, stale) {
 			t.Errorf("SECURITY.md section 8 still says %q", stale)
 		}
@@ -473,7 +499,7 @@ func TestSecurityFfmpegScript(t *testing.T) {
 	for _, want := range []string{
 		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
 		"`ffmpreg-rebuild.yml`", "The embedded module is now this script's build", releasePrerequisite,
-		releaseNoticeTexts, "fails the release workflow", offerGate, releaseHostedBundle,
+		releaseNoticeTexts, "fails the release workflow", offerGate, releaseHostedBundle, noticeTextsMet, hostedBundleMet,
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)

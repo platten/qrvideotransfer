@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
@@ -241,51 +242,94 @@ func archiveMembers(p string, zipped bool) ([]string, error) {
 	}
 }
 
-// archiveMember returns the content, up to 1 MiB, of the first regular file whose base name is base
-// in a tar.gz or zip archive.
-func archiveMember(p string, zipped bool, base string) ([]byte, error) {
-	const limit = 1 << 20
+// archiveMemberLimit is how much of an archive member archiveMember and archiveFiles read.
+const archiveMemberLimit = 1 << 20
+
+// walkArchive calls fn with the name and a reader of each regular file in a tar.gz or zip archive,
+// in order, until fn returns true or an error.
+func walkArchive(p string, zipped bool, fn func(name string, r io.Reader) (bool, error)) error {
 	if zipped {
 		zr, err := zip.OpenReader(p)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		defer func() { _ = zr.Close() }()
 		for _, f := range zr.File {
-			if f.FileInfo().IsDir() || path.Base(f.Name) != base {
+			if f.FileInfo().IsDir() {
 				continue
 			}
 			rc, err := f.Open()
 			if err != nil {
-				return nil, err
+				return err
 			}
-			defer func() { _ = rc.Close() }()
-			return io.ReadAll(io.LimitReader(rc, limit))
+			stop, err := fn(f.Name, rc)
+			_ = rc.Close()
+			if stop || err != nil {
+				return err
+			}
 		}
-		return nil, fmt.Errorf("%s has no %s", p, base)
+		return nil
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = f.Close() }()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return nil, fmt.Errorf("%s has no %s", p, base)
+			return nil
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if h.Typeflag == tar.TypeReg && path.Base(h.Name) == base {
-			return io.ReadAll(io.LimitReader(tr, limit))
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if stop, err := fn(h.Name, tr); stop || err != nil {
+			return err
 		}
 	}
+}
+
+// archiveMember returns the content, up to 1 MiB, of the first regular file whose base name is base
+// in a tar.gz or zip archive.
+func archiveMember(p string, zipped bool, base string) ([]byte, error) {
+	var content []byte
+	found := false
+	err := walkArchive(p, zipped, func(name string, r io.Reader) (bool, error) {
+		if path.Base(name) != base {
+			return false, nil
+		}
+		found = true
+		var err error
+		content, err = io.ReadAll(io.LimitReader(r, archiveMemberLimit))
+		return true, err
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("%s has no %s", p, base)
+	}
+	return content, err
+}
+
+// archiveFiles returns the content, up to 1 MiB each, of the regular files of a tar.gz or zip
+// archive whose names (full paths in the archive) are in names, by name.
+func archiveFiles(p string, zipped bool, names []string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := walkArchive(p, zipped, func(name string, r io.Reader) (bool, error) {
+		if !slices.Contains(names, name) {
+			return false, nil
+		}
+		b, err := io.ReadAll(io.LimitReader(r, archiveMemberLimit))
+		files[name] = b
+		return false, err
+	})
+	return files, err
 }
 
 func fileSHA256(p string) (string, error) {
@@ -299,7 +343,8 @@ func fileSHA256(p string) (string, error) {
 
 // checkDist checks a GoReleaser dist directory: a static binary and an archive (zip on Windows,
 // tar.gz elsewhere, holding the binary, LICENSE, NOTICE with the written offer of the engine's
-// source, and README.md) for each of the five targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
+// source, README.md, and every engine licence notice of engineNotices at its repository path, with
+// the SHA-256 the table records and the same bytes as the repository's copy beside dir) for each of the five targets, and none for another (macOS Intel is not supported); deb, rpm and apk packages for
 // both Linux targets; an SBOM per archive; a checksum file that covers them; the Homebrew cask
 // and the Scoop and winget manifests.
 func checkDist(dir string, checkBin func(path, goos string) error) error {
@@ -392,6 +437,35 @@ func checkDist(dir string, checkBin func(path, goos string) error) error {
 					fail("%s: %v", a.Name, err)
 				} else if !holdsOffer(notice) {
 					fail("%s's NOTICE lacks the written offer of the engine's source", a.Name)
+				}
+			}
+			// The engine's licence notices travel at their repository paths, as the repository holds
+			// them (engineNotices; TestEngineNotices ties those to their pinned sources).
+			var names []string
+			for _, n := range engineNotices {
+				names = append(names, n.file())
+			}
+			got, err := archiveFiles(resolve(a.Path), want == "zip", names)
+			if err != nil {
+				fail("%s: %v", a.Name, err)
+				continue
+			}
+			for _, n := range engineNotices {
+				name := n.file()
+				b, ok := got[name]
+				if !ok {
+					fail("%s lacks %s", a.Name, name)
+					continue
+				}
+				// The table's SHA-256 too, so that check-dist stands on its own even if a step changed
+				// the checkout before GoReleaser ran.
+				if sum := sha256Hex(b); sum != n.sha256 {
+					fail("%s's %s has SHA-256 %s, engineNotices records %s", a.Name, name, sum, n.sha256)
+				}
+				if repo, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+					fail("%s: %v", a.Name, err)
+				} else if !bytes.Equal(b, repo) {
+					fail("%s's %s differs from the repository's", a.Name, name)
 				}
 			}
 		}
