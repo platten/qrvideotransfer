@@ -1404,8 +1404,10 @@ budget-class camera were not filmed and are not verified on real footage.
   `third_party/engine-notices`. Unedited upstream licence and copyright texts under
   `third_party/engine-notices`, each pinned by its SHA-256 in `tools/dev`'s `engineNotices`, are
   shipped as upstream publishes them, e-mail addresses included (zlib's LICENSE names its
-  authors' addresses); no other committed file carries e-mail addresses (`TestEngineNotices`
-  allows an @ only in a row marked for it, and none in NOTICE).
+  authors' addresses); no other committed file may carry one. `TestEngineNotices` enforces this
+  for NOTICE and `third_party/engine-notices` only (an @ only in a row marked for it, none in
+  NOTICE, and no file in the folder that is not on the table); for the rest of the repository it
+  is a rule, which no test checks.
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double
@@ -4482,12 +4484,16 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked by a test. **Done
   (M8's licence-notices pull request).** `third_party/engine-notices` holds 22 files, unchanged
   from their sources, which every archive carries at that path and every Linux package installs
-  in `/usr/share/doc/qrvt/engine-notices` (`.goreleaser.yaml`, `TestGoreleaserShipsEngineNotices`);
-  `check-dist` requires each, byte for byte the repository's copy. `tools/dev`'s `engineNotices`
-  pins each by its SHA-256 (`TestEngineNotices`). Fourteen come from the sources in
-  `tools/ffmpreg/pins` (ffmpeg's LICENSE.md, x264's COPYING, libvpx's and libwebp's LICENSE or
-  COPYING and PATENTS, libaom's LICENSE and PATENTS with its fastfeat and vector code's licences,
-  opus's COPYING, LAME's COPYING and LICENSE, zlib's LICENSE), and the opt-in
+  in `/usr/share/doc/qrvt/engine-notices` (`.goreleaser.yaml`). `check-dist` opens the archives
+  only: it requires each file in every archive, with the SHA-256 `engineNotices` records and the
+  checkout's bytes; the packages are covered by `TestGoreleaserShipsEngineNotices`, which checks
+  their configuration, and by the release-snapshot run, which builds them. `tools/dev`'s
+  `engineNotices` pins each file by its SHA-256 (`TestEngineNotices`). Fourteen come from the
+  sources in `tools/ffmpreg/pins` (ffmpeg's LICENSE.md, x264's COPYING, libvpx's and libwebp's
+  LICENSE or COPYING and PATENTS, libaom's LICENSE and PATENTS, opus's COPYING, LAME's COPYING and
+  LICENSE, zlib's LICENSE, and the licences of libaom's fastfeat and vector code, shipped as a
+  precaution; not found in the module's names: it holds no `aom_fast9_`, `aom_nonmax_` or
+  `aom_vector_` function), and the opt-in
   `TestEngineNoticeSources` (`QRVT_ENGINE_NOTICE_SOURCES`, the source bundle's archives) checks
   each against its pinned archive. Eight are the wasi-sdk-33 runtime's (wasi-libc's three licence
   files, musl's COPYRIGHT, cloudlibc's LICENSE, and LLVM's LICENSE.TXT of compiler-rt, libcxx and
@@ -4499,7 +4505,14 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   reach no real host). ffmpeg's COPYING.GPLv3 is not shipped: the repository's LICENSE is the GPLv3
   text, and NOTICE says so. The AUTHORS files are not shipped (they list contributors' addresses);
   NOTICE names The WebM Project authors and the Alliance for Open Media, as the licences do, and
-  points to each project's AUTHORS file at its pinned version.
+  points to each project's AUTHORS file at its pinned version. **A question for PR 6's delta
+  review, not open work (review N7):** ffmpeg's LICENSE.md says some of its files carry MIT/X11/
+  BSD-style licences, and asks that changes to its three IJG-derived files be documented. NOTICE
+  says the per-file notices are in ffmpeg's source files, which the hosted bundle and the offer
+  cover, and that `libavcodec/jfdctfst.c`, `jfdctint_template.c` and `jrevdct.c` are used
+  unmodified from ffmpeg n5.1.10; `TestNoticeFfmpegFiles` ties that to `ffmpeg.patch`'s file list
+  (configure and files under `fftools` only). Whether the per-file notices should be collected
+  as well is the question.
 - **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
   The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
   action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be

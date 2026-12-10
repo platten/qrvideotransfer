@@ -375,9 +375,10 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   publication, fails the release workflow if a release lacks it. **The licence notice texts (a
   named prerequisite, from the engine-swap review):** no `v*` tag is made before every archive and
   package carries the licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked
-  by a test. Met: every archive and Linux package carries the licence notice texts, `check-dist`
-  requires them, and `TestEngineNotices` and `TestGoreleaserShipsEngineNotices` check them (M8's
-  licence-notices pull request). They are in `third_party/engine-notices`, unchanged from their
+  by a test. Met: every archive and Linux package carries the licence notice texts; `check-dist`
+  requires them in every archive, `TestGoreleaserShipsEngineNotices` checks the packages'
+  configuration and the release-snapshot run builds them, and `TestEngineNotices` pins each file
+  (M8's licence-notices pull request; `check-dist` opens the archives only). They are in `third_party/engine-notices`, unchanged from their
   sources and each pinned by its SHA-256 in `tools/dev`: those of the codec libraries from the
   sources in `tools/ffmpreg/pins`, and those of the wasi-sdk-33 runtime (wasi-libc with musl and
   cloudlibc, compiler-rt, libc++ and libc++abi) from the commits wasi-sdk's `wasi-sdk-33` tag pins
@@ -391,9 +392,9 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   1.12) and a digest of the `tools/ffmpreg` files it holds, a tripwire
   (`TestEngineSourceInputsUnchanged`), outside `tools/ffmpreg`, since recording it there would
   change the bundle; `TestEngineSourceTagFollowsEngine` ties the tag to `EngineSHA256`. Met on
-  2026-12-10: the `engine-source-52c58d29` release holds the bundle, and the digest GitHub shows
-  for it is the SHA-256 recorded in `tools/dev` (292,001,416 bytes). The `v*` tag ruleset must not block `engine-source-*` tags, and release.yml's `v*`
-  trigger does not fire on them (`TestReleaseTriggerSkipsEngineSource`); a `v*` tag still fails at
+  2026-12-10: the `engine-source-52c58d29` release holds the bundle (292,001,416 bytes), and the
+  digest GitHub shows for it is the SHA-256 recorded in `tools/dev`. The `v*` tag ruleset must not
+  block `engine-source-*` tags, and release.yml's `v*` trigger does not fire on them (`TestReleaseTriggerSkipsEngineSource`); a `v*` tag still fails at
   verify if the asset is ever missing or changed. CI on pull requests and main does not call the
   check.
 
