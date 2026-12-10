@@ -46,7 +46,11 @@ emulation.
   module in a container (podman, else docker) and writes `dir/ffmpreg.wasm.gz`, by default in the
   repository's `dist/ffmpreg`. Before it creates anything or looks for a container tool, it refuses
   an output under `internal/video` and an output folder that is a symbolic link; the module is
-  copied out under a temporary name and renamed into place. binaryen is the x86_64 Linux release,
+  copied out under a temporary name and renamed into place. `build_ffmpeg.sh` (vendored, unchanged)
+  compresses with `gzip -9` without `-n`, so `build.sh` decompresses the module and recompresses
+  it with `gzip -9n`: no name, time 0. The reproducible identity of a build is the decompressed
+  module's SHA-256 (`EngineSHA256`); the `.gz` is byte-identical only with the same gzip
+  implementation and version. binaryen is the x86_64 Linux release,
   so every build runs with `--platform linux/amd64`, under emulation on an arm64 host. Compare the
   result with the embedded module:
 

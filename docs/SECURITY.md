@@ -342,7 +342,11 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   compares the SHA-256 it lists for the archive's name with the download (a mismatch fails it):
   binaryen's pin matched on 2026-12-09, a consistency check from the same release rather than an
   independent one. `build.sh` writes to `dist/ffmpreg` by default and refuses, before creating
-  anything, an output under `internal/video` or one that is a symbolic link. A rebuilt module is
+  anything, an output under `internal/video` or one that is a symbolic link. The reproducible
+  identity of a build is the SHA-256 of the decompressed module (`video.EngineSHA256`): the
+  vendored `build_ffmpeg.sh` compresses with `gzip -9` without `-n`, so `build.sh` recompresses
+  its output with `gzip -9n` (no name, time 0), and the `.gz` is byte-identical only when made
+  with the same gzip implementation and version. A rebuilt module is
   compared with the embedded one by `TestCandidateEngine` (`QRVT_ENGINE_CANDIDATE`, run by the
   hand-started `ffmpreg-rebuild.yml` workflow, which only uploads an artifact): the same imports,
   exports and memories (compared as lists) and `-buildconf`; no codec or format list difference

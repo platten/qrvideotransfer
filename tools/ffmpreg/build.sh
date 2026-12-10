@@ -106,9 +106,14 @@ done
 tag=qrvt-ffmpreg-build:latest
 "$docker" build --platform linux/amd64 --no-cache --file="$work/context/Dockerfile" --tag="$tag" "$work/context"
 id=$("$docker" create "$tag")
-part=$(mktemp "$out/.ffmpreg.wasm.gz.XXXXXX")
-"$docker" cp "$id:/build/ffmpreg.gz" "$part"
+"$docker" cp "$id:/build/ffmpreg.gz" "$work/ffmpreg.gz"
 "$docker" rm "$id" >/dev/null
+# The vendored build_ffmpeg.sh compresses with gzip -9 without -n, so its .gz carries a time and a
+# name. Recompress with gzip -9n: no name, time 0. The decompressed module is unchanged, and its
+# SHA-256 is the reproducible identity; the .gz is the same bytes only with the same gzip.
+gzip -dc "$work/ffmpreg.gz" >"$work/ffmpreg.wasm"
+part=$(mktemp "$out/.ffmpreg.wasm.gz.XXXXXX")
+gzip -9n <"$work/ffmpreg.wasm" >"$part"
 mv -f "$part" "$out/ffmpreg.wasm.gz"
 
 if command -v sha256sum >/dev/null 2>&1; then

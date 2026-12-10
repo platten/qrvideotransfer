@@ -1318,7 +1318,11 @@ budget-class camera were not filmed and are not verified on real footage.
   NOTICE lacks the offer, and the owner fulfils a request with `-b`. `build.sh [-o dir] [-s sources]` fetches,
   or checks the sources in `-s`, then builds in a container whose steps after the package install
   have no network; it writes to `dist/ffmpreg` by default and refuses, before creating anything,
-  an output under `internal/video` or a symbolic link. No build script runs wget, curl or git:
+  an output under `internal/video` or a symbolic link. The reproducible identity of a build is the
+  decompressed module's SHA-256 (`video.EngineSHA256`): two builds gave the same module in
+  different `.gz` files, because the vendored `build_ffmpeg.sh` runs `gzip -9` without `-n`, so
+  `build.sh` recompresses its output with `gzip -9n` (no name, time 0); the `.gz` is
+  byte-identical only with the same gzip implementation and version. No build script runs wget, curl or git:
   `ffmpeg.patch` is applied with `patch`, unconfirmed until the first build, which fails unless it
   applies completely. binaryen is the x86_64 release, and the base image is pinned by the digest
   of its linux/amd64 manifest (resolved on 2026-12-10 from the multi-platform index, designer's
