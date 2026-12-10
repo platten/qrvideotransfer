@@ -435,6 +435,44 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 	}
 }
 
+// TestContainerStepSubstitutions: shellcheck does not read the setup-scripts-container job's quoted
+// sh -euc '...' script, so SC2312 cannot check it (M8, CI hygiene review N4). Each command
+// substitution in it must be a plain assignment of its own, var=$(cmd), whose failure sh -e
+// stops on, never inside test, export or another command, where its failure is masked.
+func TestContainerStepSubstitutions(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.Index(s, "\n  setup-scripts-container:\n")
+	if i < 0 {
+		t.Fatal("ci.yml has no setup-scripts-container job")
+	}
+	s = s[i:]
+	j := strings.Index(s, "sh -euc '\n")
+	if j < 0 {
+		t.Fatal("the setup-scripts-container job has no sh -euc '...' script")
+	}
+	s = s[j+len("sh -euc '\n"):]
+	script := s[:strings.Index(s, "\n          '\n")]
+	assign := regexp.MustCompile(`^[a-z_]+=\$\([^$()]*\)$`)
+	n := 0
+	for line := range strings.Lines(script) {
+		line = strings.TrimSpace(line)
+		if !strings.Contains(line, "$(") {
+			continue
+		}
+		n++
+		if !assign.MatchString(line) {
+			t.Errorf("the container script's %q masks a command substitution's failure: assign it first (var=$(cmd))", line)
+		}
+	}
+	if n == 0 {
+		t.Error("the container script has no command substitution: the test reads the wrong text")
+	}
+}
+
 // costRatioTests returns the tests of internal/vision that call geomCostRatio, the hostile
 // cost-ratio tests, sorted.
 func costRatioTests(t *testing.T) []string {
