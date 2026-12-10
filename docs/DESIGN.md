@@ -4752,6 +4752,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
   today). A check that holds for any maximum-likelihood decoder: the re-encoded output must
   correlate with the input soft bits at least as well as the all-zero message's codeword does.
+  **Done in M8's rulings-and-tidies pull request** ("test(conv): FuzzViterbi checks the decoder
+  against the all-zero codeword"): that check is in `FuzzViterbi`. A mutant decoder that ignores
+  the soft bits of any pair whose first is over 100 passed the tail and round-trip checks and was
+  caught by it within a second of fuzzing (correlation 114 against the all-zero codeword's 654).
 - **M8 tidy: the path-depth refusal's text names 64 as a literal (from the same review).**
   `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
   `maxComponents`, so a change of the constant would leave the message wrong; the documented
