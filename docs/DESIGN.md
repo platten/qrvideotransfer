@@ -4630,13 +4630,6 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `--ffmpeg` refused them; use the embedded engine, or an ffmpeg that has those decoders
   (`TestNotOnWhitelistGuidance`; troubleshooting.md quotes it). The embedded engine has both
   decoders, so only a native ffmpeg meets it.
-- **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
-  fix).** Under the race detector the sampler intermittently reported the test process's own peak
-  (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
-  (section 19, M7, "TestSkipPictures' worker memory under the race detector"). First establish
-  which process the sampler read in a failing run (for example by logging the sampled pid's
-  executable and parent beside the figure), then fix the sampler and assert the bound under race
-  again.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
   refuse it at encode before release. **Answered (designer's ruling Q4, M8): yes; portrait frames
@@ -5407,6 +5400,14 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
   320; black and white and four greys only) and 16 (135 x 240): 31 settings. The two odd cases,
   located in colour only, are 1440 x 2560 at cell 4 and 2160 x 3840 at cell 12. Every landscape
   and square setting is located. No diagnosis was made.
+- **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
+  fix).** Under the race detector the sampler intermittently reported the test process's own peak
+  (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
+  (section 19, M7, "TestSkipPictures' worker memory under the race detector"). First establish
+  which process the sampler read in a failing run (for example by logging the sampled pid's
+  executable and parent beside the figure), then fix the sampler and assert the bound under race
+  again.
+  Not investigated before v1 (designer's ruling, PR 4): moved here from M8's open items.
 
 ## 20. Sources
 
