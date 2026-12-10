@@ -1400,7 +1400,12 @@ budget-class camera were not filmed and are not verified on real footage.
   compared, and the written offer covers the module the release embeds; the first two are met
   (2026-12-10). A further named prerequisite (engine-swap review): no `v*` tag before every
   archive and package carries the licence notice texts NOTICE promises, checked by a test (section
-  19, M8 exit checklist).
+  19, M8 exit checklist); met by M8's licence-notices pull request, which ships them from
+  `third_party/engine-notices`. Unedited upstream licence and copyright texts under
+  `third_party/engine-notices`, each pinned by its SHA-256 in `tools/dev`'s `engineNotices`, are
+  shipped as upstream publishes them, e-mail addresses included (zlib's LICENSE names its
+  authors' addresses); no other committed file carries e-mail addresses (`TestEngineNotices`
+  allows an @ only in a row marked for it, and none in NOTICE).
 - **Memory.** Each instance's linear memory is reserved at its limit, 512 MiB for decoding and
   encoding, which is also its ceiling (SECURITY.md section 5): `WithMemoryLimitPages(8192)` with
   `WithMemoryCapacityFromMax`, never grown by reallocation, since otherwise the discarded copies double
@@ -4409,6 +4414,23 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   exists, check each library's licence text against the fetched sources, including whether
   libpng is linked, whether any of libc++ is in the module, and whether opus's DNN model is
   linked (build_opus.sh's configure flags enable none of DRED, deep PLC or OSCE; M8's PR 2c).
+  **Done (M8's licence-notices pull request).** Each library's licence and copyright notices are
+  shipped unchanged from its source (the exit item on the licence notice texts, below). The
+  linking questions, answered from the embedded module's name section (21,592 function names,
+  kept by the build's `wasm-opt --debuginfo`; `internal/video`'s `TestEngineNameSection`, which
+  fails if a new engine changes the answer): **libpng is not linked**, since the module holds no
+  libpng function and its eleven `png_` functions are ffmpeg's own (its PNG decoder, encoder,
+  parser and probe; ffmpeg n5.1.10's configure has no libpng option); **no C++ function is in the
+  module**, with no `_Z` mangled name and no `__cxa_` runtime function, although environ's
+  LDFLAGS put `-lc++` on every link line (NOTICE's libc++ row says "linked by flag; no symbols
+  found"; libaom's and libvpx's C++ files go only into libraries ffmpeg does not link, libyuv into
+  libaom only with `CONFIG_TUNE_BUTTERAUGLI` and `aom_av1_rc` and `libvpxrc` not at all); and
+  **opus's DNN model is not compiled**: opus's `configure.ac` turns DRED and deep PLC off by
+  default, its `Makefile.am` adds the model's sources only under `ENABLE_DEEP_PLC`, `ENABLE_DRED`
+  or `ENABLE_OSCE`, `build_opus.sh` passes none of their flags, and the module holds no function of
+  that code (no `lpcnet_`, `dred_`, `osce_` or `fargan_` name). ffmpeg's LICENSE.md asks
+  a program distributed as an executable to credit the IJG (its libjpeg-derived DCT files), so
+  NOTICE does (`TestNoticeCreditsIJG`).
 - **The source-bundle step in release.yml (designer, M8's PR 2c, option b). Replaced by a written
   offer (owner's answer, 2026-12-09; M8's engine swap).** A release carries no source bundle and
   release.yml has no bundle step. NOTICE, in every archive and package, and each release's notes
@@ -4448,16 +4470,36 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   commit. The `v*` tag ruleset must not block `engine-source-*` tags; release.yml's `v*` trigger
   does not fire on them (`TestReleaseTriggerSkipsEngineSource`). Until the upload, a `v*` tag
   fails at the verify job's `check-engine-source`. A new engine needs a new bundle, tag and offer
-  URL (`TestEngineSourceTagFollowsEngine`).
+  URL (`TestEngineSourceTagFollowsEngine`). **Done (2026-12-10):** the `engine-source-52c58d29`
+  release holds the asset (292,001,416 bytes), and the digest GitHub shows for it is the SHA-256
+  `tools/dev` records.
 - **M8 exit checklist: the offer in the release notes (M8's engine swap, designer's ruling).** The
   M8 release dry run must show the footer, the written offer, in a real snapshot's notes, or say
   plainly that a snapshot cannot show it (release-snapshot runs with `--snapshot`, which publishes
   no release; whether it writes the notes anywhere is not yet established).
 - **M8 exit checklist: the licence notice texts (engine-swap review, finding 3; a release
   prerequisite, SECURITY.md section 8).** No `v*` tag before every archive and package carries the
-  licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked by a test. NOTICE
-  says they will be shipped with the first release that embeds the module; a follow-up pull
-  request adds them and the test.
+  licence notice texts NOTICE promises (BSD, MIT, Zlib and the rest), checked by a test. **Done
+  (M8's licence-notices pull request).** `third_party/engine-notices` holds 22 files, unchanged
+  from their sources, which every archive carries at that path and every Linux package installs
+  in `/usr/share/doc/qrvt/engine-notices` (`.goreleaser.yaml`, `TestGoreleaserShipsEngineNotices`);
+  `check-dist` requires each, byte for byte the repository's copy. `tools/dev`'s `engineNotices`
+  pins each by its SHA-256 (`TestEngineNotices`). Fourteen come from the sources in
+  `tools/ffmpreg/pins` (ffmpeg's LICENSE.md, x264's COPYING, libvpx's and libwebp's LICENSE or
+  COPYING and PATENTS, libaom's LICENSE and PATENTS with its fastfeat and vector code's licences,
+  opus's COPYING, LAME's COPYING and LICENSE, zlib's LICENSE), and the opt-in
+  `TestEngineNoticeSources` (`QRVT_ENGINE_NOTICE_SOURCES`, the source bundle's archives) checks
+  each against its pinned archive. Eight are the wasi-sdk-33 runtime's (wasi-libc's three licence
+  files, musl's COPYRIGHT, cloudlibc's LICENSE, and LLVM's LICENSE.TXT of compiler-rt, libcxx and
+  libcxxabi), at the commits wasi-sdk's `wasi-sdk-33` tag pins as its `src/wasi-libc` and
+  `src/llvm-project` submodules (wasi-libc `161b3195…`, llvm-project `4434dabb…`, read from
+  GitHub's record of that tag, not from the build image; the SHA-256 pins each file either way),
+  fetched once by the new `fetch-notice` task (https only, raw.githubusercontent.com only, a full
+  commit, no redirect, 1 MiB at most; `TestCheckNoticeURL`, `TestFetchNoticeCapAndRedirect`, which
+  reach no real host). ffmpeg's COPYING.GPLv3 is not shipped: the repository's LICENSE is the GPLv3
+  text, and NOTICE says so. The AUTHORS files are not shipped (they list contributors' addresses);
+  NOTICE names The WebM Project authors and the Alliance for Open Media, as the licences do, and
+  points to each project's AUTHORS file at its pinned version.
 - **release-please's job-level write grants (from PR 2c's review addendum, A7; a question).**
   The release-please job widens to `contents`, `issues` and `pull-requests: write` while its
   action is given `RELEASE_PLEASE_TOKEN`; with an explicit token those `GITHUB_TOKEN` scopes may be
