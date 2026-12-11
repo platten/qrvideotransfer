@@ -5327,8 +5327,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
        `run "/usr/bin/xattr"` with literal arguments and `must_succeed: false`, because that stanza
        takes no arbitrary Ruby; its syntax is checked against Homebrew's documentation and
        GoReleaser's own golden test, but the cask has not been installed with brew on a Mac, so
-       whether Homebrew's step sandbox lets xattr change the staged binary is unverified until the
-       owner tries the first published cask. Release
+       whether brew accepts and runs the `postflight_steps` step at all (including `must_succeed:`),
+       and whether its sandbox lets xattr change the staged binary, is unverified until the owner
+       tries the first published cask. If brew does not accept the stanza, `brew install --cask qrvt`
+       fails on every platform, Linux included, until the cask is fixed. Release
        candidates are included: with `skip_upload` unchanged, rc tags also update the cask once the
        token is set, so tap users get a release candidate as the current version until v1.0.0
        exists.

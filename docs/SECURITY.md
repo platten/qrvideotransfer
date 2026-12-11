@@ -283,13 +283,17 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   nothing else. The step uses Homebrew's own postflight step calls, `on_macos` and `run` with
   literal arguments and `must_succeed: false` (xattr exits non-zero when the attribute is absent,
   which must not abort the install), not arbitrary Ruby, which that stanza does not take. The macOS
-  builds are not yet signed or notarised, so Gatekeeper would otherwise block the binary. Once the
+  builds are not yet signed or notarised, so Gatekeeper would otherwise block the binary. Removing
+  the attribute skips Gatekeeper's assessment of qrvt, so on macOS the binary's integrity then
+  rests on the cask's sha256, the release checksums and the cosign signature. Once the
   macOS builds are signed and notarised, the hook is removed: `TestGoreleaserCaskQuarantineHook` in
   `tools/dev` checks the hook's exact form while macOS signing can be off, and fails, asking for the
   hook's removal, once notarisation is mandatory. The hook's syntax is checked against Homebrew's
   documentation and GoReleaser's own golden test, but the cask has not been installed with brew on
-  a Mac: whether Homebrew's step sandbox lets xattr change the staged binary is unverified until
-  the owner tries the first published cask.
+  a Mac: whether brew accepts and runs the `postflight_steps` step at all (including
+  `must_succeed:`), and whether its sandbox lets xattr change the staged binary, is unverified until
+  the owner tries the first published cask. If brew does not accept the stanza,
+  `brew install --cask qrvt` fails on every platform, Linux included, until the cask is fixed.
 - **Who signs a release** (M8, R6 F13). The cosign signature is keyless: its certificate names
   the workflow that signed and the ref it ran from, issued to GitHub Actions' OIDC identity. Only
   release.yml signs, and only for a pushed tag, so the identity has one form, release.yml at that
