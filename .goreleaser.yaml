@@ -196,7 +196,7 @@ homebrew_casks:
   - name: qrvt
     repository:
       owner: platten
-      name: homebrew-tap
+      name: homebrew-cask
       token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
     directory: Casks
     homepage: https://github.com/platten/qrvideotransfer
