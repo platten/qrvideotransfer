@@ -435,6 +435,38 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 	}
 }
 
+// TestGoVersionPinnedAlike: every Go version of goVersion's minor series written in a workflow or a
+// setup script (GO_VERSION, the version checks, the Windows install path, the setup scripts' own
+// pins) is goVersion, so that a Go bump cannot leave one behind (M8's Go 1.27.5 bump).
+func TestGoVersionPinnedAlike(t *testing.T) {
+	want := strings.TrimPrefix(goVersion, "go")
+	minor := want[:strings.LastIndex(want, ".")+1]
+	re := regexp.MustCompile(regexp.QuoteMeta(minor) + `[0-9]+`)
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no workflows: %v", err)
+	}
+	files = append(files, filepath.Join("..", "..", "scripts", "setup.sh"), filepath.Join("..", "..", "scripts", "setup.ps1"))
+	n := 0
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, l := range strings.Split(string(b), "\n") {
+			for _, v := range re.FindAllString(l, -1) {
+				n++
+				if v != want {
+					t.Errorf("%s:%d: Go %s, want %s (goVersion)", filepath.Base(f), i+1, v, want)
+				}
+			}
+		}
+	}
+	if n == 0 {
+		t.Errorf("no Go %sN in the workflows or setup scripts: the test reads the wrong text", minor)
+	}
+}
+
 // TestContainerStepSubstitutions: shellcheck does not read the setup-scripts-container job's quoted
 // sh -euc '...' script, so SC2312 cannot check it (M8, CI hygiene review N4). Each command
 // substitution in it must be a plain assignment of its own, var=$(cmd), whose failure sh -e
