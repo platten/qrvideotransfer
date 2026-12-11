@@ -196,13 +196,19 @@ homebrew_casks:
   - name: qrvt
     repository:
       owner: platten
-      name: homebrew-tap
+      name: homebrew-cask
       token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
     directory: Casks
     homepage: https://github.com/platten/qrvideotransfer
     description: Transfers files through a looping on-screen video filmed with a phone
     license: GPL-3.0-or-later
     binaries: [qrvt]
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/qrvt"], must_succeed: false
+          end
     skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
 
 scoops:

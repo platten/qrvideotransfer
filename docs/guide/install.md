@@ -13,12 +13,30 @@ macOS on Intel is not supported.
 ## Release packages
 
 **No release has been published yet.** There are no downloadable archives, no system packages and
-no package-manager entries today, so this guide gives no install commands for them. Until the first
-release, build qrvt from source as below.
+no package-manager entries today. Until the first release, build qrvt from source as below.
 
-<!-- OWNER: Homebrew tap name -->
-Release packages for the package managers are planned for the first release; this page will name
-them once they exist.
+Release packages for the other package managers are planned for the first release; this page will
+name them once they exist.
+
+### Homebrew
+
+From the first release published after the Homebrew tap's upload token is set (not before), qrvt
+is a Homebrew cask in the tap `platten/cask`, for macOS (Apple silicon) and Linux (amd64 and
+arm64):
+
+```sh
+brew tap platten/cask
+brew install --cask qrvt
+```
+
+`brew install --cask platten/cask/qrvt` does the same in one command.
+
+Release candidates (rc tags) also update the cask, so until v1.0.0 exists the tap's current
+version is a release candidate.
+
+**macOS note.** On macOS the cask removes the quarantine flag from qrvt after installing it
+(`/usr/bin/xattr -dr com.apple.quarantine` on the qrvt binary only), because the macOS builds are
+not yet signed or notarised. This step has not yet been tried with brew on a Mac.
 
 ## Building from source
 

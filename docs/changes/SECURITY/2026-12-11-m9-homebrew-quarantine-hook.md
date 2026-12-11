@@ -1,0 +1,1 @@
+Section 8: a new entry for the Homebrew cask's quarantine hook (the owner's decision of 2026-12-11): on macOS the cask removes com.apple.quarantine from the installed qrvt binary only, because the macOS builds are not yet signed or notarised; the hook is removed once they are, and TestGoreleaserCaskQuarantineHook says so.

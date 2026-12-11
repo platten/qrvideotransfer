@@ -5311,10 +5311,29 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
      (section 17).
   3. A `v*` tag ruleset that lets release-please's token create tags and does not block
      `engine-source-*` tags.
-  4. The tap repositories and their tokens, as `.goreleaser.yaml` names them: `platten/homebrew-tap`
+  4. The tap repositories and their tokens, as `.goreleaser.yaml` names them: `platten/homebrew-cask`
      (`HOMEBREW_TAP_TOKEN`), `platten/scoop-bucket` (`SCOOP_BUCKET_TOKEN`) and `platten/winget-pkgs`,
      a fork for pull requests to `microsoft/winget-pkgs` (`WINGET_TOKEN`). A channel whose token is
      absent is not uploaded.
+     - *Homebrew (designer's ruling).* The tap is the existing `platten/homebrew-cask` (its casks in
+       `Casks`), which users add with `brew tap platten/cask`. `HOMEBREW_TAP_TOKEN` is an environment
+       secret on the `release` environment: a fine-grained personal access token for
+       `platten/homebrew-cask` only, with Contents read and write. The cask covers macOS (arm64) and
+       Linux (amd64 and arm64). The owner decided two questions on 2026-12-11. The quarantine hook
+       is on: on macOS the cask removes the quarantine attribute from the installed qrvt binary and
+       nothing else, while the macOS builds are not signed or notarised (SECURITY.md section 8;
+       `TestGoreleaserCaskQuarantineHook` asks for its removal once notarisation is mandatory). The
+       hook is written in Homebrew's postflight step calls, `on_macos do` and
+       `run "/usr/bin/xattr"` with literal arguments and `must_succeed: false`, because that stanza
+       takes no arbitrary Ruby; its syntax is checked against Homebrew's documentation and
+       GoReleaser's own golden test, but the cask has not been installed with brew on a Mac, so
+       whether brew accepts and runs the `postflight_steps` step at all (including `must_succeed:`),
+       and whether its sandbox lets xattr change the staged binary, is unverified until the owner
+       tries the first published cask. If brew does not accept the stanza, `brew install --cask qrvt`
+       fails on every platform, Linux included, until the cask is fixed. Release
+       candidates are included: with `skip_upload` unchanged, rc tags also update the cask once the
+       token is set, so tap users get a release candidate as the current version until v1.0.0
+       exists.
   5. The signing secrets, if wanted: `WINDOWS_SIGN_PFX_BASE64` and `WINDOWS_SIGN_PASSWORD` for
      Windows; `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`,
      `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` for macOS. A channel with none of its secrets is
