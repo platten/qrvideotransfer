@@ -96,12 +96,20 @@ func TestCaskTap(t *testing.T) {
 
 // quarantineHookBody is the cask's post-install hook, as .goreleaser.yaml's install_steps holds it
 // (10 spaces in): on macOS only, xattr -dr removes com.apple.quarantine from the installed qrvt
-// binary and nothing else (the owner's decision of 2026-12-11; SECURITY.md section 8).
+// binary and nothing else (the owner's decision of 2026-12-11; SECURITY.md section 8). GoReleaser
+// puts install_steps into the cask's postflight stanza, which takes only Homebrew's step calls
+// (on_macos, run) with literal arguments, not arbitrary Ruby; it renders {{ .StagedPath }} as
+// Homebrew's {{staged_path}}. must_succeed: false because xattr -d exits non-zero when the
+// attribute is absent, which must not abort the install.
 var quarantineHookBody = []string{
-	"if OS.mac?",
-	`  system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/qrvt"]`,
+	"on_macos do",
+	`  run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/qrvt"], must_succeed: false`,
 	"end",
 }
+
+// rawRuby lists Ruby forms that the postflight stanza does not take: the hook must use Homebrew's
+// step calls only.
+var rawRuby = []string{"system_command", "OS.mac?", "#{"}
 
 // caskBlock returns the homebrew_casks block of .goreleaser.yaml's text, up to the next top-level
 // key, or "".
@@ -117,8 +125,9 @@ func caskBlock(yaml string) string {
 }
 
 // caskQuarantineHook checks that the homebrew_casks entry has hooks.post.install_steps, a literal
-// block whose lines are exactly quarantineHookBody: guarded by `if OS.mac?`, one system_command
-// running /usr/bin/xattr with -dr, com.apple.quarantine and the one path #{staged_path}/qrvt.
+// block whose lines are exactly quarantineHookBody: guarded by `on_macos do`, one run of
+// /usr/bin/xattr with -dr, com.apple.quarantine and the one path {{ .StagedPath }}/qrvt, with
+// must_succeed: false, and no raw Ruby.
 func caskQuarantineHook(yaml string) error {
 	_, rest, ok := strings.Cut(caskBlock(yaml), "\n    hooks:\n      post:\n        install_steps: |\n")
 	if !ok {
@@ -133,13 +142,18 @@ func caskQuarantineHook(yaml string) error {
 		body = append(body, s)
 	}
 	var errs []error
-	if len(body) == 0 || body[0] != "if OS.mac?" || body[len(body)-1] != "end" {
-		errs = append(errs, errors.New("install_steps is not guarded by `if OS.mac?` ... `end`"))
+	for _, r := range rawRuby {
+		if strings.Contains(strings.Join(body, "\n"), r) {
+			errs = append(errs, fmt.Errorf("install_steps holds raw Ruby (%s), which Homebrew's postflight stanza does not take", r))
+		}
+	}
+	if len(body) == 0 || body[0] != quarantineHookBody[0] || body[len(body)-1] != "end" {
+		errs = append(errs, errors.New("install_steps is not guarded by `on_macos do` ... `end`"))
 	}
 	if len(body) != len(quarantineHookBody) {
 		errs = append(errs, fmt.Errorf("install_steps has %d lines, want %d: one xattr command and nothing else", len(body), len(quarantineHookBody)))
 	} else if body[1] != quarantineHookBody[1] {
-		errs = append(errs, fmt.Errorf("install_steps runs %q, want %q: /usr/bin/xattr -dr com.apple.quarantine on #{staged_path}/qrvt only", strings.TrimSpace(body[1]), strings.TrimSpace(quarantineHookBody[1])))
+		errs = append(errs, fmt.Errorf("install_steps runs %q, want %q: /usr/bin/xattr -dr com.apple.quarantine on {{ .StagedPath }}/qrvt only, must_succeed: false", strings.TrimSpace(body[1]), strings.TrimSpace(quarantineHookBody[1])))
 	}
 	return errors.Join(errs...)
 }
@@ -153,8 +167,9 @@ func macSigningOptional(yaml string) bool {
 		strings.Contains(yaml, "notarize:\n  macos:\n    - enabled: '{{ isEnvSet \"SIGN_MACOS\" }}'\n")
 }
 
-// TestCaskQuarantineHook: caskQuarantineHook accepts the hook and refuses a missing hook, a missing
-// guard, another path, a glob, another attribute, another program and an extra command.
+// TestCaskQuarantineHook: caskQuarantineHook accepts the hook and refuses a missing hook, a hook
+// outside the entry, a missing guard, another path, a glob, two paths, another attribute, another
+// program, an extra command, a missing must_succeed: false and raw Ruby.
 func TestCaskQuarantineHook(t *testing.T) {
 	good := "x: 1\nhomebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\n    hooks:\n      post:\n        install_steps: |\n" +
 		"          " + strings.Join(quarantineHookBody, "\n          ") + "\n    skip_upload: x\n\nscoops:\n"
@@ -164,13 +179,17 @@ func TestCaskQuarantineHook(t *testing.T) {
 	for name, c := range map[string]struct{ old, new, want string }{
 		"no hook":    {"    hooks:\n", "    hookz:\n", "no hooks.post.install_steps"},
 		"outside":    {"homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\n", "homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\nother:\n", "no hooks.post.install_steps"},
-		"no guard":   {"if OS.mac?", "if true", "if OS.mac?"},
-		"other path": {"#{staged_path}/qrvt", "#{staged_path}", "on #{staged_path}/qrvt only"},
-		"glob":       {"#{staged_path}/qrvt", "#{staged_path}/*", "on #{staged_path}/qrvt only"},
-		"two paths":  {`"#{staged_path}/qrvt"]`, `"#{staged_path}/qrvt", "/usr/local"]`, "on #{staged_path}/qrvt only"},
-		"attribute":  {"com.apple.quarantine", "com.apple.provenance", "on #{staged_path}/qrvt only"},
-		"program":    {"/usr/bin/xattr", "xattr", "on #{staged_path}/qrvt only"},
-		"extra line": {"\n          end", "\n          system_command \"/bin/rm\"\n          end", "nothing else"},
+		"no guard":       {"on_macos do", "on_linux do", "`on_macos do`"},
+		"other path":     {"{{ .StagedPath }}/qrvt", "{{ .StagedPath }}", "on {{ .StagedPath }}/qrvt only"},
+		"glob":           {"{{ .StagedPath }}/qrvt", "{{ .StagedPath }}/*", "on {{ .StagedPath }}/qrvt only"},
+		"two paths":      {`"{{ .StagedPath }}/qrvt"]`, `"{{ .StagedPath }}/qrvt", "/usr/local"]`, "on {{ .StagedPath }}/qrvt only"},
+		"attribute":      {"com.apple.quarantine", "com.apple.provenance", "on {{ .StagedPath }}/qrvt only"},
+		"program":        {`run "/usr/bin/xattr"`, `run "xattr"`, "on {{ .StagedPath }}/qrvt only"},
+		"extra line":     {"\n          end", "\n            run \"/bin/rm\"\n          end", "nothing else"},
+		"must_succeed":   {", must_succeed: false", "", "must_succeed: false"},
+		"system_command": {`run "/usr/bin/xattr"`, `system_command "/usr/bin/xattr"`, "raw Ruby (system_command)"},
+		"OS.mac?":        {"on_macos do", "if OS.mac?", "raw Ruby (OS.mac?)"},
+		"interpolation":  {"{{ .StagedPath }}/qrvt", "#{staged_path}/qrvt", "raw Ruby (#{)"},
 	} {
 		bad := strings.Replace(good, c.old, c.new, 1)
 		if bad == good {
