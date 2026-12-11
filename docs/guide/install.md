@@ -31,8 +31,11 @@ brew install --cask qrvt
 
 `brew install --cask platten/cask/qrvt` does the same in one command.
 
-**macOS note.** The macOS binaries are not yet signed or notarised. What that means for installing
-qrvt with Homebrew on macOS is still to be decided, and a note on it will follow here.
+Release candidates (rc tags) also update the cask, so until v1.0.0 exists the tap's current
+version is a release candidate.
+
+**macOS note.** On macOS the cask removes the quarantine flag from qrvt after installing it, because
+the macOS builds are not yet signed or notarised.
 
 ## Building from source
 

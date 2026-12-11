@@ -277,6 +277,13 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   signing-mode`, turns Windows signing on only with both of its secrets and macOS signing only
   with all five of its, and fails the release on a partial set, naming the missing secrets and
   never a value; later steps and GoReleaser (`SIGN_WINDOWS`, `SIGN_MACOS`) read its outputs.
+- **The Homebrew cask's quarantine hook** (the owner's decision of 2026-12-11). The cask that
+  GoReleaser writes to the owner's tap, `platten/homebrew-cask`, has a post-install step that, on
+  macOS only, runs `/usr/bin/xattr -dr com.apple.quarantine` on the installed qrvt binary and on
+  nothing else. The macOS builds are not yet signed or notarised, so Gatekeeper would otherwise
+  block the binary. Once the macOS builds are signed and notarised, the hook is removed:
+  `TestGoreleaserCaskQuarantineHook` in `tools/dev` checks the hook's exact command while macOS
+  signing can be off, and fails, asking for the hook's removal, once notarisation is mandatory.
 - **Who signs a release** (M8, R6 F13). The cosign signature is keyless: its certificate names
   the workflow that signed and the ref it ran from, issued to GitHub Actions' OIDC identity. Only
   release.yml signs, and only for a pushed tag, so the identity has one form, release.yml at that

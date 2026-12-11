@@ -5319,10 +5319,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
        `Casks`), which users add with `brew tap platten/cask`. `HOMEBREW_TAP_TOKEN` is an environment
        secret on the `release` environment: a fine-grained personal access token for
        `platten/homebrew-cask` only, with Contents read and write. The cask covers macOS (arm64) and
-       Linux (amd64 and arm64). Two questions are with the owner: whether the cask removes macOS's
-       quarantine attribute (a postflight hook; none today), and whether prerelease tags update the
-       tap (`skip_upload` is unchanged). `docs/guide/install.md` keeps its macOS note apart, so that
-       either answer is a small edit.
+       Linux (amd64 and arm64). The owner decided two questions on 2026-12-11. The quarantine hook
+       is on: on macOS the cask removes the quarantine attribute from the installed qrvt binary and
+       nothing else, while the macOS builds are not signed or notarised (SECURITY.md section 8;
+       `TestGoreleaserCaskQuarantineHook` asks for its removal once notarisation is mandatory). Release
+       candidates are included: with `skip_upload` unchanged, rc tags also update the cask once the
+       token is set, so tap users get a release candidate as the current version until v1.0.0
+       exists.
   5. The signing secrets, if wanted: `WINDOWS_SIGN_PFX_BASE64` and `WINDOWS_SIGN_PASSWORD` for
      Windows; `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`,
      `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` for macOS. A channel with none of its secrets is
