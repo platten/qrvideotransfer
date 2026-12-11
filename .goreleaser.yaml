@@ -203,6 +203,12 @@ homebrew_casks:
     description: Transfers files through a looping on-screen video filmed with a phone
     license: GPL-3.0-or-later
     binaries: [qrvt]
+    hooks:
+      post:
+        install_steps: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/qrvt"]
+          end
     skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
 
 scoops:
