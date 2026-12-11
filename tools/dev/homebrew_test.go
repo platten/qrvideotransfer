@@ -94,6 +94,121 @@ func TestCaskTap(t *testing.T) {
 	}
 }
 
+// quarantineHookBody is the cask's post-install hook, as .goreleaser.yaml's install_steps holds it
+// (10 spaces in): on macOS only, xattr -dr removes com.apple.quarantine from the installed qrvt
+// binary and nothing else (the owner's decision of 2026-12-11; SECURITY.md section 8).
+var quarantineHookBody = []string{
+	"if OS.mac?",
+	`  system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/qrvt"]`,
+	"end",
+}
+
+// caskBlock returns the homebrew_casks block of .goreleaser.yaml's text, up to the next top-level
+// key, or "".
+func caskBlock(yaml string) string {
+	_, rest, ok := strings.Cut(yaml, "\nhomebrew_casks:\n")
+	if !ok {
+		return ""
+	}
+	if i := regexp.MustCompile(`(?m)^[^\s#]`).FindStringIndex(rest); i != nil {
+		rest = rest[:i[0]]
+	}
+	return rest
+}
+
+// caskQuarantineHook checks that the homebrew_casks entry has hooks.post.install_steps, a literal
+// block whose lines are exactly quarantineHookBody: guarded by `if OS.mac?`, one system_command
+// running /usr/bin/xattr with -dr, com.apple.quarantine and the one path #{staged_path}/qrvt.
+func caskQuarantineHook(yaml string) error {
+	_, rest, ok := strings.Cut(caskBlock(yaml), "\n    hooks:\n      post:\n        install_steps: |\n")
+	if !ok {
+		return errors.New("the homebrew_casks entry has no hooks.post.install_steps literal block")
+	}
+	var body []string
+	for _, l := range strings.Split(rest, "\n") {
+		s, ok := strings.CutPrefix(l, "          ")
+		if !ok {
+			break
+		}
+		body = append(body, s)
+	}
+	var errs []error
+	if len(body) == 0 || body[0] != "if OS.mac?" || body[len(body)-1] != "end" {
+		errs = append(errs, errors.New("install_steps is not guarded by `if OS.mac?` ... `end`"))
+	}
+	if len(body) != len(quarantineHookBody) {
+		errs = append(errs, fmt.Errorf("install_steps has %d lines, want %d: one xattr command and nothing else", len(body), len(quarantineHookBody)))
+	} else if body[1] != quarantineHookBody[1] {
+		errs = append(errs, fmt.Errorf("install_steps runs %q, want %q: /usr/bin/xattr -dr com.apple.quarantine on #{staged_path}/qrvt only", strings.TrimSpace(body[1]), strings.TrimSpace(quarantineHookBody[1])))
+	}
+	return errors.Join(errs...)
+}
+
+// macSigningOptional reports whether a release can be made with macOS signing off: signing-mode
+// gives macos=off with no secrets, and .goreleaser.yaml's notarize.macos is enabled only on
+// SIGN_MACOS.
+func macSigningOptional(yaml string) bool {
+	_, macos, err := signingMode(map[string]string{})
+	return err == nil && macos == "off" &&
+		strings.Contains(yaml, "notarize:\n  macos:\n    - enabled: '{{ isEnvSet \"SIGN_MACOS\" }}'\n")
+}
+
+// TestCaskQuarantineHook: caskQuarantineHook accepts the hook and refuses a missing hook, a missing
+// guard, another path, a glob, another attribute, another program and an extra command.
+func TestCaskQuarantineHook(t *testing.T) {
+	good := "x: 1\nhomebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\n    hooks:\n      post:\n        install_steps: |\n" +
+		"          " + strings.Join(quarantineHookBody, "\n          ") + "\n    skip_upload: x\n\nscoops:\n"
+	if err := caskQuarantineHook(good); err != nil {
+		t.Fatalf("the hook: %v", err)
+	}
+	for name, c := range map[string]struct{ old, new, want string }{
+		"no hook":    {"    hooks:\n", "    hookz:\n", "no hooks.post.install_steps"},
+		"outside":    {"homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\n", "homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\nother:\n", "no hooks.post.install_steps"},
+		"no guard":   {"if OS.mac?", "if true", "if OS.mac?"},
+		"other path": {"#{staged_path}/qrvt", "#{staged_path}", "on #{staged_path}/qrvt only"},
+		"glob":       {"#{staged_path}/qrvt", "#{staged_path}/*", "on #{staged_path}/qrvt only"},
+		"two paths":  {`"#{staged_path}/qrvt"]`, `"#{staged_path}/qrvt", "/usr/local"]`, "on #{staged_path}/qrvt only"},
+		"attribute":  {"com.apple.quarantine", "com.apple.provenance", "on #{staged_path}/qrvt only"},
+		"program":    {"/usr/bin/xattr", "xattr", "on #{staged_path}/qrvt only"},
+		"extra line": {"\n          end", "\n          system_command \"/bin/rm\"\n          end", "nothing else"},
+	} {
+		bad := strings.Replace(good, c.old, c.new, 1)
+		if bad == good {
+			t.Fatalf("%s: %q is not in the configuration", name, c.old)
+		}
+		if err := caskQuarantineHook(bad); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want an error containing %q", name, err, c.want)
+		}
+	}
+	optional := "notarize:\n  macos:\n    - enabled: '{{ isEnvSet \"SIGN_MACOS\" }}'\n      sign:\n"
+	if !macSigningOptional(optional) {
+		t.Error("macSigningOptional: notarisation enabled on SIGN_MACOS is optional")
+	}
+	if macSigningOptional(strings.Replace(optional, `'{{ isEnvSet "SIGN_MACOS" }}'`, "true", 1)) {
+		t.Error("macSigningOptional: notarisation always enabled is mandatory")
+	}
+}
+
+// TestGoreleaserCaskQuarantineHook: while macOS signing can be off, the cask removes the quarantine
+// attribute from qrvt on macOS (the owner's decision of 2026-12-11). This is a tripwire: once
+// notarisation is made mandatory, the hook must go, and this test fails until it does.
+func TestGoreleaserCaskQuarantineHook(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml := strings.ReplaceAll(string(b), "\r\n", "\n")
+	hookErr := caskQuarantineHook(yaml)
+	switch optional := macSigningOptional(yaml); {
+	case optional && hookErr != nil:
+		t.Errorf("macOS signing can be off, so the Homebrew cask must remove the quarantine attribute "+
+			"from qrvt (remove the hook once notarisation is made mandatory): %v", hookErr)
+	case !optional && strings.Contains(caskBlock(yaml), "com.apple.quarantine"):
+		t.Error("macOS signing and notarisation are no longer optional: remove the cask's quarantine hook " +
+			"now that notarisation is mandatory (SECURITY.md section 8), and this tripwire with it")
+	}
+}
+
 // TestGuideNamesCaskTap: docs/guide/install.md's Homebrew commands name the repository that
 // .goreleaser.yaml's homebrew_casks entry uploads to.
 func TestGuideNamesCaskTap(t *testing.T) {
