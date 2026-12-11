@@ -383,7 +383,8 @@ func TestNightlyLongSecurityStep(t *testing.T) {
 // TestNightlyLongSecurityStepRuns runs the long-security step's script, read from nightly.yml,
 // under bash -e as the runner does, with a fake go first on PATH that prints a canned log and
 // exits with a given status: a subtest's skip, seven passes, or a failing go test must fail the
-// step, and eight clean passes must pass it.
+// step, and eight clean passes must pass it. The script runs under a minimal, explicit environment
+// (PATH, RUNNER_TEMP and the fake's two variables), not the developer's (M8).
 func TestNightlyLongSecurityStepRuns(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if runtime.GOOS == "windows" || err != nil {
@@ -401,6 +402,9 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\ncat \"$FAKE_LOG\"\nexit \"$FAKE_STATUS\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The script runs under a minimal, explicit environment, not the developer's: an exported status
+	// would otherwise change its ${status:-0} and fail the clean case (M8).
+	t.Setenv("status", "1")
 	pass := strings.Repeat("--- PASS: TestX (1.00s)\n", 8)
 	for _, c := range []struct {
 		name, log, status string
@@ -412,15 +416,101 @@ func TestNightlyLongSecurityStepRuns(t *testing.T) {
 		{"clean", pass + "ok  \tx\t1s\n", "0", true},
 	} {
 		log := filepath.Join(dir, c.name+".txt")
-		if err := os.WriteFile(log, []byte(c.log), 0o644); err != nil {
+		// A line the step's grep drops, as a panic's goroutine dump or a -timeout's list of running
+		// tests is: a failing step prints the whole log, so it must appear (M8).
+		const dropped = "goroutine 1 [running]:"
+		if err := os.WriteFile(log, []byte(dropped+"\n"+c.log), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-			"RUNNER_TEMP="+dir, "FAKE_LOG="+log, "FAKE_STATUS="+c.status)
-		if out, err := cmd.CombinedOutput(); (err == nil) != c.ok {
+		cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"RUNNER_TEMP=" + dir, "FAKE_LOG=" + log, "FAKE_STATUS=" + c.status}
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != c.ok {
 			t.Errorf("%s: the step's exit error %v, want success %v:\n%s", c.name, err, c.ok, out)
 		}
+		if !c.ok && !strings.Contains(string(out), dropped) {
+			t.Errorf("%s: the failing step did not print the whole log (no %q):\n%s", c.name, dropped, out)
+		}
+	}
+}
+
+// TestGoVersionPinnedAlike: every Go version of goVersion's minor series written in a workflow or a
+// setup script (GO_VERSION, the version checks, the Windows install path, the setup scripts' own
+// pins) is goVersion, so that a Go bump cannot leave one behind (M8's Go 1.27.5 bump).
+func TestGoVersionPinnedAlike(t *testing.T) {
+	want := strings.TrimPrefix(goVersion, "go")
+	minor := want[:strings.LastIndex(want, ".")+1]
+	re := regexp.MustCompile(regexp.QuoteMeta(minor) + `[0-9]+`)
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no workflows: %v", err)
+	}
+	files = append(files, filepath.Join("..", "..", "scripts", "setup.sh"), filepath.Join("..", "..", "scripts", "setup.ps1"))
+	n := 0
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, l := range strings.Split(string(b), "\n") {
+			for _, v := range re.FindAllString(l, -1) {
+				n++
+				if v != want {
+					t.Errorf("%s:%d: Go %s, want %s (goVersion)", filepath.Base(f), i+1, v, want)
+				}
+			}
+		}
+	}
+	if n == 0 {
+		t.Errorf("no Go %sN in the workflows or setup scripts: the test reads the wrong text", minor)
+	}
+}
+
+// TestContainerStepSubstitutions: shellcheck does not read the setup-scripts-container job's quoted
+// sh -euc '...' script, so SC2312 cannot check it (M8, CI hygiene review N4). Each command
+// substitution in it must be a plain assignment of its own, var=$(cmd), whose failure sh -e
+// stops on, never inside test, export or another command, where its failure is masked; a backtick
+// substitution is refused outright (review finding 6).
+func TestContainerStepSubstitutions(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.Index(s, "\n  setup-scripts-container:\n")
+	if i < 0 {
+		t.Fatal("ci.yml has no setup-scripts-container job")
+	}
+	s = s[i:]
+	j := strings.Index(s, "sh -euc '\n")
+	if j < 0 {
+		t.Fatal("the setup-scripts-container job has no sh -euc '...' script")
+	}
+	s = s[j+len("sh -euc '\n"):]
+	k := strings.Index(s, "\n          '\n")
+	if k < 0 {
+		t.Fatal("the setup-scripts-container job's sh -euc script has no closing quote on a line of its own, indented 10")
+	}
+	script := s[:k]
+	assign := regexp.MustCompile(`^[a-z_]+=\$\([^$()` + "`" + `]*\)$`)
+	n := 0
+	for line := range strings.Lines(script) {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "`") {
+			t.Errorf("the container script's %q uses a backtick command substitution: use var=$(cmd) on a line of its own", line)
+			continue
+		}
+		if !strings.Contains(line, "$(") {
+			continue
+		}
+		n++
+		if !assign.MatchString(line) {
+			t.Errorf("the container script's %q masks a command substitution's failure: assign it first (var=$(cmd))", line)
+		}
+	}
+	if n == 0 {
+		t.Error("the container script has no command substitution: the test reads the wrong text")
 	}
 }
 

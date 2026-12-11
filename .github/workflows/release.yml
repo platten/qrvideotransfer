@@ -43,7 +43,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false # a release builds from a clean cache
 
       # The trigger's v* admits any tag starting with v; a release tag is v<major>.<minor>.<patch>,
@@ -127,7 +127,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false # a release builds from a clean cache
 
       # Which signing is configured (go run ./tools/dev signing-mode): Windows only when both of its

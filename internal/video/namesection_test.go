@@ -129,7 +129,14 @@ const (
 	noticeLibcxxRow = "(linked by flag; no symbols found)"
 	noticeOpusModel = "opus's neural network model is unpacked by its build but not compiled: opus compiles the " +
 		"model's sources only with DRED, deep PLC or OSCE, and the build enables none of them."
+	noticeAomPrecaution = "with the licences of libaom's fastfeat and vector code, shipped as a precaution; not found in " +
+		"the module's names."
 )
+
+// aomPrecautionPrefixes begin the functions of libaom's fastfeat (third_party/fastfeat: fast9.c,
+// nonmax.c) and vector (third_party/vector: vector.c) code, whose licences NOTICE ships as a
+// precaution although the module holds none of them.
+var aomPrecautionPrefixes = []string{"aom_fast9_", "aom_nonmax_", "aom_vector_"}
 
 // minEngineNames is a floor on the module's function names (21,592 in the module embedded since
 // M8's engine swap), so that a name section emptied or misread cannot pass.
@@ -153,7 +160,7 @@ func noticeText(t *testing.T) string {
 // word as TestEngineNameSection checks them.
 func TestNoticeStatesLinking(t *testing.T) {
 	notice := noticeText(t)
-	for _, s := range []string{noticeLibpng, noticeLibcxx, noticeLibcxxRow, noticeOpusModel} {
+	for _, s := range []string{noticeLibpng, noticeLibcxx, noticeLibcxxRow, noticeOpusModel, noticeAomPrecaution} {
 		if !strings.Contains(notice, s) {
 			t.Errorf("NOTICE lacks %q", s)
 		}
@@ -169,9 +176,10 @@ var opusDNNPrefixes = []string{"lpcnet_", "dred_", "osce_", "fargan_"}
 // which NOTICE states: libpng is not linked (no libpng function; every png_ name is one of ffmpeg's
 // own), and no C++ function is in the module (no mangled _Z name and no __cxa_ runtime function),
 // although libc++ is on the link line; and no function of opus's DNN code (opusDNNPrefixes) is in
-// it. It requires at least minEngineNames names and every one of knownEngineNames, and, for each
-// finding, NOTICE's sentence on it (noticeLibpng, noticeLibcxx and noticeLibcxxRow,
-// noticeOpusModel): a new engine that changes a finding, or a NOTICE that changes its sentence,
+// it, nor of libaom's fastfeat and vector code (aomPrecautionPrefixes). It requires at least
+// minEngineNames names and every one of knownEngineNames, and, for each finding, NOTICE's sentence
+// on it (noticeLibpng, noticeLibcxx and noticeLibcxxRow, noticeOpusModel, noticeAomPrecaution): a
+// new engine that changes a finding, or a NOTICE that changes its sentence,
 // fails here.
 func TestEngineNameSection(t *testing.T) {
 	mod, err := engineWasm()
@@ -240,6 +248,19 @@ func TestEngineNameSection(t *testing.T) {
 	}
 	if !dnn {
 		stated(noticeOpusModel)
+	}
+	// libaom's fastfeat and vector code, whose licences ship as a precaution, is not in the module.
+	aom := false
+	for _, n := range names {
+		for _, p := range aomPrecautionPrefixes {
+			if strings.HasPrefix(n, p) {
+				aom = true
+				t.Errorf("the engine module holds libaom's %s: its fastfeat or vector code is linked; correct NOTICE's %q", n, noticeAomPrecaution)
+			}
+		}
+	}
+	if !aom {
+		stated(noticeAomPrecaution)
 	}
 	if len(cxx) > 0 {
 		t.Errorf("the engine module holds %d C++ functions (%q…): libc++ may be in the module; correct NOTICE's %q", len(cxx), cxx[:min(len(cxx), 5)], noticeLibcxx)

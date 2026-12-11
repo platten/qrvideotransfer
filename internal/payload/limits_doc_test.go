@@ -36,3 +36,16 @@ func TestPathDepthDocumented(t *testing.T) {
 		}
 	}
 }
+
+// TestPathDepthRefusalNamesTheLimit: the refusal of a path one component too deep names
+// maxComponents, so that a change of the constant cannot leave the message wrong (M8).
+func TestPathDepthRefusalNamesTheLimit(t *testing.T) {
+	deep := strings.Repeat("a/", maxComponents) + "a"
+	want := "more than " + strconv.Itoa(maxComponents) + " components"
+	if got := pathRule(deep); got != want {
+		t.Errorf("pathRule(a path of %d components) = %q, want %q", maxComponents+1, got, want)
+	}
+	if got := pathRule(strings.Repeat("a/", maxComponents-1) + "a"); got != "" {
+		t.Errorf("pathRule(a path of %d components) = %q, want it accepted", maxComponents, got)
+	}
+}

@@ -98,7 +98,7 @@ func (a *app) decodePassphrase(fromFile string, r func() ui.Renderer) func() (st
 			case fromFile != "":
 				p = fromFile
 			case !a.terminal(a.env.In):
-				err = errors.New("the transfer is encrypted: give --passphrase-file, or run qrvt in a terminal to be asked")
+				err = errNoPassphrase
 			default:
 				err = r().Pause(func() error {
 					var e error

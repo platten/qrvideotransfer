@@ -446,6 +446,11 @@ const noticeTextsMet = "Met: every archive and Linux package carries the licence
 var hostedBundleMet = "Met on " + engineSourceUploaded + ": the `" + engineSourceTag + "` release holds the bundle (" +
 	thousands(engineSourceBytes) + " bytes), and the digest GitHub shows for it is the SHA-256 recorded in `tools/dev`"
 
+// hostedBundleRecorded is SECURITY.md section 8's earlier mention of the bundle's SHA-256 and size,
+// built from engineSourceSHA256 and engineSourceBytes as hostedBundleMet is (M8).
+var hostedBundleRecorded = "`tools/dev` records its SHA-256 (`" + engineSourceSHA256[:8] + "…" +
+	engineSourceSHA256[len(engineSourceSHA256)-5:] + "`, " + thousands(engineSourceBytes) + " bytes, made by `fetch-sources.sh -b`"
+
 // thousands writes n with a comma between each group of three digits.
 func thousands(n int) string {
 	s := strconv.Itoa(n)
@@ -500,6 +505,7 @@ func TestSecurityFfmpegScript(t *testing.T) {
 		"`tools/ffmpreg/build.sh`", "`tools/ffmpreg/pins`", "`fetch-sources.sh`", "`TestCandidateEngine`",
 		"`ffmpreg-rebuild.yml`", "The embedded module is now this script's build", releasePrerequisite,
 		releaseNoticeTexts, "fails the release workflow", offerGate, releaseHostedBundle, noticeTextsMet, hostedBundleMet,
+		hostedBundleRecorded,
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md section 8 lacks %q", want)

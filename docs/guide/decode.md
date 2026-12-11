@@ -58,6 +58,7 @@ The [output options](encode.md#output-options) work here too.
 
 - An **encrypted** transfer asks for its passphrase on the terminal when `decode` finds that it is
   encrypted, unless `--passphrase-file` gives it. Passphrases are never accepted on the command line.
+  Without a terminal and without `--passphrase-file`, an encrypted transfer stops with exit 4.
 - With `--verify-key`, the transfer must be signed by one of the keys given, or it is refused
   **before anything is decrypted or unpacked**.
 - Without `--verify-key`, a signed transfer decodes and the summary says "signed by" the key's
@@ -83,7 +84,7 @@ and says which value to give.
 | 1 | Any other failure |
 | 2 | A bad command line |
 | 3 | Not enough data yet: record more and try again |
-| 4 | Wrong passphrase, or a bad or missing signature |
+| 4 | Wrong or missing passphrase, or a bad or missing signature |
 | 5 | The input was refused: an unsafe archive, a limit, an unsupported version, or a video codec qrvt does not read |
 | 130 | Stopped by the user |
 

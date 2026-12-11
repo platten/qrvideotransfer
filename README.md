@@ -19,7 +19,7 @@ recordings from one phone of transfers of up to about 19 MiB, last checked at M5
 ## Developing
 
 ```sh
-scripts/setup.sh            # installs or verifies Go 1.27.4 and the pinned tools
+scripts/setup.sh            # installs or verifies Go 1.27.5 and the pinned tools
 scripts/test.sh             # unit tests (CGO_ENABLED=0)
 scripts/test.sh -race       # race detector (needs cgo)
 scripts/test.sh cover       # tests with the 95% per-package coverage gate

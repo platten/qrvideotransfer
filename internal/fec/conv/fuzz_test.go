@@ -10,7 +10,9 @@ import (
 // panic, and it terminates by construction (one trellis step per pair of soft bits; Viterbi has no
 // iterations). Its output is len(llr)/2 bits, each 0 or 1; the last Memory of them (all, for a
 // shorter output) are zero, since the trellis is traced back from the all-zero state; and the
-// output is a codeword's message: decoding its clean code gives it back. Before M8 the decoder was
+// output is a codeword's message: decoding its clean code gives it back; and, independently of the
+// decoder's own output, its code correlates with the soft bits at least as well as the all-zero
+// codeword's, as any maximum-likelihood decoder's must (M8). Before M8 the decoder was
 // fuzzed only through the frame header (FuzzDecodeHeader in internal/frame).
 func FuzzViterbi(f *testing.F) {
 	m := make([]uint8, msgBits)
@@ -44,5 +46,26 @@ func FuzzViterbi(f *testing.F) {
 		if again := Decode(llr(Encode(out))); !slices.Equal(again, out) {
 			t.Fatalf("the decoded message's own code decodes to another message")
 		}
+		// A check that holds for any maximum-likelihood decoder, whatever its own output (M8): the
+		// all-zero message is among the terminated messages it chooses from, so the decoded
+		// message's code correlates with the soft bits at least as well as the all-zero codeword's.
+		if got, zero := correlation(Encode(out), soft), correlation(make([]uint8, 2*len(out)), soft); got < zero {
+			t.Fatalf("the decoded message's code correlates %d with the soft bits, less than the all-zero codeword's %d", got, zero)
+		}
 	})
+}
+
+// correlation is the correlation of coded bits with soft bits: each soft bit counted positive where
+// its coded bit is 0 and negative where it is 1, over the coded bits (a trailing odd soft bit is
+// not counted).
+func correlation(coded []uint8, soft []int8) int64 {
+	var c int64
+	for i, b := range coded {
+		if b == 0 {
+			c += int64(soft[i])
+		} else {
+			c -= int64(soft[i])
+		}
+	}
+	return c
 }

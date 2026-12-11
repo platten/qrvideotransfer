@@ -104,7 +104,10 @@ const (
 	minEncodeGridY = 67
 )
 
-// fitCell reduces a requested size to multiples of the cell and checks the grid against the limits
+// portraitGuidance is the advice for a portrait --resolution.
+const portraitGuidance = "Give the monitor's landscape resolution, such as 1920x1080, and play the video full screen without rotating it."
+
+// fitCell refuses a portrait size (taller than wide; a square one is allowed), reduces a requested size to multiples of the cell and checks the grid against the limits
 // of FORMAT.md section 3. larger is the advice when the grid is too large. With small, a grid below
 // minEncodeGridX x minEncodeGridY is refused too, naming a smaller --cell that works or, when none
 // does, the smallest --resolution that works at this cell.
@@ -112,6 +115,11 @@ func fitCell(w, h, cell int, larger string, small bool) (int, int, error) {
 	fw, fh := w-w%cell, h-h%cell
 	gx, gy := fw/cell, fh/cell
 	switch {
+	case h > w:
+		// Portrait frames are refused before v1 (designer's ruling Q4, M8): 31 portrait settings
+		// were not located on the rendered frame itself (DESIGN.md section 19). A square one is.
+		return 0, 0, &guidedError{usagef("--resolution %dx%d: portrait frames are not supported; the width must be at least the "+
+			"height", w, h), portraitGuidance}
 	case fh < 480:
 		return 0, 0, usagef("--resolution %dx%d: the height must be at least 480", w, h)
 	case gx > frame.MaxGrid:

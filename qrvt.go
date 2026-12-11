@@ -56,7 +56,9 @@ func (p Profile) withDefaults() Profile {
 // Encode packs the inputs named in o and writes the code video. With DryRun it packs and plans
 // only, writes no video, and reports the video's length, an estimate of its size and the loop's
 // duration. Eight greys in a 10-bit video (Profile.Modulation Gray8) are not in version 1: refused
-// with ErrNotImplemented.
+// with ErrNotImplemented. Encode does not refuse a portrait frame (taller than wide) or a grid below
+// the 120 x 67 cells the decoder is known to locate, as qrvt encode does (DESIGN.md section 19,
+// "Portrait grids"); a caller must keep to those itself.
 func Encode(ctx context.Context, o EncodeOptions) (*EncodeReport, error) {
 	p := o.Profile.withDefaults()
 	if p.Modulation == Gray8 {

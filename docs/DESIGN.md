@@ -1570,7 +1570,7 @@ qrvt profiles | version | completion | man
 
 | Flag | Command | Default | Meaning |
 | --- | --- | --- | --- |
-| `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids") |
+| `--resolution` | encode, calibrate make | `1080p` | Preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or `2160p`) or `WxH`. For `calibrate make`, the monitor's resolution. `encode` refuses a grid below 120 x 67 cells, the smallest the decoder is known to locate, as a usage error naming a smaller `--cell` or a larger `--resolution` that works (section 19, "Small grids"). Both commands refuse a portrait size, taller than wide, before anything is rendered, as a usage error with an advice line to give the monitor's landscape resolution (designer's ruling Q4, M8, a behaviour change before v1: 31 portrait settings were not located on the rendered frame itself, section 19, "Portrait grids not located"); a square size is allowed, as every square setting encode accepts is located |
 | `--fps` | encode | `12` | Display frame rate, 1-240 |
 | `--mode` | encode | `gray4` | `gray4`, `bw` or `color` |
 | `--protection` | encode | `normal` | `fast`, `normal` or `robust` |
@@ -1639,7 +1639,9 @@ qrvt profiles | version | completion | man
   error line for every spelling pflag reads as true (`--json`, `--json=1`, `t`, `T`, `true`, `TRUE`,
   `True`; M7, review 5).
 - **Exit codes.** 0 success; 1 other failure; 2 bad command line; 3 not enough data yet (record more
-  and try again); 4 wrong passphrase, or a bad or missing signature; 5 input refused (unsafe archive, a
+  and try again); 4 wrong passphrase, an encrypted transfer with no passphrase given (no
+  `--passphrase-file` and no terminal; exit 1 before M8, a behaviour change before v1), or a bad
+  or missing signature; 5 input refused (unsafe archive, a
   limit, the video engine's limits of SECURITY.md section 5 included since M7, an unsupported version,
   a recording whose video codec is not H.264 or HEVC since M7); 130 stopped by the user. A refused
   codec's guidance names the codec found, says qrvt reads H.264 and HEVC recordings only and says to
@@ -3626,7 +3628,8 @@ simulator for them; merging, stripe cancellation and moire are accepted on the s
   4". It is encode-side validation in the command line (`fitCell`), with no FORMAT change.
   `calibrate make`'s own minimum of 120 x 90 (section 13) is unchanged and is the more
   conservative figure. **The root API does not refuse small grids; a GUI or library caller must
-  apply the same minimum** (a candidate for M8 or after v1). The lattice change that would make
+  apply the same minimum** (a candidate for M8 or after v1); the same holds for portrait frames
+  since M8 (after v1, "Portrait grids"). The lattice change that would make
   the smaller grids locatable is after v1 ("Small grids: the denser anchor lattice", below).
 - **Mirrored recordings (M5; FORMAT.md section 4.1). Done, simulated only.** Deferred from M2. The
   detector tries a mirror image last, within the six confirmations per scan (section 10, step 1);
@@ -4375,6 +4378,12 @@ met becomes a stated limit in SECURITY.md, with its refusal behaviour.
      (path depth; the grid stage's 600 B and 16 MiB; `fastMaxPixels` and `fastMaxDPB`; the vision
      workers' sentence) and two exported ones that exist only under the `unsandboxedhevc` tag, which
      the root test cannot reach (`video.FastPathCopySize`, `video.FastPathPictureTime`). Section 9.5's legal-manifest item is `TestDeepManifestResources`.
+     **Done earlier in M8, found so in M8's rulings-and-tidies pull request:** every one of them is
+     pinned in its own package, as SECURITY.md section 5 says after its table: the path depth by
+     `TestPathDepthDocumented`, the vision workers' and grid stage's memory model by
+     `TestMemoryModelDocumented` (`internal/pipeline`), and the fast path's limits, both exported
+     ones included, by `TestFastPathLimitsDocumented` (under the `unsandboxedhevc` tag; with
+     `FastPathCopySize` and `FastPathPictureTime` mutated it failed on both). Nothing was changed.
   8. **Section 9's test plan across the three systems.** Every section 9 test that can run on a
      system runs there in CI and passes, with these exceptions:
      - *Long only* (no CI job sets `QRVT_LONG_TESTS`): `TestInspectNoiseResources`,
@@ -4601,6 +4610,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `video.UnsupportedCodecError`. The real answer is a minimal engine build (x264, zlib, the H.264
   and HEVC decoders and the containers only) from `tools/ffmpreg` (section 12, "Rebuild"), which
   would need spike S1 re-measured and every video test run on it (designer's ruling, for PR 4).
+  **Answered (designer's ruling Q2, M8): nothing changes before v1.** No new engine before v1, and
+  no probe change while it cannot be re-verified on real footage; the question, with both cheaper
+  options (probing the video stream alone, reading the container's codec from its header before
+  ffprobe), is an After v1 note ("Narrow what the probe can reach").
 - **Whitelist native decoder names for `--ffmpeg system`? (a question, from M7's video review
   follow-up; not a commitment).** `-codec_whitelist` matches decoder names, so a native ffmpeg
   without the built-in `h264` or `hevc` decoder (one that decodes H.264 only through an external
@@ -4610,16 +4623,25 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   clear guidance message (what failed, and to use the embedded engine or an ffmpeg with the
   built-in decoders) instead of the raw engine error? Both are questions; nothing is changed now.
   The engine's enforcement of the whitelist is tested by `TestCodecWhitelistEnforced`.
-- **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
-  fix).** Under the race detector the sampler intermittently reported the test process's own peak
-  (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
-  (section 19, M7, "TestSkipPictures' worker memory under the race detector"). First establish
-  which process the sampler read in a failing run (for example by logging the sampled pid's
-  executable and parent beside the figure), then fix the sampler and assert the bound under race
-  again.
+  **Answered (designer's ruling Q3, M8): no new whitelist names; guidance added.** Done in M8's
+  rulings-and-tidies pull request ("fix(cli): guidance for a native ffmpeg's \"not on
+  whitelist\" failure"): the whitelist stays `h264,hevc`. An engine failure (`video.ErrEngine`)
+  whose message holds "not on whitelist" keeps its error line and exit 1 and gets an advice line:
+  qrvt lets ffmpeg decode only with its built-in h264 and hevc decoders, and the ffmpeg chosen with
+  `--ffmpeg` refused them; use the embedded engine, or an ffmpeg that has those decoders
+  (`TestNotOnWhitelistGuidance`; troubleshooting.md quotes it). The embedded engine has both
+  decoders, so only a native ffmpeg meets it.
 - **Portrait grids not located (from M7's gate-bypass entry, designer's ruling).** Does any
   documented encode setting produce a grid like 270 x 480 that is not located? If so, fix it or
-  refuse it at encode before release.
+  refuse it at encode before release. **Answered (designer's ruling Q4, M8): yes; portrait frames
+  are refused before v1.** Done in M8's rulings-and-tidies pull request ("fix(cli): encode and
+  calibrate make refuse portrait frames"). Each `--resolution` preset at each `--cell` in each
+  `--mode` that encode accepted, rendered and given to the detector as the rendered frame itself:
+  every landscape and every square setting is located, and 31 portrait settings (the preset's
+  sides swapped) are not (After v1, "Portrait grids"). encode and calibrate make now refuse a frame
+  taller than wide (`TestEncodeSettingsLocated`, `TestEncodePortraitRefused`); the locator is
+  unchanged, and decode is untouched: a recording of a portrait video made by an older build
+  fails to locate, as before.
 - **Pin shellcheck? (from M7's CI review fix).** `install-tools` pins actionlint but not the
   shellcheck it runs from PATH, so a machine's or runner image's shellcheck upgrade turned
   check-workflows red with no change of ours (M7, "check-workflows red from a shellcheck upgrade
@@ -4678,23 +4700,39 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   against section 8's `cosign verify-blob` command, and correct section 8 if they differ.
 - **M8, low priority: make the references to the owner's recordings generic (from M7's exit).**
   `docs/IMPLEMENTATION_PROMPT.md` line 370 and `docs/spikes/S2-REQUEST.md` line 54 name a phone
-  brand in the instructions for what to record.
+  brand in the instructions for what to record. **Done in M8's rulings-and-tidies pull request**
+  ("docs: make the references to the owner's recordings generic"): both now say "a phone with an
+  HDR video setting"; the recordings' sizes and counts are unchanged.
 - **Should `checkSPS` also compare the declared size with the probe? (a question, from M7's
   exit).** The fast path's parameter-set check holds a sequence parameter set's size to the limits
   only; the probed size is enforced on each picture (`emit`), at which the rest of the slice goes
   to the engine (SECURITY.md section 5, "HEVC fast path"). Comparing it up front would hand such a
   stream to the engine before any of it is decoded on the fast path.
+  **Answered (designer's ruling Q5, M8): `checkSPS` stays as it is.** The probed size is already
+  enforced on each picture in `emit`, so a picture of another size never reaches the caller;
+  comparing the declared size up front would only hand such a stream to the engine sooner.
 - **M8 tidy: the long-security step keeps only filtered lines of a failing log (from M8's CI
   hygiene review, N2).** The nightly's "Long-only security tests" step prints only the lines its
   grep keeps, so a panic's goroutine dump or a `-timeout`'s list of running tests is lost, and the
   log in the runner's temporary directory is gone when the job ends. Print the whole log, or
   upload it, when the step fails; ci.yml's "Hostile-cost ratios" step has the same pattern.
+  **Done in M8's rulings-and-tidies pull request** ("fix(ci): a failing long-security or
+  hostile-cost step prints its whole log"): both steps print the grep's lines as before and, on
+  any failure (go test's exit, a skip, a wrong count), the whole log in a collapsed group before
+  the error. `TestNightlyLongSecurityStepRuns` checks that a line the grep drops appears in each
+  failing case (it failed before the fix); check-workflows passes.
 - **M8 tidy: SC2312 cannot see inside the container job's `sh -euc` strings (from M8's CI hygiene
   review, N4).** ci.yml's setup-scripts-container job runs its checks in one quoted
   `sh -euc '...'` string, which shellcheck does not read, so its `test "$(go env GOVERSION)"`,
   `export PATH="$(go env GOPATH)/bin:$PATH"` and `test "$(zig version)"` are not checked. They
   cannot pass a wrong version, but SC2312 does not cover every workflow line as long as they stay
-  in that string.
+  in that string. **Done in M8's rulings-and-tidies pull request** ("fix(ci): the container job's
+  script assigns each command substitution first"): the three lines assign the output first
+  (`go_version=$(go env GOVERSION)`, `gopath=$(go env GOPATH)`, `zig_version=$(zig version)`),
+  whose failure `sh -e` stops on, then test or export it, as the Unix step's lines do since M8's
+  CI hygiene. Since shellcheck still cannot read the string, `TestContainerStepSubstitutions`
+  holds it to that form: every command substitution in it must be a plain assignment of its own
+  (it failed on the three lines before the fix).
 - **The Windows race step can fail before any test (from M8's first pull request).** A
   windows/amd64 race binary can stop before running a test with a ThreadSanitizer allocation error
   at a fixed address (error code 487), as `internal/pipeline`'s did on 2026-12-09 (below, "The
@@ -4705,26 +4743,55 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   environment through (`os.Environ()`), so an exported `status` variable in a developer's shell
   would change the script's `${status:-0}` and could fail the clean case; it can never make a bad
   case pass. Run the script under a minimal, explicit environment instead. No change in that pull
-  request (designer's ruling).
+  request (designer's ruling). **Done in M8's rulings-and-tidies pull request** ("fix(dev): run
+  the long-security step's script under a minimal environment"): the script gets PATH,
+  RUNNER_TEMP and the fake's two variables only; the test exports `status=1` itself, which failed
+  the clean case before the fix.
 - **M8 tidy: a decoder-independent check in `FuzzViterbi` (from the review of M8's third pull
   request).** Its round trip checks the decoder against its own output, so a traceback fault the
   decoder makes consistently passes once the zero-tail check is gone (the unit tests catch it
   today). A check that holds for any maximum-likelihood decoder: the re-encoded output must
   correlate with the input soft bits at least as well as the all-zero message's codeword does.
+  **Done in M8's rulings-and-tidies pull request** ("test(conv): FuzzViterbi checks the decoder
+  against the all-zero codeword"): that check is in `FuzzViterbi`. A mutant decoder that ignores
+  the soft bits of any pair whose first is over 100 passed the tail and round-trip checks and was
+  caught by it within a second of fuzzing (correlation 114 against the all-zero codeword's 654).
 - **M8 tidy: the path-depth refusal's text names 64 as a literal (from the same review).**
   `internal/payload/path.go`'s "more than 64 components" is written out, not taken from
   `maxComponents`, so a change of the constant would leave the message wrong; the documented
-  number is pinned by `TestPathDepthDocumented`, the message is not.
+  number is pinned by `TestPathDepthDocumented`, the message is not. **Done in M8's
+  rulings-and-tidies pull request** ("fix(payload): the path-depth refusal takes its number from
+  maxComponents"): the message is built from the constant, and `TestPathDepthRefusalNamesTheLimit`
+  checks it against `maxComponents` (with the constant mutated to 63 it failed before the fix).
 - **M8 tidy: the guide's "transfer is encrypted" message on the real decode path (from the review
   of M8's fifth pull request, A2).** On the real path the error line reads `qrvt: payload: reading
   the passphrase: the transfer is encrypted: …`, with no advice line; troubleshooting.md quotes the
   message without that prefix and does not say that no advice follows, and the CLI test that pins
-  its text and exit 1 uses a fake API.
+  its text and exit 1 uses a fake API. **Done in M8's rulings-and-tidies pull request** ("fix(cli):
+  an encrypted transfer with no passphrase exits 4 with advice"; designer's ruling, a behaviour
+  change before v1): the error line is now `qrvt: the transfer is encrypted and no passphrase was
+  given`, without the unpacker's prefix, the advice line `Give the passphrase with
+  --passphrase-file, or run qrvt in a terminal to be asked.`, and the exit 4, the passphrase and
+  signature class (section 13, "Exit codes"). troubleshooting.md quotes both in its exit-4 table,
+  and `TestEncryptedWithoutPassphraseEndToEnd` checks them, the exit and the `--json` line on the
+  real decode path (an encode and a decode through the root package); `TestPassphrases` keeps the
+  fake API's case.
 - **M8 tidy: the site task passes an invalid UTF-8 byte through raw (from the same review, A5).**
   Text is copied a whole rune at a time since that pull request, but an invalid byte in a page is
-  written out as it is; refuse it with file:line, as the other refusals are.
+  written out as it is; refuse it with file:line, as the other refusals are. **Done in M8's
+  rulings-and-tidies pull request** ("fix(dev): the site task refuses a byte that is not UTF-8"):
+  each page's lines are checked before conversion, so such a byte is refused with file:line and
+  the byte's value wherever it is, in text, a table cell, a code span or a fence
+  (`TestSiteRefusals`; each case converted before the fix).
 - **M8 tidy: `TestGuideQuotesTheCode` reads only troubleshooting.md (from the same review).**
   Quotations on the other guide pages, such as calibrate.md and decode.md, are not tied to the code.
+  **Done in M8's rulings-and-tidies pull request** ("test(cli): TestGuideQuotesTheCode reads every
+  guide page"): it reads every page of `docs/guide`: the ```text blocks of each, troubleshooting.md's
+  one-code-span table cells as before (the other pages' tables hold flags and values), and the
+  other pages' prose quotations in double quotes of 16 characters or more, read a paragraph at a
+  time; a prose quotation with no placeholder is tied also when it lies within one string of the
+  code ("passed with margin"), and `internal/cli/ui` is among the packages read. calibrate.md's
+  "measured on your device: …" changed by one word failed it.
 
 - **Re-derive the CI limits from five-runner timings (2026-12-01).** Section 17's step and job
   limits were derived with the macos-26-intel runner present, then the slowest; macOS Intel was
@@ -4807,7 +4874,10 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
   `-count=50` it passed 50 of 50 times under sh, dash and bash (148 s). `setup.ps1` has no such
   pattern: `Invoke-Bounded` waits on the process with a timeout and ends it with
   `Process.Kill`, with no forked shell or signal; the other scripts under `scripts/` signal no
-  process.
+  process. **Closed (M8, 2026-12-10).** Since that fix (#93, merged 2026-12-09), which made the
+  watchdog end its sleep with SIGKILL and returned `TestSetupShBoundedCleansUp` to the always-on
+  suite in CI, every main CI run (the merges of #94, #95, #96, #97, #99, #100 and #101) and the
+  nightlies of 2026-12-09 and 2026-12-10 passed. `setup.sh` is not changed again.
 - **The Windows race step failed before any test (M8's first pull request, 2026-12-09).** The
   pull request's `-full` platform pass at e8e4d8e had one failure: the windows/amd64 race step of
   `internal/pipeline` stopped after 3 s with 0 tests run, exit status 66. Its whole output was one
@@ -5311,6 +5381,37 @@ analysis speed work. Cheap wins found in M5 may still land. The items below are 
   of phones not filmed stay simulated. Measuring them is after v1.
 - **A short architecture guide for contributors.** For version 1 this document is the
   architecture document, and the website links to it (designer's ruling, 2026-12-09).
+- **Narrow what the probe can reach (designer's ruling Q2, M8).** The question of M7's video
+  review fix (under M8's open items, "Narrow what the probe can reach?"): ffprobe opens a decoder
+  for every stream, so its stream analysis can still reach any decoder the engine has. The real
+  answer stays a minimal engine build (x264, zlib, the H.264 and HEVC decoders and the containers
+  only). Two cheaper options are kept for then: probe the video stream alone, or read the
+  container's codec from its header before ffprobe runs, refusing any other codec as now. Neither
+  is done before v1: no new engine before v1, since `tools/ffmpreg` is frozen and a new engine
+  needs a new source bundle, engine-source tag and owner upload, spike S1 re-measured and every
+  video test run on it; and no probe change now, since the one run on the owner's real recordings
+  is spent, so a probe change could not be re-verified on real footage.
+- **Portrait grids: the locator fails on the rendered frame itself; cause not diagnosed
+  (designer's ruling Q4, M8).** encode and calibrate make refuse portrait frames until this is
+  fixed. Rendered and given to the detector as they are (no filming), these portrait settings,
+  each in black and white, four greys and colour unless noted, were not located: 480 x 848 at
+  cell 4 (grid 120 x 212); 720 x 1280 at cell 4 (180 x 320); 1080 x 1920 at cells 4 (270 x 480)
+  and 8 (135 x 240); 1440 x 2560 at cells 4 (360 x 640; black and white and four greys only), 8
+  (180 x 320) and 12 (120 x 213); 2160 x 3840 at cells 4 (540 x 960), 8 (270 x 480), 12 (180 x
+  320; black and white and four greys only) and 16 (135 x 240): 31 settings. The two odd cases,
+  located in colour only, are 1440 x 2560 at cell 4 and 2160 x 3840 at cell 12. Every landscape
+  and square setting is located. No diagnosis was made. The command line refuses portrait frames
+  and small grids (`fitCell`), but `qrvt.Encode` and `qrvt.CalibrationVideo` do not, as the root
+  API does not refuse small grids either (M5, "The root API does not refuse small grids"): a GUI or
+  library caller must keep to landscape and the minimum itself, as their doc comments say.
+- **M8 tidy: find which process TestSkipPictures' sampler read under race (from M7's video review
+  fix).** Under the race detector the sampler intermittently reported the test process's own peak
+  (up to about 3.1 GiB) as a worker's; the workers themselves measure 450 to 462 MiB under race
+  (section 19, M7, "TestSkipPictures' worker memory under the race detector"). First establish
+  which process the sampler read in a failing run (for example by logging the sampled pid's
+  executable and parent beside the figure), then fix the sampler and assert the bound under race
+  again.
+  Not investigated before v1 (designer's ruling, PR 4): moved here from M8's open items.
 
 ## 20. Sources
 

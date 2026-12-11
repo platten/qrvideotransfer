@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   fuzz:
@@ -94,25 +94,30 @@ jobs:
       - name: Long-only security tests
         timeout-minutes: 110
         shell: bash
-        # The log goes to the runner's temporary directory; its test lines and results are printed.
+        # The log goes to the runner's temporary directory; its test lines and results are printed,
+        # and the whole log when the step fails (a panic's goroutine dump, a -timeout's running tests).
         run: |
           out="$RUNNER_TEMP/long-security.txt"
           go test -count=1 -v -timeout 105m \
             -run '^(TestInspectNoiseResources|TestAnalyzeNoiseResources|TestEvictionLoopCost|TestHostileRecordingResources|TestLocatedRecordingResources|TestTamperedStreamEndToEnd|TestInterleavedSessions|TestFoldersWorstCaseLong)$' \
             ./internal/pipeline/ ./internal/calib/ ./internal/payload/ > "$out" 2>&1 || status=$?
           grep -E '_test\.go:[0-9]+:|^(--- |ok|FAIL|panic)' "$out" || true
-          if [ "${status:-0}" -ne 0 ]; then
-            echo "::error::go test failed (exit ${status})"
+          fail() {
+            echo "::group::The whole log"
+            cat "$out"
+            echo "::endgroup::"
+            echo "::error::$1"
             exit 1
+          }
+          if [ "${status:-0}" -ne 0 ]; then
+            fail "go test failed (exit ${status})"
           fi
           if grep -q -- '--- SKIP' "$out"; then
-            echo "::error::a long-only security test was skipped; this step must assert all eight"
-            exit 1
+            fail "a long-only security test was skipped; this step must assert all eight"
           fi
           passed=$(grep -c -- '^--- PASS' "$out" || true)
           if [ "$passed" -ne 8 ]; then
-            echo "::error::${passed} long-only security tests passed, want 8"
-            exit 1
+            fail "${passed} long-only security tests passed, want 8"
           fi
         env:
           CGO_ENABLED: "0"

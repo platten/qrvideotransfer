@@ -25,7 +25,9 @@ func PlanCalibration(o CalibrationOptions) (*CalibrationPlan, error) {
 // code frames whose data cells hold their scramble bits alone. Temporary files go in a folder of
 // their own under TempDir, removed on return, and the video is written beside the output and
 // renamed into place, so a cancelled or failed call leaves neither. It returns an error wrapping
-// ErrNoCalibrationPlan when no step fits the resolution.
+// ErrNoCalibrationPlan when no step fits the resolution. It does not refuse a portrait resolution
+// (taller than wide), as qrvt calibrate make does (DESIGN.md section 19, "Portrait grids"); a
+// caller must keep to landscape itself.
 func CalibrationVideo(ctx context.Context, o CalibrationOptions) error {
 	if o.Output == "" {
 		return errors.New("qrvt: no output file")

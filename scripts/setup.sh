@@ -2,7 +2,7 @@
 # Installs or verifies the pinned development tools on Linux and macOS. Stands alone: Go may be
 # absent. Prints everything it will install, and asks, before installing anything.
 #
-#   scripts/setup.sh            Go 1.27.4 and git, then `go run ./tools/dev install-tools`
+#   scripts/setup.sh            Go 1.27.5 and git, then `go run ./tools/dev install-tools`
 #                               (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses, govulncheck)
 #   scripts/setup.sh --spike    also a native ffmpeg with an HEVC encoder (libx265) and the
 #                               wasmtime command-line runner, which only spike S1 needs
@@ -22,7 +22,7 @@ set -eu
 GOTOOLCHAIN=local
 export GOTOOLCHAIN
 
-GO_VERSION=1.27.4
+GO_VERSION=1.27.5
 WASMTIME_VERSION=50.0.1
 ZIG_VERSION=0.17.1
 PREFIX=${QRVT_PREFIX:-$HOME/.local}
@@ -31,9 +31,9 @@ PREFIX=${QRVT_PREFIX:-$HOME/.local}
 # of bytecodealliance/wasmtime. macOS Intel is not supported, so it has no pins.
 go_sha256() {
 	case $1 in
-	linux-amd64) echo 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
-	linux-arm64) echo 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
-	darwin-arm64) echo 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4 ;;
+	linux-amd64) echo 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
+	linux-arm64) echo 6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
+	darwin-arm64) echo fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0 ;;
 	*) return 1 ;;
 	esac
 }

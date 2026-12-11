@@ -30,8 +30,12 @@ func TestFlagValidation(t *testing.T) {
 		{enc("--resolution", "1920x-4"), `--resolution "1920x-4": use a preset`},
 		{enc("--resolution", "640x400"), "--resolution 640x400: the height must be at least 480"},
 		{enc("--resolution", "9000x2000"), "--resolution 9000x2000: 2250 cells across; the most is 2047, use a larger --cell"},
-		{enc("--resolution", "2000x9000"), "--resolution 2000x9000: 2250 cells down; the most is 2047, use a larger --cell"},
-		{enc("--resolution", "480x7400", "--cell", "4"), "--resolution 480x7400: the height must be less than 15 times the width"},
+		// Portrait frames are refused first (designer's ruling Q4, M8), so these no longer reach the
+		// limits on cells down and on the height against the width.
+		{enc("--resolution", "2000x9000"), "--resolution 2000x9000: portrait frames are not supported; the width must be at least the height"},
+		{enc("--resolution", "480x7400", "--cell", "4"), "--resolution 480x7400: portrait frames are not supported"},
+		{enc("--resolution", "1080x1920"), "--resolution 1080x1920: portrait frames are not supported"},
+		{[]string{"calibrate", "make", "-o", "c.mp4", "--resolution", "1080x1920"}, "--resolution 1080x1920: portrait frames are not supported"},
 		// Grids below 120 x 67, the smallest the decoder is known to locate (DESIGN.md section 19,
 		// "Small grids"): one side of the bound each, and the preset sizes refused.
 		{enc("--resolution", "1904x1072", "--cell", "16"),
@@ -42,12 +46,9 @@ func TestFlagValidation(t *testing.T) {
 			"--resolution 848x480: 106 x 60 cells at --cell 8; the decoder locates grids of at least 120 x 67: use --cell 4"},
 		{enc("--resolution", "720p", "--cell", "16"),
 			"--resolution 1280x720: 80 x 45 cells at --cell 16; the decoder locates grids of at least 120 x 67: use --cell 8"},
-		{enc("--resolution", "476x480"),
-			"--resolution 476x480: 119 x 120 cells at --cell 4; the decoder locates grids of at least 120 x 67: " +
-				"use a --resolution of at least 480x480"},
-		{enc("--resolution", "476x1200", "--cell", "8"),
-			"--resolution 476x1200: 59 x 150 cells at --cell 8; the decoder locates grids of at least 120 x 67: " +
-				"use a --resolution of at least 960x1200"},
+		{enc("--resolution", "476x480"), "--resolution 476x480: portrait frames are not supported"},
+		{enc("--resolution", "1200x1200", "--cell", "12"),
+			"--resolution 1200x1200: 100 x 100 cells at --cell 12; the decoder locates grids of at least 120 x 67: use --cell 8"},
 		{enc("--resolution", "9000x500", "--cell", "16"), // --cell 4 would be 2250 cells across
 			"--resolution 9000x500: 562 x 31 cells at --cell 16; the decoder locates grids of at least 120 x 67: " +
 				"use a --resolution of at least 8992x1072"},

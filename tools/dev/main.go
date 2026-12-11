@@ -31,7 +31,7 @@ import (
 )
 
 // Pinned Go version (IMPLEMENTATION_PROMPT.md section 3). The other tools are pinned in tools.go.
-const goVersion = "go1.27.4"
+const goVersion = "go1.27.5"
 
 // longTestsVar turns the long tests on when it is exactly "1" (test -long sets it; DESIGN.md
 // section 17). Every test reads it as os.Getenv(...) == "1" or != "1" (TestLongTestGuards).

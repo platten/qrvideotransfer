@@ -169,12 +169,12 @@ Nothing was written. The archive tries to do something unsafe; do not trust its 
 | Error line begins | Advice printed |
 | --- | --- |
 | `qrvt: wrong passphrase` | `Check the passphrase (and the --passphrase-file, if you used one) and try again.` |
+| `qrvt: the transfer is encrypted and no passphrase was given` | `Give the passphrase with --passphrase-file, or run qrvt in a terminal to be asked.` |
 | `qrvt: signature does not verify` | `The video was altered or damaged after it was signed. Nothing was decrypted or unpacked.` |
 | `qrvt: transfer is not signed by a trusted key` | `The transfer is not signed by any key given with --verify-key. Nothing was decrypted or unpacked. Check that you have the sender's current public key.` |
 
-An encrypted transfer decoded without a terminal and without `--passphrase-file` stops with exit 1,
-not 4, since no passphrase was tried; the message says `the transfer is encrypted: give
---passphrase-file, or run qrvt in a terminal to be asked`.
+The second row is an encrypted transfer decoded without a terminal and without
+`--passphrase-file`: no passphrase was tried, but it exits 4 with the other passphrase failures.
 
 ## The stream descriptor was refused (exit 1)
 
@@ -295,6 +295,7 @@ These are refused before any work starts. A selection of the ones met most often
 | `recording <path>: <reason>` | The recording is missing or unreadable; `recording <path>: is a folder` when a folder was given |
 | `input <path>: <reason>` | A file or folder given to `encode` is missing or unreadable |
 | `--resolution <W>x<H>: <X> x <Y> cells at --cell <c>; the decoder locates grids of at least 120 x 67: <fix>` | Follow the fix it names: a smaller `--cell`, or a larger `--resolution` |
+| `--resolution <W>x<H>: portrait frames are not supported; the width must be at least the height` | Give the monitor's landscape resolution, such as 1920x1080, as the advice line says, and play the video full screen without rotating it. `calibrate make` refuses it too |
 | `--resolution <W>x<H>: the height must be at least 480` | Use a larger video |
 | `--resolution "<value>": use a preset (480p, 720p, 1080p, 1440p, 4k) or WxH such as 1920x1080` | Correct the value |
 | `--cell <c>: use 4, 8, 12 or 16` | |
@@ -329,7 +330,12 @@ Leave the flag out, or use `--ffmpeg system` for recordings you made yourself (s
 [Decoding](decode.md#speed)).
 
 With `--ffmpeg system` or a path, an `ffmpeg` that decodes H.264 only through an external library
-fails with ffmpeg's own "not on whitelist" error: qrvt allows only the built-in `h264` and `hevc`
-decoders. Use the embedded engine (leave out `--ffmpeg`) or an ffmpeg with those decoders.
+fails with ffmpeg's own "not on whitelist" error (exit 1): qrvt allows only the built-in `h264` and
+`hevc` decoders. The error line carries the end of ffmpeg's log, and the advice is:
+
+```text
+qrvt lets ffmpeg decode a recording only with its built-in h264 and hevc decoders, and the ffmpeg chosen with --ffmpeg refused them. Use the embedded engine (leave out --ffmpeg), or an ffmpeg that has the built-in h264 and hevc decoders.
+```
+
 `--ffmpeg <path>` must name a program: `qrvt: --ffmpeg <path>: is a folder` or the reason it cannot
 be found.

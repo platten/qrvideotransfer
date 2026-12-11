@@ -26,7 +26,7 @@ the presets with what one frame carries at each protection level.
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `-o`, `--output` | (required) | The video to write |
-| `--resolution` | `1080p` | Video size: a preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or its other name `2160p`) or `WxH`. The height must be at least 480. Use the resolution of the monitor that will play it |
+| `--resolution` | `1080p` | Video size: a preset (`480p`, `720p`, `1080p`, `1440p`, `4k` or its other name `2160p`) or `WxH`. The width must be at least the height: portrait frames are not supported. The height must be at least 480. Use the resolution of the monitor that will play it, in landscape |
 | `--fps` | `12` | Display frame rate, 1 to 240. The camera should record at least twice this rate |
 | `--mode` | `gray4` | How cells carry bits: `gray4` (four greys, 2 bits), `bw` (black and white, 1 bit, the most robust) or `color` (eight colours, 3 bits) |
 | `--protection` | `normal` | Error correction inside each frame: `fast`, `normal` or `robust` (for poor recordings) |

@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   # Documents-only skip (DESIGN.md section 17): a pull request that changes only files on the
@@ -159,25 +159,30 @@ jobs:
         # This step is where CI asserts the ratios (the coverage step skips them), so it fails unless
         # all five tests (every caller of geomCostRatio, checked by tools/dev TestHostileCostStep)
         # ran and passed: a skip would otherwise pass green. The log goes to the runner's temporary
-        # directory (cygpath turns its Windows form into Git bash's).
+        # directory (cygpath turns its Windows form into Git bash's), and is printed whole when the
+        # step fails.
         run: |
           out="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/hostile-cost.txt"
           go test -count=1 -v \
             -run '^(TestDetectThreeHostile|TestDetectThreeHostile4K|TestDetectHostileGrid|TestDetectHostileGrid4K|TestDetectMirroredHostile4K)$' \
             ./internal/vision/ > "$out" 2>&1 || status=$?
           grep -E 'real-code neighbours|_test\.go:[0-9]+:|^(--- |ok|FAIL|panic)' "$out" || true
-          if [ "${status:-0}" -ne 0 ]; then
-            echo "::error::go test failed (exit ${status})"
+          fail() {
+            echo "::group::The whole log"
+            cat "$out"
+            echo "::endgroup::"
+            echo "::error::$1"
             exit 1
+          }
+          if [ "${status:-0}" -ne 0 ]; then
+            fail "go test failed (exit ${status})"
           fi
           if grep -q -- '--- SKIP' "$out"; then
-            echo "::error::a hostile-cost test was skipped; this step must assert all five"
-            exit 1
+            fail "a hostile-cost test was skipped; this step must assert all five"
           fi
           passed=$(grep -c -- '^--- PASS' "$out" || true)
           if [ "$passed" -ne 5 ]; then
-            echo "::error::${passed} hostile-cost tests passed, want 5"
-            exit 1
+            fail "${passed} hostile-cost tests passed, want 5"
           fi
         env:
           CGO_ENABLED: "0"
@@ -239,7 +244,7 @@ jobs:
 
   # Runs the stand-alone setup scripts as a new developer would, non-interactively and with --spike,
   # on a runner without the pinned Go (no setup-go here: the runner's own Go is a different version,
-  # so the scripts must download and verify Go 1.27.4 themselves), then checks independently that
+  # so the scripts must download and verify Go 1.27.5 themselves), then checks independently that
   # every pinned version is in place. Installing git is not exercised here (it is preinstalled on
   # all three images, so the scripts only report it); the setup-scripts-container job covers it,
   # with the dnf and pacman paths.
@@ -278,11 +283,11 @@ jobs:
         timeout-minutes: 5
         shell: bash
         run: |
-          export PATH="$HOME/.local/go1.27.4/bin:$HOME/.local/bin:$PATH"
+          export PATH="$HOME/.local/go1.27.5/bin:$HOME/.local/bin:$PATH"
           # Each output assigned first, then compared, not substituted inline in test, whose status
           # check-workflows' shellcheck SC2312 refuses as masked.
           goversion=$(go env GOVERSION)
-          test "$goversion" = go1.27.4
+          test "$goversion" = go1.27.5
           gopath=$(go env GOPATH)
           export PATH="$gopath/bin:$PATH"
           go run ./tools/dev check-tools # Go, git and every tool pinned in tools/dev, by version
@@ -306,10 +311,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $p = Join-Path $env:LOCALAPPDATA 'Programs'
-          $env:PATH = (Join-Path $p 'go1.27.4\go\bin') + ';' + (Join-Path $p 'wasmtime-v50.0.1-x86_64-windows') + ';' +
+          $env:PATH = (Join-Path $p 'go1.27.5\go\bin') + ';' + (Join-Path $p 'wasmtime-v50.0.1-x86_64-windows') + ';' +
             (Join-Path $p 'zig-x86_64-windows-0.17.1') + ';' +
             [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
-          if ((go env GOVERSION) -ne 'go1.27.4') { throw "go is $(go env GOVERSION)" }
+          if ((go env GOVERSION) -ne 'go1.27.5') { throw "go is $(go env GOVERSION)" }
           $env:PATH = (Join-Path (go env GOPATH) 'bin') + ';' + $env:PATH
           go run ./tools/dev check-tools
           if ($LASTEXITCODE -ne 0) { throw 'check-tools failed' }
@@ -349,11 +354,14 @@ jobs:
         run: |
           docker run --rm --security-opt no-new-privileges -v "$PWD:/src:ro" -w /src -e GOFLAGS=-buildvcs=false "$IMAGE" sh -euc '
             scripts/setup.sh --yes --cross
-            export PATH="$HOME/.local/go1.27.4/bin:$HOME/.local/bin:$PATH"
-            test "$(go env GOVERSION)" = go1.27.4
-            export PATH="$(go env GOPATH)/bin:$PATH"
+            export PATH="$HOME/.local/go1.27.5/bin:$HOME/.local/bin:$PATH"
+            go_version=$(go env GOVERSION)
+            test "$go_version" = go1.27.5
+            gopath=$(go env GOPATH)
+            export PATH="$gopath/bin:$PATH"
             go run ./tools/dev check-tools
-            test "$(zig version)" = 0.17.1
+            zig_version=$(zig version)
+            test "$zig_version" = 0.17.1
             command -v qemu-aarch64-static || command -v qemu-aarch64 || test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
           '
         env:
