@@ -5311,10 +5311,18 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
      (section 17).
   3. A `v*` tag ruleset that lets release-please's token create tags and does not block
      `engine-source-*` tags.
-  4. The tap repositories and their tokens, as `.goreleaser.yaml` names them: `platten/homebrew-tap`
+  4. The tap repositories and their tokens, as `.goreleaser.yaml` names them: `platten/homebrew-cask`
      (`HOMEBREW_TAP_TOKEN`), `platten/scoop-bucket` (`SCOOP_BUCKET_TOKEN`) and `platten/winget-pkgs`,
      a fork for pull requests to `microsoft/winget-pkgs` (`WINGET_TOKEN`). A channel whose token is
      absent is not uploaded.
+     - *Homebrew (designer's ruling).* The tap is the existing `platten/homebrew-cask` (its casks in
+       `Casks`), which users add with `brew tap platten/cask`. `HOMEBREW_TAP_TOKEN` is an environment
+       secret on the `release` environment: a fine-grained personal access token for
+       `platten/homebrew-cask` only, with Contents read and write. The cask covers macOS (arm64) and
+       Linux (amd64 and arm64). Two questions are with the owner: whether the cask removes macOS's
+       quarantine attribute (a postflight hook; none today), and whether prerelease tags update the
+       tap (`skip_upload` is unchanged). `docs/guide/install.md` keeps its macOS note apart, so that
+       either answer is a small edit.
   5. The signing secrets, if wanted: `WINDOWS_SIGN_PFX_BASE64` and `WINDOWS_SIGN_PASSWORD` for
      Windows; `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`,
      `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` for macOS. A channel with none of its secrets is
