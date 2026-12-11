@@ -1,0 +1,1 @@
+Section 19's M8 checklist entries on the certificate identity and the offer in the release notes are marked done (2026-12-11), pointing to M8's exit; section 18's M8 row says M7's pass at f59bc12 is the last independent security pass (the exit PR's review).

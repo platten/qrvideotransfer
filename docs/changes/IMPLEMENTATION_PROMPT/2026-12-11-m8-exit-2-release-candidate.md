@@ -1,0 +1,1 @@
+M8 (section 5): M8's done paragraph records the release candidate v1.0.0-rc.1, released on 2026-12-11 on the owner's go-ahead, with its notes' written offer and certificate identity confirmed (DESIGN.md section 19, "M8's exit").
