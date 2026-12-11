@@ -3192,7 +3192,7 @@ writing each package format by hand.
 | G1 | Done (2026-11-30). Filmed: one phone; one handheld calibration recording; two handheld sample transfers of one payload of about 19 MiB, at two settings (four greys `normal` and four greys `fast`), both decoded. Not filmed, so not verified on real footage: a tripod take, a shaky take, a stopped and restarted pair, the 1 MB and 10 MB samples, a 50 MB sample, a second phone, a deliberate mid-loop start |
 | M5 | Done (2026-12-03; the exit check is in section 19, "M5's exit"). Every G1 recording decodes on the real-device harness; merging, stripe cancellation, moire detection and mirrored recordings are done on the simulator only, not verified on real footage. Real-device tuning of every mode; merging and stripe cancellation, accepted on the simulator only (merging done, simulated only, section 19); moire detection and distance advice in `calibrate read` (done, simulated only, section 19); inferring the frame index of a capture whose header copies all fail, from the last index and the phase markers with the quad carried by tracking (deferred from M2, section 7 rule 1; closed in M5 as after v1, measured on real footage, section 19); mirrored recordings (FORMAT.md section 4.1; done, simulated only, section 19); `tools/dev testvideos` and the committed synthetic "as filmed" clips (section 15, test videos), moved from M3 because M5 is where they are used (done: nine clips committed within the ruled budget of 300 KB a clip and 2 MB in all, the rest generated at test time; section 19) |
 | M7 | Done (2026-12-08; the exit check is in section 19, "M7's exit"; the review's findings, fixes and deferrals are in `docs/security/REVIEW.md`). Final security pass; committed corpora for the 9 fuzz targets that have none (SECURITY.md section 9.1), moved from M3 to be built alongside `FuzzDecode`'s reach (section 19; done in M7's first pull request, with a second, cheaper whole-decode target); every parked security bound, a bound that cannot be met becoming a stated limit in SECURITY.md with its refusal behaviour |
-| M8 | Done (2026-12-11; the exit check is in section 19, "M8's exit"). Website, packaging, signing, release dry run; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time. The delta security review of everything since M7 was removed by the owner's decision of 2026-12-11 (section 19, "M8's exit"). Its pull requests: #93 (f491ba3), CI hygiene: the setup-script flake fixed, the nightly long-security job, CI limits re-derived, shellcheck pinned, SC2312 on; #94 (4d35eb2), code tidies; #95 (f40d7de), release surface part a: unimplemented flags removed, signing per channel, NOTICE lists every linked library; #96 (4ac8802), the user guide, honest statements, the website's build (publication off); #97 (2970ef4), release surface part b: one tag-push path, pinned release tools, the verify job, the signer named; #99 (a4b02af), release surface part c: the ffmpeg rebuild script, its pins, the candidate comparison; #100 (8369090), the repository's own ffmpeg rebuild embedded (`EngineSHA256` 52c58d29…), the written offer, the hosted source bundle (release `engine-source-52c58d29`, uploaded 2026-12-10 on the owner's go-ahead); #101 (85083c9), licence notices in every archive and package, engine-source tags hidden from GoReleaser; #102 (MERGE), the open questions' rulings (exit 4 without a passphrase, portrait frames refused, the whitelist guidance), tidies, and Go 1.27.5 for four standard-library advisories (GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7038) |
+| M8 | Done (2026-12-11; the exit check is in section 19, "M8's exit"). Website, packaging, signing, release dry run; the nightly long-test job; the release-surface cleanup of the flags and entry points that return `ErrNotImplemented`; an honest statement of the tested range (up to about 19 MiB on a real phone, larger only by simulation or loopback) and of the measured decode time; then a release candidate tag, only with the owner's go-ahead at the time. The delta security review of everything since M7 was removed by the owner's decision of 2026-12-11 (section 19, "M8's exit"). Its pull requests: #93 (f491ba3), CI hygiene: the setup-script flake fixed, the nightly long-security job, CI limits re-derived, shellcheck pinned, SC2312 on; #94 (4d35eb2), code tidies; #95 (f40d7de), release surface part a: unimplemented flags removed, signing per channel, NOTICE lists every linked library; #96 (4ac8802), the user guide, honest statements, the website's build (publication off); #97 (2970ef4), release surface part b: one tag-push path, pinned release tools, the verify job, the signer named; #99 (a4b02af), release surface part c: the ffmpeg rebuild script, its pins, the candidate comparison; #100 (8369090), the repository's own ffmpeg rebuild embedded (`EngineSHA256` 52c58d29…), the written offer, the hosted source bundle (release `engine-source-52c58d29`, uploaded 2026-12-10 on the owner's go-ahead); #101 (85083c9), licence notices in every archive and package, engine-source tags hidden from GoReleaser; #102 (fb23b0c), the open questions' rulings (exit 4 without a passphrase, portrait frames refused, the whitelist guidance), tidies, and Go 1.27.5 for four standard-library advisories (GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7038) |
 
 The owner removed M6 (1 GB scale, resuming with `--state-dir`, experimental `--hdr`) and G2 (one
 large transfer filmed) on 2026-11-30. The other milestones keep their names and are not renumbered.
@@ -5246,7 +5246,29 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
      written offer (`--snapshot` publishes no release and writes no notes); signing and
      notarisation (`--skip=sign`, and no secrets); the certificate identity; and the tap, bucket
      and winget repositories, which the snapshot writes to dist only and does not push.
-  2. **CI and nightly times, observed and not re-derived.** The limits were not re-derived or
+  2. **The release candidate, `v1.0.0-rc.1`.** An annotated tag on fb23b0c, main's head after #102,
+     pushed on 2026-12-11 on the owner's go-ahead after main's ci on fb23b0c passed. The release
+     workflow's run 48700480852 succeeded: verify in 12 min 19 s (check-tag, ci-result,
+     check-pins, check-engine-source, the tests with the release tags), goreleaser in 2 min 10 s
+     (the tagged commit on main, the signing mode, the tool install, Release, check-dist, attest);
+     "Install osslsigncode" was skipped, Windows signing being off. The GitHub release is a
+     prerelease, not marked Latest, with 18 assets: 5 archives (linux amd64 and arm64, darwin
+     arm64, windows amd64 and arm64 as zip), 6 packages (deb, rpm and apk, each for amd64 and
+     arm64), 5 SBOMs, `checksums.txt` and `checksums.txt.sigstore.json` (the keyless cosign
+     bundle). Skipped, with no secrets or tokens set: Authenticode and macOS signing and
+     notarisation, so the binaries are unsigned; the Homebrew cask, Scoop and winget are not
+     published. The release notes, read back from the release, are the written offer paragraph
+     ("Source of the embedded ffmpeg (written offer). qrvt embeds ffmpeg n5.1.10 …") with nothing
+     before it, since release-please wrote no notes for this tag. The certificate in
+     `checksums.txt.sigstore.json` names
+     `https://github.com/platten/qrvideotransfer/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1`,
+     issued by `sigstore-intermediate` (O=sigstore.dev), SECURITY.md section 8's identity. **The
+     download check**, on Linux with the release's own linux/amd64 archive: `sha256sum -c` against
+     `checksums.txt` OK; `qrvt version` printed `qrvt 1.0.0-rc.1 (go1.27.5, linux/amd64)`; 200,000
+     random bytes encoded (1920 x 1080, 12 fps, four greys, cell 4, 16 frames, 1.4 MiB) and decoded
+     from that video with the embedded engine (13 of 16 frames seen, 99.8% clean), the output
+     byte-identical to the input (`cmp`).
+  3. **CI and nightly times, observed and not re-derived.** The limits were not re-derived or
      changed at M8's exit: there were fewer runs than planned, and the owner's time limit
      (2026-12-11). Observed: two nightlies with the long-security job, 2026-12-09 (16:53 to 18:05
      UTC, 1 h 12 min, success) and 2026-12-10 (18:25 to 19:36 UTC, 1 h 11 min, success); earlier
@@ -5255,18 +5277,19 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
      a4b02af (#99) success; 8369090 (#100) 49 min 13 s; 85083c9 (#101) 47 min 44 s. The nightly's
      cron is 03:23 UTC, but GitHub started it 9 to 15 hours late (12:03, 13:39, 14:34, 16:53 and
      18:25 UTC observed).
-  3. **The exit checklist, item by item.**
+  4. **The exit checklist, item by item.**
      - *Upload the hosted bundle:* met (2026-12-10; uploaded and verified, above).
      - *The licence notice texts:* met (shipped in every archive and package, and checked; above).
-     - *The offer in the release notes:* confirmable only at the first real release; a snapshot
-       cannot show it (step 1).
-     - *The release certificate's identity:* confirmable only at the first real release (step 1).
+     - *The offer in the release notes:* met on `v1.0.0-rc.1`, whose notes, read back, are the
+       written offer (step 2); a snapshot cannot show it (step 1).
+     - *The release certificate's identity:* met on `v1.0.0-rc.1` (step 2); SECURITY.md section 8
+       records it as confirmed.
      - *The source bundles behind the offer, kept or regenerable for three years:* waits on the
        owner.
      - *CI and nightly limits from at least 3 runs:* not done. Two nightlies ran with the
-       long-security job; the limits are unchanged, by the owner's time limit (step 2).
+       long-security job; the limits are unchanged, by the owner's time limit (step 3).
      - *macOS failures that appear only in CI:* recorded as it stands (above).
-  4. **The security statement (designer's ruling).** M7's pass at f59bc12 is the last independent
+  5. **The security statement (designer's ruling).** M7's pass at f59bc12 is the last independent
      security pass. M8's changes after it (the release workflow, `check-engine-source`,
      `fetch-notice`, the `tools/ffmpreg` tooling and the engine swap, the offer and the notices,
      `ignore_tags`, the exit-code and portrait changes, and the Go 1.27.5 bump) had per-pull-request
@@ -5291,8 +5314,8 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
      Windows; `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`,
      `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` for macOS. A channel with none of its secrets is
      skipped and its binaries are unsigned; a channel with only some fails the release.
-  6. Confirm the first release's certificate identity against SECURITY.md section 8 (the exit
-     checklist item above).
+  6. Confirm the first release's certificate identity against SECURITY.md section 8: done on
+     `v1.0.0-rc.1` (above).
   7. Keep, or be able to regenerate with `fetch-sources.sh -b`, each release's source bundle for
      the offer's three years.
   8. Decide the open Dependabot pull requests.

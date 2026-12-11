@@ -1,0 +1,1 @@
+Section 8, who signs a release: the keyless cosign identity, release.yml at the pushed tag, is confirmed on v1.0.0-rc.1 (2026-12-11): its certificate names release.yml@refs/tags/v1.0.0-rc.1, issued by sigstore-intermediate (O=sigstore.dev). The earlier "expected" wording is kept as history.

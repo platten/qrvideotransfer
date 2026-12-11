@@ -352,8 +352,10 @@ ruling, 2026-11-19).
   M8's changes had per-pull-request independent reviews with mutants (SECURITY.md section 10).
 
 M8 is done (2026-12-11): the release dry run (`release-snapshot` at c060564 on Go 1.27.5) passed,
-with what a snapshot cannot show (the release notes' written offer, signing and notarisation, the
-certificate identity, the tap, bucket and winget repositories) left to the first real release; the
+and the release candidate `v1.0.0-rc.1` was then tagged on fb23b0c on the owner's go-ahead and
+released by the release workflow, its notes carrying the written offer, its certificate identity
+confirmed, and its own linux/amd64 archive checked and round-tripped; signing and notarisation and
+the tap, bucket and winget repositories were skipped, with no secrets or tokens set; the
 CI and nightly limits were not re-derived, with two nightlies run with the long-security job, by
 the owner's time limit (DESIGN.md section 19, "M8's exit"). The owner's steps before the first
 release are listed there.

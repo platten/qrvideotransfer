@@ -281,8 +281,11 @@ passphrase. age authenticates its ciphertext, so tampering is also detected at d
   the workflow that signed and the ref it ran from, issued to GitHub Actions' OIDC identity. Only
   release.yml signs, and only for a pushed tag, so the identity has one form, release.yml at that
   tag: `https://github.com/platten/qrvideotransfer/.github/workflows/release.yml@refs/tags/v1.2.3`
-  for `v1.2.3`. This identity is expected; to be confirmed against the certificate of the first
-  release or dry run (not yet seen on a certificate of this repository).
+  for `v1.2.3`. Until v1.0.0-rc.1 this identity was marked expected; to be confirmed against the
+  certificate of the first release or dry run. It is now confirmed on v1.0.0-rc.1 (2026-12-11):
+  the certificate in its `checksums.txt.sigstore.json` names
+  `https://github.com/platten/qrvideotransfer/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1`,
+  issued by `sigstore-intermediate` (O=sigstore.dev).
 
   Check the checksum file's signature, then the files against the checksum file:
 
