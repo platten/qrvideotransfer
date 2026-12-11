@@ -1,0 +1,1 @@
+Section 10, item 6: the delta review before the release candidate was not done, removed by the owner's decision of 2026-12-11 (M8's exit). M7's pass at f59bc12 is the last independent security pass; M8's changes after it had per-pull-request independent reviews with mutants and no separate delta security review. docs/security/REVIEW.md says the same.

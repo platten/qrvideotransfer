@@ -318,3 +318,13 @@ Each is assessed in its surface's fix pull request and recorded there.
 No finding is of high severity. All ten medium findings are closed, each confirmed by its fix pull
 request's independent review; every low finding is fixed or listed above; the release items are
 deferred to M8. M7's exit run was made on main at a5dcf31 (DESIGN.md section 19).
+
+## After M7: no delta security review
+
+M7's pass at f59bc12 is the last independent security pass. M8's changes after it (the release
+workflow, `check-engine-source`, `fetch-notice`, the `tools/ffmpreg` tooling and the engine swap,
+the source offer and the licence notices, `ignore_tags`, the exit-code and portrait changes, and
+the Go 1.27.5 bump) had per-pull-request independent reviews with mutants, and no separate delta
+security review, by the owner's decision of 2026-12-11 (SECURITY.md section 10, item 6; DESIGN.md
+section 19, "M8's exit"). The review planned as M8's PR 6 was removed; its two open questions are
+After v1 notes in DESIGN.md section 19.

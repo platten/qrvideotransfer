@@ -790,7 +790,12 @@ The pass happens when the tool is feature-complete and before the first release 
 6. **Delta review before the release candidate (M8).** Code and workflows change after the pass. Before
    the release candidate is prepared, an independent reviewer examines everything merged since the pass
    ended (release workflows, packaging configuration, signing steps, and any code touched), with the
-   same exit: no open finding of high or medium severity.
+   same exit: no open finding of high or medium severity. **Not done: removed by the owner's
+   decision of 2026-12-11 (M8's exit, DESIGN.md section 19).** M7's pass at f59bc12 is the last
+   independent security pass. M8's changes after it (the release workflow, `check-engine-source`,
+   `fetch-notice`, the `tools/ffmpreg` tooling and the engine swap, the source offer and the
+   licence notices, `ignore_tags`, the exit-code and portrait changes, and the Go 1.27.5 bump) had
+   per-pull-request independent reviews with mutants, and no separate delta security review.
 
 Severity: *high* breaks a guarantee in section 1; *medium* weakens a defence in section 4 without yet
 breaking a guarantee, or is a denial of service that stays within the limits; *low* is everything else.

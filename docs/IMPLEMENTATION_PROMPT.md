@@ -347,7 +347,16 @@ ruling, 2026-11-19).
   phone and larger only by simulation or loopback, and the measured decode time.
 - Exit: the release dry run succeeds, and an independent delta security review of everything merged since the M7 pass
   ended (release workflows, packaging configuration, signing steps, and any code touched), with no
-  open finding of high or medium severity.
+  open finding of high or medium severity. The delta security review was removed by the owner's
+  decision of 2026-12-11 and was not done; M7's pass is the last independent security pass, and
+  M8's changes had per-pull-request independent reviews with mutants (SECURITY.md section 10).
+
+M8 is done (2026-12-11): the release dry run (`release-snapshot` at c060564 on Go 1.27.5) passed,
+with what a snapshot cannot show (the release notes' written offer, signing and notarisation, the
+certificate identity, the tap, bucket and winget repositories) left to the first real release; the
+CI and nightly limits were not re-derived, with two nightlies run with the long-security job, by
+the owner's time limit (DESIGN.md section 19, "M8's exit"). The owner's steps before the first
+release are listed there.
 
 When M8 exits cleanly, stop and report. Prepare the `v1.0.0-rc.1` tag only with the owner's
 go-ahead at the time; pushing it is the owner's decision.
