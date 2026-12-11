@@ -5322,7 +5322,13 @@ loopback; and the measured decode time ("4K decode time on real recordings", aft
        Linux (amd64 and arm64). The owner decided two questions on 2026-12-11. The quarantine hook
        is on: on macOS the cask removes the quarantine attribute from the installed qrvt binary and
        nothing else, while the macOS builds are not signed or notarised (SECURITY.md section 8;
-       `TestGoreleaserCaskQuarantineHook` asks for its removal once notarisation is mandatory). Release
+       `TestGoreleaserCaskQuarantineHook` asks for its removal once notarisation is mandatory). The
+       hook is written in Homebrew's postflight step calls, `on_macos do` and
+       `run "/usr/bin/xattr"` with literal arguments and `must_succeed: false`, because that stanza
+       takes no arbitrary Ruby; its syntax is checked against Homebrew's documentation and
+       GoReleaser's own golden test, but the cask has not been installed with brew on a Mac, so
+       whether Homebrew's step sandbox lets xattr change the staged binary is unverified until the
+       owner tries the first published cask. Release
        candidates are included: with `skip_upload` unchanged, rc tags also update the cask once the
        token is set, so tap users get a release candidate as the current version until v1.0.0
        exists.

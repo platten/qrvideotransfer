@@ -34,8 +34,9 @@ brew install --cask qrvt
 Release candidates (rc tags) also update the cask, so until v1.0.0 exists the tap's current
 version is a release candidate.
 
-**macOS note.** On macOS the cask removes the quarantine flag from qrvt after installing it, because
-the macOS builds are not yet signed or notarised.
+**macOS note.** On macOS the cask removes the quarantine flag from qrvt after installing it
+(`/usr/bin/xattr -dr com.apple.quarantine` on the qrvt binary only), because the macOS builds are
+not yet signed or notarised. This step has not yet been tried with brew on a Mac.
 
 ## Building from source
 
