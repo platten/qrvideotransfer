@@ -177,8 +177,8 @@ func TestCaskQuarantineHook(t *testing.T) {
 		t.Fatalf("the hook: %v", err)
 	}
 	for name, c := range map[string]struct{ old, new, want string }{
-		"no hook":    {"    hooks:\n", "    hookz:\n", "no hooks.post.install_steps"},
-		"outside":    {"homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\n", "homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\nother:\n", "no hooks.post.install_steps"},
+		"no hook":        {"    hooks:\n", "    hookz:\n", "no hooks.post.install_steps"},
+		"outside":        {"homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\n", "homebrew_casks:\n  - name: qrvt\n    binaries: [qrvt]\nother:\n", "no hooks.post.install_steps"},
 		"no guard":       {"on_macos do", "on_linux do", "`on_macos do`"},
 		"other path":     {"{{ .StagedPath }}/qrvt", "{{ .StagedPath }}", "on {{ .StagedPath }}/qrvt only"},
 		"glob":           {"{{ .StagedPath }}/qrvt", "{{ .StagedPath }}/*", "on {{ .StagedPath }}/qrvt only"},
