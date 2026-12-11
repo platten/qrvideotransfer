@@ -4,7 +4,7 @@ Installs or verifies the pinned development tools on Windows. Stands alone: Go m
 Prints everything it will install, and asks, before installing anything.
 
 .DESCRIPTION
-  scripts/setup.ps1          Go 1.27.4 and git, then `go run ./tools/dev install-tools`
+  scripts/setup.ps1          Go 1.27.5 and git, then `go run ./tools/dev install-tools`
                              (golangci-lint, GoReleaser, syft, actionlint, shellcheck, go-licenses,
                              govulncheck)
   scripts/setup.ps1 -Spike   also a native ffmpeg with an HEVC encoder (libx265) and the wasmtime
@@ -28,7 +28,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 # Never let an older go on PATH download a toolchain before the plan is printed.
 $env:GOTOOLCHAIN = 'local'
 
-$GoVersion = '1.27.4'
+$GoVersion = '1.27.5'
 $WasmtimeVersion = '50.0.1'
 $ZigVersion = '0.17.1'
 $Prefix = Join-Path $env:LOCALAPPDATA 'Programs'
@@ -36,8 +36,8 @@ $Prefix = Join-Path $env:LOCALAPPDATA 'Programs'
 # SHA-256 of the release archives, from https://go.dev/dl/?mode=json and the GitHub release assets of
 # bytecodealliance/wasmtime.
 $GoSha256 = @{
-    'amd64' = '178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e'
-    'arm64' = '9e7a72565792b8ab370b37ac9ac109799237abacb39ff2f541c438b963c0cc64'
+    'amd64' = 'd32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847'
+    'arm64' = 'b7e41817ec8dac63a69df507c489b0ea4d958e7fd14fd16e2cf3656b14abf2ef'
 }
 # From https://ziglang.org/download/index.json.
 $ZigSha256 = @{

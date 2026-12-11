@@ -72,7 +72,7 @@ Checked on 2026-11-13. "Verify" means nobody has run it yet; M0 does.
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| Go | 1.27.4 | `testing/synctest`, `T.ArtifactDir`, `os.Root` are available |
+| Go | 1.27.5 | `testing/synctest`, `T.ArtifactDir`, `os.Root` are available |
 | `codeberg.org/gruf/go-ffmpreg` | v0.6.22 | ffmpeg n5.1.10 with libx264, libvpx, libaom; no x265. `wasm.Run(ctx, rt, mod, wasm.Args{Name, Args, Stdin, Stdout, Stderr, Config})`. The same module acts as `ffmpeg` or `ffprobe` according to `Name`. Files are reached through wazero directory mounts. Single-threaded, no assembly. About 20 MB, 7.5 MB compressed. **Verify**: streaming raw frames through `Stdin` and `Stdout` |
 | wazero | v1.12.0 | Use the module path go-ffmpreg's `go.mod` requires. Needs the SIMD, exception-handling and tail-call features enabled. Compiler mode exists for amd64 and arm64 only. Use `wazero.NewCompilationCacheWithDir` under `os.UserCacheDir()`. **Verify**: windows/arm64 |
 | `github.com/klauspost/reedsolomon` | v1.14.2 | `New(data, parity, WithLeopardGF16(true))`. Shard size must be a multiple of 64 bytes. In-memory only; the streaming API does not support GF(2^16), so encode and reconstruct block by block. Erasures only |

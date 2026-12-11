@@ -22,7 +22,7 @@ them once they exist.
 
 ## Building from source
 
-You need Git and Go 1.27 (the project pins and tests 1.27.4).
+You need Git and Go 1.27 (the project pins and tests 1.27.5).
 
 ```sh
 git clone https://github.com/platten/qrvideotransfer.git
@@ -46,7 +46,7 @@ scripts/build.sh -all
 Each target gets its own folder under `dist/`. Run `go run ./tools/dev build -h` for the other
 flags: `-o` for another output folder, and `-version` for the version string the binary reports.
 
-`scripts/setup.sh` (`scripts\setup.ps1` on Windows) installs or checks Go 1.27.4 and the project's
+`scripts/setup.sh` (`scripts\setup.ps1` on Windows) installs or checks Go 1.27.5 and the project's
 developer tools. You need it to work on qrvt, not to build it.
 
 ## Checking the install
@@ -56,7 +56,7 @@ qrvt version
 ```
 
 prints the version, the Go version it was built with and its system, for example
-`qrvt dev (go1.27.4, linux/amd64)` for a binary built from source without `-version`.
+`qrvt dev (go1.27.5, linux/amd64)` for a binary built from source without `-version`.
 
 `qrvt --help` lists the commands, and `qrvt <command> --help` describes each flag with an example.
 `qrvt man` prints the same as a manual page (`qrvt man > qrvt.1`).
